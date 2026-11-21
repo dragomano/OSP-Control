@@ -37,6 +37,7 @@ const values = new Map<string, string>([
   ['ospanel.accent', 'blue'],
   ['ospanel.font', 'segoe'],
   ['ospanel.scale', '100'],
+  ['ospanel.checkServiceUpdates', '1'],
   [
     'ospanel.projectTags',
     JSON.stringify({

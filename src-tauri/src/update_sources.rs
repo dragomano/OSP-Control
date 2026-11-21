@@ -3,7 +3,8 @@ use crate::error::CommandError;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const KEY: &str = "ospanel.moduleUpdateSources";
-pub(crate) const FAMILIES: [&str; 4] = ["php", "apache", "nginx", "caddy"];
+pub(crate) const FAMILIES: [&str; 9] =
+    ["php", "apache", "nginx", "caddy", "mariadb", "postgresql", "mysql", "mongodb", "pocketbase"];
 pub(crate) type Sources = BTreeMap<String, Vec<String>>;
 
 pub(crate) fn defaults() -> Sources {

@@ -394,6 +394,8 @@ export type ModuleUpdate = {
   error: string | null;
   errorParams?: Record<string, string>;
   recovery: boolean;
+  resume?: boolean;
+  requiresConfirmation?: boolean;
 };
 export type AppUpdate = {
   version: string;
@@ -435,9 +437,10 @@ export async function installModuleUpdate(
   name: string,
   expected: string,
   customPath: string | null,
+  confirmedFrom?: string,
 ): Promise<string> {
   if (!isTauri()) throw new Error('err.desktopOnly');
-  return invoke('install_module_update', { name, expected, customPath });
+  return invoke('install_module_update', { name, expected, customPath, confirmedFrom });
 }
 export async function recoverModuleUpdate(name: string, customPath: string | null): Promise<string> {
   if (!isTauri()) throw new Error('err.desktopOnly');

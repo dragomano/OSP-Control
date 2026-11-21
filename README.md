@@ -23,10 +23,13 @@ A UI companion for OSPanel 6. Local environment management: services, projects, 
 - Start / stop / restart a single module, or restart all running modules at once.
 - Group filter, service name copying, state indicators (running / stopped / needs attention).
 - Data comes from the panel's HTTP API (`/getmodules`), not from localized text tables.
-- Manual updates for PHP (same branch), Apache 2.4, Nginx (same branch) and Caddy 2, with optional update checks at startup.
-- Release archives are verified with SHA-256 and binary version checks. Updates preserve settings, create a full module backup and support rollback and interrupted-operation recovery. Stopped web servers remain stopped.
+- On-demand updates for PHP, Apache, Nginx, Caddy, MariaDB, PostgreSQL, MySQL, MongoDB and PocketBase, with optional checks at startup.
+- Release archives are verified against published checksums and the executable version is checked before installation. Updates preserve settings, create a full module backup and support interrupted-operation recovery. Stopped web and database servers remain stopped.
+- Database updates stay on the module's installed series: MySQL 8.0 and 8.4 are separate series, as are MariaDB 11.4 and 11.8. PostgreSQL 17 can update from 17.7 to 17.12. The app backs up the standard OSPanel data profiles while the database is stopped. After starting a new database version, recovery retries startup verification and keeps the original backup.
+- MongoDB updates apply patch releases to standalone OSPanel modules with the standard data layout and generated configuration. The feature compatibility version (FCV) and bundled client tools are preserved.
+- PocketBase updates use the current release server and the official GitHub archive. Switching between stable 0.x series (for example, 0.36.1 → 0.42.3) requires confirmation because hooks, migrations and clients may need changes. The app creates and verifies a backup of the OSPanel profiles before replacing the executable. The backup includes the database, uploaded files, hooks, migrations and public files.
 - If a Caddy archive is mislabeled, a verified newer stable patch from the same minor branch can be installed; the actual binary version is recorded and displayed.
-- Update sources are configured per module family (PHP, Apache, Nginx, Caddy): GitHub Releases or HTTPS catalogs of Windows ZIP builds with SHA-256 checksums, checked from top to bottom. Up to 32 addresses per family; an empty list disables checks for it.
+- Each module family has its own update sources. The database defaults use MariaDB, EDB, Oracle and MongoDB catalogs. Custom sources can use GitHub Releases or HTTPS catalogs of Windows ZIP builds with SHA-256 checksums. The app checks up to 32 addresses per family in order. An empty list disables checks for that family.
 - PHP package revisions (for example `8.5.12-2`) are tracked, so a rebuilt package of the same version is offered and displayed correctly.
 
 ### Projects

@@ -1,5 +1,6 @@
 //! Transactional module updates. Legacy PHP journals keep their original location and shape.
 use crate::{
+    database_update as database,
     error::CommandError,
     module_releases::{self as releases, Kind},
     paths::{hidden_command, resolve_installation},
@@ -58,6 +59,10 @@ pub(crate) struct UpdateInfo {
     available: Option<String>,
     error: Option<String>,
     recovery: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    resume: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    requires_confirmation: bool,
     expected: Option<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     error_params: std::collections::BTreeMap<String, String>,
@@ -73,6 +78,10 @@ struct Journal {
     manifest: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     profile: Option<crate::module_health::Profile>,
+    #[serde(default)]
+    database_profile: Option<String>,
+    #[serde(default)]
+    database_version: Option<String>,
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -138,6 +147,15 @@ fn journal_path(root: &Path, name: &str) -> Result<PathBuf, CommandError> {
         Err(e) => return Err(e.into()),
     }
     Ok(path)
+}
+fn read_journal(root: &Path, name: &str) -> Result<Journal, CommandError> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    fs::File::open(journal_path(root, name)?)?.take(16_000_001).read_to_end(&mut bytes)?;
+    if bytes.len() > 16_000_000 {
+        return Err(releases::unsupported());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| releases::unsupported())
 }
 fn save(root: &Path, j: &Journal) -> Result<(), CommandError> {
     let p = journal_path(root, &j.name)?;
@@ -262,15 +280,27 @@ fn command(root: &Path, name: &str, on: bool) -> Result<(), CommandError> {
 }
 #[cfg(windows)]
 pub(crate) fn processes(dir: &Path) -> Result<bool, CommandError> {
+    Ok(!find_processes(dir, &[])?.is_empty())
+}
+
+#[cfg(windows)]
+struct ModuleProcess(windows::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl Drop for ModuleProcess {
+    fn drop(&mut self) {
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
+#[cfg(windows)]
+fn find_processes(dir: &Path, executables: &[&str]) -> Result<Vec<ModuleProcess>, CommandError> {
     use windows::{
-        Win32::{
-            Foundation::CloseHandle,
-            System::{
-                ProcessStatus::EnumProcesses,
-                Threading::{
-                    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-                    QueryFullProcessImageNameW,
-                },
+        Win32::System::{
+            ProcessStatus::EnumProcesses,
+            Threading::{
+                OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+                QueryFullProcessImageNameW,
             },
         },
         core::PWSTR,
@@ -288,24 +318,65 @@ pub(crate) fn processes(dir: &Path) -> Result<bool, CommandError> {
     if returned as usize >= pids.len() * 4 {
         return Err(CommandError::new("err.updateState"));
     }
+    let mut matching = Vec::new();
     for pid in &pids[..returned as usize / 4] {
         unsafe {
-            let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, *pid) else {
+            let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, *pid) else {
                 continue;
             };
+            let process = ModuleProcess(process);
             let mut buf = vec![0u16; 32768];
             let mut len = buf.len() as u32;
-            let ok =
-                QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
-                    .is_ok();
-            let _ = CloseHandle(handle);
-            if ok && String::from_utf16_lossy(&buf[..len as usize]).to_ascii_lowercase().starts_with(&prefix)
+            if QueryFullProcessImageNameW(process.0, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
+                .is_ok()
             {
-                return Ok(true);
+                let name = String::from_utf16_lossy(&buf[..len as usize]).to_ascii_lowercase();
+                if name
+                    .strip_prefix(&prefix)
+                    .is_some_and(|relative| executables.is_empty() || executables.contains(&relative))
+                {
+                    matching.push(process);
+                    if executables.is_empty() {
+                        break;
+                    }
+                }
             }
         }
     }
-    Ok(false)
+    Ok(matching)
+}
+
+fn stop_for_update(root: &Path, name: &str, dir: &Path, was_running: bool) -> Result<(), CommandError> {
+    #[cfg(windows)]
+    let servers = if was_running {
+        let executables: &[&str] = match Kind::of(name)? {
+            Kind::Mysql | Kind::Mariadb => &["bin\\mysqld.exe", "bin\\mariadbd.exe"],
+            Kind::Mongo => &["bin\\mongod.exe"],
+            Kind::PocketBase => &["pocketbase.exe"],
+            _ => &[],
+        };
+        let matches = if executables.is_empty() { Vec::new() } else { find_processes(dir, executables)? };
+        if !executables.is_empty() && matches.is_empty() {
+            return Err(CommandError::new("err.updateDatabaseLayout"));
+        }
+        matches
+    } else {
+        Vec::new()
+    };
+    #[cfg(not(windows))]
+    let _ = (dir, was_running);
+    command(root, name, false)?;
+    #[cfg(windows)]
+    for process in servers {
+        let mut code = 0;
+        // A forced termination can leave crash recovery pending even when OSPanel reports "stopped".
+        if unsafe { windows::Win32::System::Threading::GetExitCodeProcess(process.0, &mut code) }.is_err()
+            || code != 0
+        {
+            return Err(CommandError::new("err.updateDatabaseLayout"));
+        }
+    }
+    Ok(())
 }
 #[cfg(not(windows))]
 pub(crate) fn processes(_: &Path) -> Result<bool, CommandError> {
@@ -340,14 +411,21 @@ pub async fn check_module_updates(
                 catalog.select(&name, &b, &dir)
             })();
             let recovery = journal_path(&root, &name)?.exists();
+            let resume = recovery
+                && kind.is_database()
+                && read_journal(&root, &name).is_ok_and(|journal| journal.phase == "restart");
             out.push(match check {
                 Ok(release) => UpdateInfo {
+                    requires_confirmation: release
+                        .as_ref()
+                        .is_some_and(|r| releases::requires_confirmation(kind, &installed, &r.version)),
                     name,
                     installed,
                     available: release.as_ref().map(|r| r.display.clone()),
                     expected: release.map(|r| r.identity),
                     error: None,
                     recovery,
+                    resume,
                     error_params: Default::default(),
                 },
                 Err(e) => UpdateInfo {
@@ -357,6 +435,8 @@ pub async fn check_module_updates(
                     expected: None,
                     error: Some(e.code),
                     recovery,
+                    resume,
+                    requires_confirmation: false,
                     error_params: e.params,
                 },
             });
@@ -369,18 +449,56 @@ pub async fn check_module_updates(
 
 fn rollback(root: &Path, dir: &Path, j: &Journal) -> Result<(), CommandError> {
     let kind = Kind::of(&j.name)?;
-    let source = files::child(&work(root, &j.name)?, &j.backup)?;
+    let source = files::child_dir(&work(root, &j.name)?, &j.backup)?;
+    let source = if kind.is_database() { files::child(&source, "module")? } else { source };
     files::validate_backup(&source, &j.manifest, kind.executable())?;
     command(root, &j.name, false)?;
     files::exact_restore(&source, dir)?;
     files::validate_backup(dir, &j.manifest, kind.executable())?;
     if j.was_running {
-        let logs = crate::module_health::capture(root, &j.name, j.profile.as_ref())?;
-        command(root, &j.name, true)?;
-        crate::module_health::verify(root, &j.name, &logs)?;
+        if kind.is_database() {
+            command(root, &j.name, true)?;
+        } else {
+            let logs = crate::module_health::capture(root, &j.name, j.profile.as_ref())?;
+            command(root, &j.name, true)?;
+            crate::module_health::verify(root, &j.name, &logs)?;
+        }
     }
     fs::remove_file(journal_path(root, &j.name)?)?;
     Ok(())
+}
+
+fn verify_database_restart(root: &Path, dir: &Path, j: &Journal) -> Result<String, CommandError> {
+    let result = (|| {
+        let kind = Kind::of(&j.name)?;
+        let version = releases::identify(kind, dir)?.version;
+        let profile = database::active_profile(root, &j.name)?;
+        if !kind.is_database()
+            || !j.was_running
+            || j.database_version.as_deref() != Some(&version)
+            || j.database_profile.as_deref() != Some(&profile)
+        {
+            return Err(CommandError::new("err.updateState"));
+        }
+        if !processes(dir)?
+            && crate::panel_api::modules_from_api(root)
+                .iter()
+                .any(|service| service.name == j.name && service.status == "warning")
+        {
+            command(root, &j.name, false)?;
+        }
+        command(root, &j.name, true)?;
+        database::verify(kind, root, &j.name, dir, &version)?;
+        if !state(root, &j.name)? || !processes(dir)? {
+            return Err(CommandError::new("err.updateState"));
+        }
+        fs::remove_file(journal_path(root, &j.name)?)?;
+        Ok(version)
+    })();
+    result.map_err(|e| {
+        failed("err.updateDatabaseVerify", e)
+            .with("backup", format!("backups/module-updates/{}/database", j.backup))
+    })
 }
 #[tauri::command]
 pub async fn install_module_update(
@@ -388,10 +506,11 @@ pub async fn install_module_update(
     name: String,
     expected: String,
     custom_path: Option<String>,
+    confirmed_from: Option<String>,
 ) -> Result<String, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let kind = Kind::of(&name)?;
-        let _web = if kind == Kind::Php {
+        let _web = if kind == Kind::Php || kind.is_database() {
             None
         } else {
             Some(WEB.try_lock().map_err(|_| CommandError::new("err.updateBusy"))?)
@@ -414,6 +533,11 @@ pub async fn install_module_update(
         if release.identity != expected {
             return Err(CommandError::new("err.updateChanged"));
         }
+        if releases::requires_confirmation(kind, &b.version, &release.version)
+            && confirmed_from.as_deref() != Some(b.version.as_str())
+        {
+            return Err(CommandError::new("err.updateConfirmationRequired"));
+        }
         let stamp =
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
         let backup = format!("{name}-{stamp}");
@@ -423,8 +547,8 @@ pub async fn install_module_update(
         let result = (|| {
             // Network and archive failures must leave the running module untouched.
             progress(&app, &name, "download");
-            releases::download(&release, &zip)?;
-            files::extract(&zip, &staging)?;
+            releases::download(kind, &release, &zip)?;
+            releases::extract_candidate(kind, &zip, &staging)?;
             let payload = releases::payload(kind, &staging)?;
             let fresh = releases::validate_candidate(kind, &payload, &b, &release)?;
             if kind != Kind::Php && fresh.version != release.version {
@@ -435,8 +559,22 @@ pub async fn install_module_update(
             if kind == Kind::Caddy {
                 crate::module_health::compatible(&dir, &payload)?;
             }
-            let profile =
-                if kind == Kind::Php { None } else { Some(crate::module_health::profile(&root, &name)?) };
+            let profile = if kind == Kind::Php || kind.is_database() {
+                None
+            } else {
+                Some(crate::module_health::profile(&root, &name)?)
+            };
+            let database_profile =
+                kind.is_database().then(|| database::active_profile(&root, &name)).transpose()?;
+            if let Some(profile) = &database_profile {
+                match kind {
+                    Kind::Mongo => {
+                        database::mongo_config(&root, &name, &dir, profile)?;
+                    }
+                    Kind::PocketBase => database::pocketbase_layout(&root, &name, profile)?,
+                    _ => {}
+                }
+            }
             let was_running = state(&root, &name)?;
             let mut j = Journal {
                 name: name.clone(),
@@ -445,23 +583,51 @@ pub async fn install_module_update(
                 phase: "stopping".into(),
                 manifest: Default::default(),
                 profile,
+                database_profile,
+                database_version: kind.is_database().then(|| fresh.version.clone()),
             };
             phase(&app, &root, &mut j, "stopping")?;
             let mut changed = false;
             let mut backed_up = false;
             let result = (|| {
-                command(&root, &name, false)?;
+                stop_for_update(&root, &name, &dir, was_running)?;
                 phase(&app, &root, &mut j, "backup")?;
                 j.manifest = files::manifest(&dir)?;
                 fs::create_dir(&backup_dir)?;
-                files::overlay(&dir, &backup_dir)?;
-                files::validate_backup(&backup_dir, &j.manifest, kind.executable())?;
+                let binary_backup = if let Some(profile) = &j.database_profile {
+                    database::snapshot(kind, &root, &name, &dir, profile, &backup_dir)?;
+                    let path = backup_dir.join("module");
+                    fs::create_dir(&path)?;
+                    path
+                } else {
+                    backup_dir.clone()
+                };
+                files::overlay(&dir, &binary_backup)?;
+                files::validate_backup(&binary_backup, &j.manifest, kind.executable())?;
+                if kind.is_database() && (state(&root, &name)? || processes(&dir)?) {
+                    return Err(CommandError::new("err.updateState"));
+                }
                 backed_up = true;
                 phase(&app, &root, &mut j, "install")?;
                 changed = true;
                 releases::install_files(kind, &payload, &dir)?;
                 files::update_metadata(&dir, &release.version)?;
                 releases::save_receipt(&dir, &release)?;
+                if kind.is_database() {
+                    if releases::identify(kind, &dir)?.version != fresh.version {
+                        return Err(releases::unsupported());
+                    }
+                    if was_running {
+                        // The new server can accept writes as soon as it starts. From this point
+                        // recovery may verify/restart it, but may not restore an older data snapshot.
+                        j.phase = "restart".into();
+                        save(&root, &j)?;
+                        progress(&app, &name, "verify");
+                        return verify_database_restart(&root, &dir, &j);
+                    }
+                    fs::remove_file(journal_path(&root, &name)?)?;
+                    return Ok(release.version.clone());
+                }
                 let logs = crate::module_health::capture(&root, &name, j.profile.as_ref())?;
                 phase(&app, &root, &mut j, "verify")?;
                 if let Some(profile) = &j.profile {
@@ -482,6 +648,9 @@ pub async fn install_module_update(
                 Ok(release.version.clone())
             })();
             if let Err(e) = result {
+                if e.code == "err.updateDatabaseVerify" {
+                    return Err(e);
+                }
                 let recovered = if changed && backed_up {
                     let _ = phase(&app, &root, &mut j, "rollback");
                     rollback(&root, &dir, &j)
@@ -516,7 +685,7 @@ pub async fn recover_module_update(
 ) -> Result<String, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let kind = Kind::of(&name)?;
-        let _web = if kind == Kind::Php {
+        let _web = if kind == Kind::Php || kind.is_database() {
             None
         } else {
             Some(WEB.try_lock().map_err(|_| CommandError::new("err.updateBusy"))?)
@@ -524,18 +693,18 @@ pub async fn recover_module_update(
         let root = root(custom_path.as_deref())?;
         let _guard = MUTATION.module(&root.join("modules").join(&name))?;
         let dir = files::child(&root.join("modules"), &name)?;
-        use std::io::Read;
-        let mut bytes = Vec::new();
-        fs::File::open(journal_path(&root, &name)?)?.take(16_000_001).read_to_end(&mut bytes)?;
-        if bytes.len() > 16_000_000 {
-            return Err(releases::unsupported());
-        }
-        let j: Journal = serde_json::from_slice(&bytes).map_err(|_| releases::unsupported())?;
+        let j = read_journal(&root, &name)?;
         if j.name != name
             || !j.backup.starts_with(&format!("{name}-"))
             || !crate::paths::is_valid_module_name(&j.backup)
-            || !["stopping", "backup", "install", "verify", "rollback"].contains(&j.phase.as_str())
+            || !["stopping", "backup", "install", "verify", "rollback", "restart"].contains(&j.phase.as_str())
         {
+            return Err(releases::unsupported());
+        }
+        if j.phase == "restart" && kind.is_database() {
+            return verify_database_restart(&root, &dir, &j);
+        }
+        if j.phase == "restart" {
             return Err(releases::unsupported());
         }
         if ["install", "verify", "rollback"].contains(&j.phase.as_str()) {

@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { Button } from './components/ui';
 import { errorText, useI18n } from './i18n';
 import {
+  askConfirm,
   checkModuleUpdates,
   installModuleUpdate,
   isDesktopApp,
@@ -60,6 +61,7 @@ export function ModuleUpdatesProvider({
   const [results, setResults] = useState<Record<string, string>>({});
   const [message, setMessage] = useState('');
   const locks = useRef(new Set<string>());
+  const confirming = useRef(new Set<string>());
   const checkLock = useRef(false);
   const startupChecked = useRef(false);
   const generation = useRef(0);
@@ -97,13 +99,18 @@ export function ModuleUpdatesProvider({
   useEffect(() => {
     if (!startupReady || startupChecked.current) return;
     startupChecked.current = true;
-    if (settingsStorage.getItem('ospanel.checkServiceUpdates') !== '1' || !isDesktopApp()) return;
+    if (
+      settingsStorage.getItem('ospanel.checkServiceUpdates') !== '1' ||
+      (!isDesktopApp() && import.meta.env.VITE_UI_WORKSHOP !== '1')
+    )
+      return;
     void check(false);
   }, [startupReady]);
   const blockedRef = useRef(blocked);
   blockedRef.current = blocked;
   const install = async (name: string, recover = false) => {
-    if (locks.current.has(name) || blockedRef.current || checkLock.current) return;
+    if (locks.current.has(name) || confirming.current.has(name) || blockedRef.current || checkLock.current)
+      return;
     const update = updates.find((item) => item.name === name);
     const web = ['Apache', 'Nginx', 'Caddy'];
     if (web.includes(name) && [...locks.current].some((name) => web.includes(name))) return;
@@ -112,11 +119,31 @@ export function ModuleUpdatesProvider({
       (recover ? !update.recovery : !update.available || !update.expected || update.error || update.recovery)
     )
       return;
+    const path = settingsStorage.getItem('ospanel.path');
+    const warn = !recover && update.requiresConfirmation;
+    if (warn) {
+      const request = generation.current;
+      confirming.current.add(name);
+      try {
+        const accepted = await askConfirm(
+          t('updates.pocketbaseConfirm', { installed: update.installed, available: update.available ?? '' }),
+          t('updates.pocketbaseConfirmTitle'),
+        );
+        if (
+          !accepted ||
+          blockedRef.current ||
+          request !== generation.current ||
+          settingsStorage.getItem('ospanel.path') !== path
+        )
+          return;
+      } finally {
+        confirming.current.delete(name);
+      }
+    }
     locks.current.add(name);
     if (locks.current.size === 1) onBusy(true);
     setActive((current) => ({ ...current, [name]: 'preparing' }));
     setResults((current) => ({ ...current, [name]: '' }));
-    const path = settingsStorage.getItem('ospanel.path');
     let unlisten: (() => void) | undefined;
     try {
       if (isDesktopApp()) {
@@ -149,7 +176,9 @@ export function ModuleUpdatesProvider({
       }
       const version = recover
         ? await recoverModuleUpdate(name, path)
-        : await installModuleUpdate(name, update.expected ?? '', path);
+        : warn
+          ? await installModuleUpdate(name, update.expected ?? '', path, update.installed)
+          : await installModuleUpdate(name, update.expected ?? '', path);
       // The panel API can cache module.ini. Keep the verified version until the path changes.
       setVersions((current) => ({ ...current, [name]: version }));
       setUpdates((current) =>
@@ -163,6 +192,7 @@ export function ModuleUpdatesProvider({
                 error: null,
                 errorParams: undefined,
                 recovery: false,
+                resume: false,
               }
             : item,
         ),
@@ -176,9 +206,20 @@ export function ModuleUpdatesProvider({
       }));
     } catch (error) {
       setResults((current) => ({ ...current, [name]: errorText(t, error, 'updates.failed') }));
-      if (error instanceof Error && ['err.updateRollback', 'err.updateRecovery'].includes(error.message)) {
+      if (
+        error instanceof Error &&
+        ['err.updateRollback', 'err.updateRecovery', 'err.updateDatabaseVerify'].includes(error.message)
+      ) {
         setUpdates((current) =>
-          current.map((item) => (item.name === name ? { ...item, recovery: true } : item)),
+          current.map((item) =>
+            item.name === name
+              ? {
+                  ...item,
+                  recovery: true,
+                  resume: item.resume || error.message === 'err.updateDatabaseVerify',
+                }
+              : item,
+          ),
         );
       }
     } finally {
@@ -235,14 +276,16 @@ export function ModuleUpdateAction({ name, disabled = false }: { name: string; d
         </span>
       ) : update.recovery ? (
         <>
-          <span role={result ? 'status' : undefined}>{result || t('updates.interrupted')}</span>
+          <span role={result ? 'status' : undefined}>
+            {result || t(update.resume ? 'updates.databaseRestartPending' : 'updates.interrupted')}
+          </span>
           <Button
             type="button"
             className="secondary-button"
             disabled={disabled || checking || webBusy}
             onClick={() => void install(name, true)}
           >
-            {t('updates.recover')}
+            {t(update.resume ? 'updates.databaseRestart' : 'updates.recover')}
           </Button>
         </>
       ) : update.available && !update.error ? (

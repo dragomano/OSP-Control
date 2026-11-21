@@ -4,6 +4,7 @@ mod app;
 mod app_update_handoff;
 mod app_updates;
 mod backups;
+mod database_update;
 mod db;
 mod error;
 mod hosts;

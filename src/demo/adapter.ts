@@ -2,7 +2,15 @@
 export * from '../ospanel';
 export { requestAppConfirm as askConfirm } from '../ospanel';
 
-import type { AppUpdate, BackupEntry, BackupKind, ModuleUpdate } from '../ospanel';
+import {
+  type AppUpdate,
+  type BackupEntry,
+  type BackupKind,
+  discoverOsPanel as discoverBrowserPanel,
+  type ModuleUpdate,
+  type OsPanelService,
+  refreshService as refreshBrowserService,
+} from '../ospanel';
 import { demoText } from './runtime';
 
 // Synthetic update data makes the complete release dialog reviewable without network or native writes.
@@ -34,7 +42,71 @@ export async function checkModuleUpdates(): Promise<ModuleUpdate[]> {
       error: 'err.phpUnsupported',
       recovery: false,
     },
+    ...databaseReleases.map(({ name, installed, available }) => ({
+      name,
+      installed: databaseServices.get(name)?.version ?? installed,
+      available: databaseServices.get(name)?.version === available ? null : available,
+      expected: databaseServices.get(name)?.version === available ? null : available,
+      error: null,
+      recovery: false,
+      requiresConfirmation: name === 'PocketBase' && databaseServices.get(name)?.version !== available,
+    })),
   ];
+}
+
+const databaseReleases = [
+  { name: 'MySQL-8.4', installed: '8.4.7', available: '8.4.8', port: ':3306', status: 'running' },
+  { name: 'MariaDB-11.4', installed: '11.4.9', available: '11.4.10', port: ':3306', status: 'stopped' },
+  { name: 'PostgreSQL-17', installed: '17.7', available: '17.8', port: ':5432', status: 'running' },
+  { name: 'MongoDB-8.0', installed: '8.0.17', available: '8.0.38', port: ':27017', status: 'running' },
+  { name: 'PocketBase', installed: '0.36.1', available: '0.42.3', port: ':8090', status: 'running' },
+] as const;
+
+const databaseServices = new Map<string, OsPanelService>(
+  databaseReleases.map(({ name, installed, port, status }) => [
+    name,
+    {
+      name,
+      version: installed,
+      port,
+      status,
+      kind: 'database',
+      detail: 'svc.detail.database',
+      profile: 'default',
+    },
+  ]),
+);
+
+export async function discoverOsPanel() {
+  const panel = await discoverBrowserPanel();
+  return {
+    ...panel,
+    services: [...panel.services.filter(({ name }) => name !== 'MySQL'), ...databaseServices.values()],
+  };
+}
+
+export async function refreshService(name: string, action: 'start' | 'stop' | 'restart') {
+  const service = databaseServices.get(name);
+  if (!service) return refreshBrowserService(name, action);
+  const next: OsPanelService = { ...service, status: action === 'stop' ? 'stopped' : 'running' };
+  databaseServices.set(name, next);
+  return next;
+}
+
+export async function installModuleUpdate(
+  name: string,
+  expected: string,
+  _customPath: string | null,
+  confirmedFrom?: string,
+) {
+  const service = databaseServices.get(name);
+  const release = databaseReleases.find((release) => release.name === name && release.available === expected);
+  if (!service || !release) throw new Error('err.updateUnsupported');
+  if (name === 'PocketBase' && confirmedFrom !== service.version) {
+    throw new Error('err.updateConfirmationRequired');
+  }
+  databaseServices.set(name, { ...service, version: release.available });
+  return release.available;
 }
 
 let backups: BackupEntry[] = [
@@ -49,7 +121,7 @@ let backups: BackupEntry[] = [
   {
     id: 'demo-database.sql',
     kind: 'db',
-    subject: 'MySQL',
+    subject: 'MySQL-8.4',
     createdAt: 1768471000,
     sizeBytes: 2400000,
     files: 1,

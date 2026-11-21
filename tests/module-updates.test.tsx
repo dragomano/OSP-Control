@@ -15,6 +15,7 @@ import {
 import type { ModuleUpdate } from '../src/ospanel';
 
 const mocks = vi.hoisted(() => ({
+  confirm: vi.fn(),
   check: vi.fn(),
   install: vi.fn(),
   recover: vi.fn(),
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   unlisten: vi.fn(),
 }));
 vi.mock('../src/ospanel', () => ({
+  askConfirm: mocks.confirm,
   checkModuleUpdates: mocks.check,
   installModuleUpdate: mocks.install,
   recoverModuleUpdate: mocks.recover,
@@ -44,6 +46,15 @@ const otherUpdate: ModuleUpdate = {
   installed: '8.3.20',
   available: '8.3.21',
   expected: '8.3.21',
+};
+const pocketbaseUpdate: ModuleUpdate = {
+  name: 'PocketBase',
+  installed: '0.36.1',
+  available: '0.42.3',
+  expected: 'pocketbase-archive-hash',
+  requiresConfirmation: true,
+  error: null,
+  recovery: false,
 };
 const services: Service[] = [update, otherUpdate].map(({ name, installed }) => ({
   name,
@@ -110,6 +121,7 @@ function setup(
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
+  mocks.confirm.mockReset().mockResolvedValue(false);
   mocks.check.mockReset().mockResolvedValue([update]);
   mocks.install.mockReset().mockResolvedValue('8.4.10');
   mocks.recover.mockReset().mockResolvedValue('8.4.9');
@@ -124,6 +136,48 @@ it('does not automatically check or install without the startup preference', () 
   expect(mocks.check).not.toHaveBeenCalled();
   expect(mocks.install).not.toHaveBeenCalled();
   expect(screen.queryByText('Up to date')).not.toBeInTheDocument();
+});
+
+it.each([false, true])('installs a new PocketBase series only after confirmation (%s)', async (accepted) => {
+  let answer!: (confirmed: boolean) => void;
+  mocks.confirm.mockReturnValue(
+    new Promise<boolean>((resolve) => {
+      answer = resolve;
+    }),
+  );
+  mocks.check.mockResolvedValue([pocketbaseUpdate]);
+  mocks.install.mockResolvedValue('0.42.3');
+  setup(
+    false,
+    <>
+      <ModuleUpdateToolbar />
+      <ModuleUpdateAction name="PocketBase" />
+    </>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+  const button = await screen.findByRole('button', { name: 'Update' });
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(mocks.confirm).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/0\.36\.1 to 0\.42\.3.*backup of the profiles/),
+    'Switch PocketBase release series?',
+  );
+  expect(mocks.install).not.toHaveBeenCalled();
+  expect(onBusy).not.toHaveBeenCalled();
+
+  await act(async () => answer(accepted));
+  if (accepted) {
+    expect(mocks.install).toHaveBeenCalledExactlyOnceWith(
+      'PocketBase',
+      'pocketbase-archive-hash',
+      null,
+      '0.36.1',
+    );
+  } else {
+    expect(mocks.install).not.toHaveBeenCalled();
+    expect(onBusy).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
+  }
 });
 
 it.each([null, 'err.phpUnsupported'])(

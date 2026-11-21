@@ -5,5 +5,13 @@
   ],
   "apache": ["https://www.apachelounge.com/download/"],
   "nginx": ["https://github.com/OSPanel/nginx/releases"],
-  "caddy": ["https://github.com/OSPanel/caddy/releases"]
+  "caddy": ["https://github.com/OSPanel/caddy/releases"],
+  "mariadb": ["https://mariadb.org/mariadb/all-releases/"],
+  "postgresql": ["https://www.enterprisedb.com/download-postgresql-binaries"],
+  "mysql": ["https://dev.mysql.com/downloads/mysql/"],
+  "mongodb": ["https://www.mongodb.com/try/download/community-edition/releases"],
+  "pocketbase": [
+    "https://ganigeorgiev.com/pocketbase/pocketbase/releases",
+    "https://github.com/pocketbase/pocketbase/releases"
+  ]
 }

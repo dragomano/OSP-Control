@@ -31,6 +31,18 @@ fn archive(kind: Kind, name: &str, build: &Build) -> Option<Archive> {
                 compiler: parsed.compiler,
             });
         }
+        Kind::Mysql | Kind::Mariadb | Kind::Postgres | Kind::Mongo | Kind::PocketBase => {
+            let (version, revision) = database::archive_version(kind, &lower)?;
+            if !database::is_upgrade(kind, &build.version, version) {
+                return None;
+            }
+            return Some(Archive {
+                file: name.into(),
+                version: version.into(),
+                revision: format!("{revision:010}"),
+                compiler: 0,
+            });
+        }
     };
     let old = php::package_version(&build.version)?;
     let new = if kind == Kind::Php {
@@ -48,7 +60,9 @@ fn archive(kind: Kind, name: &str, build: &Build) -> Option<Archive> {
 }
 
 fn order(archive: &Archive) -> (Option<(u32, u32, u32, u32, u32)>, &str, u32) {
-    (php::package_version(&archive.version), &archive.revision, archive.compiler)
+    let version = php::package_version(&archive.version)
+        .or_else(|| php::package_version(&format!("{}.0", archive.version)));
+    (version, &archive.revision, archive.compiler)
 }
 
 pub(super) fn github(
@@ -102,7 +116,8 @@ pub(super) fn github(
             .and_then(|s| s.strip_prefix("sha256:"))
             .ok_or_else(|| CommandError::new("err.updateChecksumMissing"))?,
     )?;
-    let size = asset["size"].as_u64().filter(|n| *n > 0 && *n <= MAX_DOWNLOAD).ok_or_else(catalog_error)?;
+    let size =
+        asset["size"].as_u64().filter(|n| *n > 0 && *n <= kind.download_limit()).ok_or_else(catalog_error)?;
     let id = asset["id"].as_u64().ok_or_else(catalog_error)?;
     let display = display(kind, &archive);
     Ok(Some(release(
@@ -218,7 +233,7 @@ pub(super) fn catalog(
     )))
 }
 
-fn checksum(text: &str, file: &str, plain: bool) -> Result<String, CommandError> {
+pub(super) fn checksum(text: &str, file: &str, plain: bool) -> Result<String, CommandError> {
     if let Ok(sum) = apache_checksum(text, file) {
         return Ok(sum);
     }

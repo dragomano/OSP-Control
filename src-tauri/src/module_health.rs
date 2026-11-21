@@ -9,7 +9,7 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{Read, Seek, SeekFrom},
-    net::{SocketAddr, TcpStream},
+    net::{IpAddr, SocketAddr, TcpStream},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -20,6 +20,25 @@ pub(crate) struct Profile {
     port: u16,
     #[serde(default)]
     log_directory: String,
+}
+impl Profile {
+    fn loopback_ip(&self) -> Result<IpAddr, CommandError> {
+        let ip = if self.ip.is_empty() || self.ip == "auto" { "127.0.0.1" } else { &self.ip };
+        let ip: IpAddr = ip.parse().map_err(|_| CommandError::new("err.updateState"))?;
+        match ip {
+            ip if ip.is_loopback() => Ok(ip),
+            IpAddr::V4(ip) if ip.is_unspecified() => Ok(std::net::Ipv4Addr::LOCALHOST.into()),
+            IpAddr::V6(ip) if ip.is_unspecified() => Ok(std::net::Ipv6Addr::LOCALHOST.into()),
+            _ => Err(CommandError::new("err.updateState")),
+        }
+    }
+
+    pub(crate) fn endpoint(&self) -> Result<SocketAddr, CommandError> {
+        if self.port == 0 {
+            return Err(CommandError::new("err.updateState"));
+        }
+        Ok(SocketAddr::new(self.loopback_ip()?, self.port))
+    }
 }
 pub(crate) fn profile(root: &Path, name: &str) -> Result<Profile, CommandError> {
     let json = api_json(root, "/getmodules").ok_or_else(|| CommandError::new("err.updateState"))?;
@@ -34,7 +53,7 @@ fn profile_from_json(json: &serde_json::Value, name: &str) -> Result<Profile, Co
     let ip = value("ip");
     let port = value("port").parse::<u16>().map_err(|_| CommandError::new("err.updateState"))?;
     let log_directory = value("log_directory");
-    if Kind::of(name)? == Kind::Php {
+    if matches!(Kind::of(name)?, Kind::Php | Kind::PocketBase) {
         return Ok(Profile { environment: BTreeMap::new(), ip, port, log_directory: String::new() });
     }
     // Parse assignments as data. Never execute environment_cmd or the profile's start_command.
@@ -134,6 +153,7 @@ pub(crate) fn configuration(
                 .env("USERPROFILE", &sandbox);
         }
         Kind::Php => return Ok(()),
+        _ => return Err(releases::unsupported()),
     }
     releases::run(&mut command).map(|_| ()).map_err(|e| {
         if e.params.contains_key("detail") {
@@ -229,15 +249,7 @@ fn fresh_logs(root: &Path, name: &str, before: &Logs, profile: Option<&Profile>)
 pub(crate) fn verify(root: &Path, name: &str, before: &Logs) -> Result<(), CommandError> {
     std::thread::sleep(Duration::from_secs(3));
     let profile = profile(root, name)?;
-    let ip = if profile.ip.is_empty() || profile.ip == "auto" { "127.0.0.1" } else { &profile.ip };
-    let mut ip: std::net::IpAddr = ip.parse().map_err(|_| CommandError::new("err.updateState"))?;
-    if ip.is_unspecified() {
-        ip = if ip.is_ipv4() {
-            std::net::Ipv4Addr::LOCALHOST.into()
-        } else {
-            std::net::Ipv6Addr::LOCALHOST.into()
-        };
-    }
+    let ip = profile.loopback_ip()?;
     let ports = if profile.port > 0 {
         vec![profile.port]
     } else if Kind::of(name)? != Kind::Php {
@@ -245,8 +257,7 @@ pub(crate) fn verify(root: &Path, name: &str, before: &Logs) -> Result<(), Comma
     } else {
         return Err(CommandError::new("err.updateState"));
     };
-    if !ip.is_loopback()
-        || ports.is_empty()
+    if ports.is_empty()
         || ports.iter().any(|port| {
             TcpStream::connect_timeout(&SocketAddr::new(ip, *port), Duration::from_secs(2)).is_err()
         })

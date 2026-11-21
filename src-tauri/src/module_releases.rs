@@ -17,6 +17,8 @@ use std::{
 const APACHE: &str = "https://www.apachelounge.com/download/";
 const PHP: &str = "https://downloads.php.net/~windows/releases/";
 const MAX_DOWNLOAD: u64 = 160_000_000;
+const MAX_DATABASE_DOWNLOAD: u64 = 600_000_000;
+const MAX_MONGODB_DOWNLOAD: u64 = 1_500_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -24,6 +26,11 @@ pub(crate) enum Kind {
     Apache,
     Nginx,
     Caddy,
+    Mysql,
+    Mariadb,
+    Postgres,
+    Mongo,
+    PocketBase,
 }
 impl Kind {
     pub(crate) fn of(name: &str) -> Result<Self, CommandError> {
@@ -31,7 +38,12 @@ impl Kind {
             "Apache" => Ok(Self::Apache),
             "Nginx" => Ok(Self::Nginx),
             "Caddy" => Ok(Self::Caddy),
+            "PocketBase" => Ok(Self::PocketBase),
             _ if php::branch(name).is_some() => Ok(Self::Php),
+            _ if database::branch(Self::Mysql, name).is_some() => Ok(Self::Mysql),
+            _ if database::branch(Self::Mariadb, name).is_some() => Ok(Self::Mariadb),
+            _ if database::branch(Self::Postgres, name).is_some() => Ok(Self::Postgres),
+            _ if database::branch(Self::Mongo, name).is_some() => Ok(Self::Mongo),
             _ => Err(unsupported()),
         }
     }
@@ -41,6 +53,20 @@ impl Kind {
             Self::Apache => "bin/httpd.exe",
             Self::Nginx => "nginx.exe",
             Self::Caddy => "caddy.exe",
+            Self::Mysql | Self::Mariadb => "bin/mysqld.exe",
+            Self::Postgres => "bin/postgres.exe",
+            Self::Mongo => "bin/mongod.exe",
+            Self::PocketBase => "pocketbase.exe",
+        }
+    }
+    pub(crate) fn is_database(self) -> bool {
+        matches!(self, Self::Mysql | Self::Mariadb | Self::Postgres | Self::Mongo | Self::PocketBase)
+    }
+    fn download_limit(self) -> u64 {
+        match self {
+            Self::Mongo => MAX_MONGODB_DOWNLOAD,
+            kind if kind.is_database() => MAX_DATABASE_DOWNLOAD,
+            _ => MAX_DOWNLOAD,
         }
     }
 }
@@ -82,6 +108,13 @@ fn allowed_url(url: &reqwest::Url) -> bool {
 fn allowed_redirect(base: &reqwest::Url, target: &reqwest::Url) -> bool {
     update_sources::source_url(target.as_str()).is_some()
         && (base.origin() == target.origin()
+            || (base.host_str() == Some("sbp.enterprisedb.com")
+                && target.host_str() == Some("get.enterprisedb.com"))
+            || (base.host_str() == Some("mirror.mariadb.org")
+                && base.path().starts_with("/mariadb-")
+                && base.path().contains("/winx64-packages/")
+                && target.path().ends_with(base.path())
+                && target.query().is_none())
             || (matches!(base.host_str(), Some("github.com" | "api.github.com"))
                 && matches!(
                     target.host_str(),
@@ -89,12 +122,19 @@ fn allowed_redirect(base: &reqwest::Url, target: &reqwest::Url) -> bool {
                 )))
 }
 fn client(base: &reqwest::Url) -> Result<reqwest::blocking::Client, CommandError> {
+    let agent = if matches!(base.host_str(), Some("dev.mysql.com" | "downloads.mysql.com" | "cdn.mysql.com"))
+    {
+        // Oracle serves the ZIP catalog to curl-compatible command-line clients.
+        concat!("curl-compatible OSP-Control/", env!("CARGO_PKG_VERSION"))
+    } else {
+        concat!("OSP-Control/", env!("CARGO_PKG_VERSION"))
+    };
     let base = base.clone();
     reqwest::blocking::Client::builder()
         .https_only(true)
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(180))
-        .user_agent(concat!("OSP-Control/", env!("CARGO_PKG_VERSION")))
+        .user_agent(agent)
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() >= 5 || !allowed_redirect(&base, attempt.url()) {
                 attempt.error("Untrusted release redirect")
@@ -131,7 +171,8 @@ fn metadata(url: &str, force: bool) -> Result<Vec<u8>, CommandError> {
     if update_sources::source_url(url.as_str()).is_none() {
         return Err(catalog_error());
     }
-    let mut request = client(&url)?.get(url.clone()).header("Accept", "application/vnd.github+json");
+    let accept = if url.host_str() == Some("api.github.com") { "application/vnd.github+json" } else { "*/*" };
+    let mut request = client(&url)?.get(url.clone()).header("Accept", accept);
     if let Some(etag) = old.as_ref().and_then(|v| v.etag.as_ref()) {
         request = request.header("If-None-Match", etag);
     }
@@ -160,7 +201,7 @@ pub(crate) struct Release {
     pub version: String,
     pub display: String,
     pub url: String,
-    pub sha256: String,
+    pub checksum: String,
     pub identity: String,
     pub revision: String,
     pub size: Option<u64>,
@@ -169,13 +210,13 @@ fn release(
     version: String,
     display: String,
     url: String,
-    sha256: String,
+    checksum: String,
     revision: String,
     asset: String,
     size: Option<u64>,
 ) -> Release {
-    let identity = format!("{asset}:{sha256}");
-    Release { version, display, url, sha256, identity, revision, size }
+    let identity = format!("{asset}:{checksum}");
+    Release { version, display, url, checksum, identity, revision, size }
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Receipt {
@@ -237,6 +278,8 @@ pub(crate) fn save_receipt(dir: &Path, release: &Release) -> Result<(), CommandE
     Ok(())
 }
 
+#[path = "database_releases.rs"]
+mod database;
 #[path = "release_sources.rs"]
 mod sources;
 
@@ -266,7 +309,15 @@ impl Catalog {
             Kind::Apache => "apache",
             Kind::Nginx => "nginx",
             Kind::Caddy => "caddy",
+            Kind::Mysql => "mysql",
+            Kind::Mariadb => "mariadb",
+            Kind::Postgres => "postgresql",
+            Kind::Mongo => "mongodb",
+            Kind::PocketBase => "pocketbase",
         };
+        if kind.is_database() && !database::matches_module(kind, name, &build.version) {
+            return Err(unsupported());
+        }
         let urls = self.sources.get(key).cloned().unwrap_or_default();
         let installed = receipt(dir)?;
         let receipt = installed.as_ref().filter(|r| r.version == build.version);
@@ -276,6 +327,8 @@ impl Catalog {
                 candidate.filter(|r| {
                     if kind == Kind::Php {
                         php::package_version(&r.version) > php::package_version(&build.version)
+                    } else if kind.is_database() {
+                        database::is_upgrade(kind, &build.version, &r.version)
                     } else {
                         newer(r, &build, receipt)
                     }
@@ -291,6 +344,9 @@ impl Catalog {
         source: &str,
     ) -> Result<Option<Release>, CommandError> {
         let url = update_sources::source_url(source).ok_or_else(catalog_error)?;
+        if let Some(official) = database::official(kind, &url, build, self.force) {
+            return official;
+        }
         if let Some(repo) = update_sources::github_repo(&url) {
             let force = self.force;
             let entries = self
@@ -367,7 +423,7 @@ fn first_available(
 }
 fn newer(release: &Release, build: &Build, installed: Option<&Receipt>) -> bool {
     if installed
-        .is_some_and(|old| old.identity.rsplit_once(':').is_some_and(|(_, hash)| hash == release.sha256))
+        .is_some_and(|old| old.identity.rsplit_once(':').is_some_and(|(_, hash)| hash == release.checksum))
     {
         return false;
     }
@@ -573,21 +629,24 @@ fn apache_checksum(text: &str, file: &str) -> Result<String, CommandError> {
     }
     Ok(matches.remove(0))
 }
-pub(crate) fn download(release: &Release, target: &Path) -> Result<(), CommandError> {
+pub(crate) fn download(kind: Kind, release: &Release, target: &Path) -> Result<(), CommandError> {
     use sha2::{Digest, Sha256};
     let url = reqwest::Url::parse(&release.url).map_err(|_| catalog_error())?;
     if update_sources::source_url(url.as_str()).is_none() {
         return Err(catalog_error());
     }
-    let response = status(client(&url)?.get(url).send().map_err(network)?)?;
-    let mut input = response.take(MAX_DOWNLOAD + 1);
+    let request = client(&url)?.get(url);
+    let request = if kind.is_database() { request.timeout(Duration::from_secs(900)) } else { request };
+    let response = status(request.send().map_err(network)?)?;
+    let mut input = response.take(kind.download_limit() + 1);
     let mut output = fs::OpenOptions::new().write(true).create_new(true).open(target)?;
     let size = std::io::copy(&mut input, &mut output)?;
     output.sync_all()?;
-    if size > MAX_DOWNLOAD || release.size.is_some_and(|expected| size != expected) {
+    if size > kind.download_limit() || release.size.is_some_and(|expected| size != expected) {
         return Err(CommandError::new("err.updateArchive"));
     }
     let mut digest = Sha256::new();
+    let mut md5 = release.checksum.starts_with("md5-").then(md5::Md5::new);
     let mut file = fs::File::open(target)?;
     let mut buf = [0; 65536];
     loop {
@@ -595,9 +654,17 @@ pub(crate) fn download(release: &Release, target: &Path) -> Result<(), CommandEr
         if n == 0 {
             break;
         }
-        digest.update(&buf[..n]);
+        if let Some(md5) = &mut md5 {
+            md5.update(&buf[..n]);
+        } else {
+            digest.update(&buf[..n]);
+        }
     }
-    if format!("{:x}", digest.finalize()) != release.sha256 {
+    let actual = match md5 {
+        Some(md5) => format!("md5-{:x}", md5.finalize()),
+        None => format!("{:x}", digest.finalize()),
+    };
+    if actual != release.checksum {
         return Err(CommandError::new("err.updateChecksum"));
     }
     Ok(())
@@ -612,6 +679,9 @@ pub(crate) fn identify(kind: Kind, dir: &Path) -> Result<Build, CommandError> {
         return Err(unsupported());
     }
     let mut command = crate::paths::hidden_command(crate::paths::external_path(&exe));
+    if kind.is_database() {
+        return database::identify(kind, command.current_dir(crate::paths::external_path(dir)));
+    }
     command.current_dir(crate::paths::external_path(dir)).arg(match kind {
         Kind::Apache => "-V",
         Kind::Nginx => "-v",
@@ -740,7 +810,24 @@ pub(crate) fn validate_candidate(
     }
     Ok(fresh)
 }
+
+pub(crate) fn requires_confirmation(kind: Kind, installed: &str, target: &str) -> bool {
+    kind == Kind::PocketBase
+        && matches!(
+            php::version(installed).zip(php::version(target)),
+            Some(((0, current, _), (0, next, _))) if next > current
+        )
+}
+
 fn validate_version(kind: Kind, installed: &str, declared: &str, actual: &str) -> Result<(), CommandError> {
+    if kind.is_database() {
+        if actual == declared && database::is_upgrade(kind, installed, actual) {
+            return Ok(());
+        }
+        return Err(CommandError::new("err.updateVersionMismatch")
+            .with("expected", declared)
+            .with("actual", actual));
+    }
     let old = php::package_version(installed).map(|v| (v.0, v.1, v.2)).ok_or_else(unsupported)?;
     let expected = if kind == Kind::Php {
         let (major, minor, patch, ..) = php::package_version(declared).ok_or_else(unsupported)?;
@@ -778,8 +865,29 @@ pub(crate) fn managed(kind: Kind, relative: &Path) -> bool {
                 && ((parts[0] == "bin" && (name.ends_with(".exe") || name.ends_with(".dll")))
                     || (parts[0] == "modules" && name.ends_with(".so")))
         }
+        Kind::Mysql | Kind::Mariadb | Kind::Postgres => {
+            matches!(parts.as_slice(), ["bin", _] if name.ends_with(".exe") || name.ends_with(".dll"))
+                || (parts.first() == Some(&"lib") && name.ends_with(".dll"))
+                || (parts.first() == Some(&"share") && !name.ends_with(".ini") && !name.ends_with(".conf"))
+        }
+        Kind::Mongo => matches!(name.as_str(), "bin/mongod.exe" | "bin/mongos.exe"),
+        Kind::PocketBase => name == "pocketbase.exe",
     }
 }
+
+pub(crate) fn extract_candidate(kind: Kind, archive: &Path, staging: &Path) -> Result<(), CommandError> {
+    if !kind.is_database() {
+        return crate::update_files::extract(archive, staging);
+    }
+    // EDB ships desktop tools, and MongoDB ships large debug symbols in the server ZIP.
+    // Stage only runtime files, accepting both flat archives and a single wrapper directory.
+    crate::update_files::extract_selected(archive, staging, 40_000, 2_000_000_000, |path| {
+        let mut parts = path.components();
+        parts.next();
+        managed(kind, path) || managed(kind, parts.as_path())
+    })
+}
+
 pub(crate) fn install_files(kind: Kind, source: &Path, destination: &Path) -> Result<(), CommandError> {
     crate::update_files::safe_tree(source)?;
     crate::update_files::safe_tree(destination)?;
@@ -910,7 +1018,7 @@ mod tests {
             let release =
                 github_release(kind, snapshot[key].as_array().unwrap(), &build(installed)).unwrap().unwrap();
             assert_eq!(release.version, expected);
-            assert_eq!(release.sha256.len(), 64);
+            assert_eq!(release.checksum.len(), 64);
         }
         let links = apache_links(snapshot["apacheHtml"].as_str().unwrap()).unwrap();
         assert_eq!(links.len(), 1);

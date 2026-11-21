@@ -2,7 +2,17 @@ import defaults from './moduleUpdateSources.defaults.json';
 import { settingsStorage } from './settingsStorage';
 
 export const MODULE_SOURCES_KEY = 'ospanel.moduleUpdateSources';
-export const MODULE_FAMILIES = ['php', 'apache', 'nginx', 'caddy'] as const;
+export const MODULE_FAMILIES = [
+  'php',
+  'apache',
+  'nginx',
+  'caddy',
+  'mariadb',
+  'postgresql',
+  'mysql',
+  'mongodb',
+  'pocketbase',
+] as const;
 export type ModuleFamily = (typeof MODULE_FAMILIES)[number];
 export type ModuleSources = Record<ModuleFamily, string[]>;
 export const MODULE_LABELS: Record<ModuleFamily, string> = {
@@ -10,6 +20,11 @@ export const MODULE_LABELS: Record<ModuleFamily, string> = {
   apache: 'Apache',
   nginx: 'Nginx',
   caddy: 'Caddy',
+  mariadb: 'MariaDB',
+  postgresql: 'PostgreSQL',
+  mysql: 'MySQL',
+  mongodb: 'MongoDB',
+  pocketbase: 'PocketBase',
 };
 
 export function sourceLines(text: string): string[] {

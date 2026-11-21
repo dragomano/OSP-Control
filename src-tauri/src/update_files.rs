@@ -38,6 +38,25 @@ pub(crate) fn child(parent: &Path, name: &str) -> Result<PathBuf, CommandError> 
     }
     Ok(target)
 }
+pub(crate) fn child_dir(parent: &Path, name: &str) -> Result<PathBuf, CommandError> {
+    let path = parent.join(name);
+    let meta = fs::symlink_metadata(&path)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return Err(CommandError::new("err.accessDenied"));
+        }
+    }
+    let path = fs::canonicalize(path)?;
+    if !meta.is_dir()
+        || meta.file_type().is_symlink()
+        || path.parent() != Some(fs::canonicalize(parent)?.as_path())
+    {
+        return Err(CommandError::new("err.accessDenied"));
+    }
+    Ok(path)
+}
 fn relative(name: &str) -> Result<PathBuf, CommandError> {
     let name = name.trim_end_matches('/');
     let mut path = PathBuf::new();
@@ -61,8 +80,18 @@ fn relative(name: &str) -> Result<PathBuf, CommandError> {
     Ok(path)
 }
 pub(crate) fn extract(archive: &Path, dst: &Path) -> Result<(), CommandError> {
+    extract_selected(archive, dst, 10_000, 800_000_000, |_| true)
+}
+
+pub(crate) fn extract_selected(
+    archive: &Path,
+    dst: &Path,
+    entries: usize,
+    limit: u64,
+    include: impl Fn(&Path) -> bool,
+) -> Result<(), CommandError> {
     let mut zip = zip::ZipArchive::new(fs::File::open(archive)?).map_err(zip_err)?;
-    if zip.len() > 10000 {
+    if zip.len() > entries {
         return Err(CommandError::new("err.updateArchive"));
     }
     let mut names = HashSet::new();
@@ -70,21 +99,27 @@ pub(crate) fn extract(archive: &Path, dst: &Path) -> Result<(), CommandError> {
     // Validate the complete archive before creating any file.
     for i in 0..zip.len() {
         let e = zip.by_index(i).map_err(zip_err)?;
-        relative(e.name())?;
+        let path = relative(e.name())?;
         if !names.insert(e.name().trim_end_matches('/').to_ascii_lowercase())
             || e.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000)
         {
             return Err(CommandError::new("err.updateArchive"));
         }
-        total = total.checked_add(e.size()).ok_or_else(|| CommandError::new("err.updateArchive"))?;
-        if total > 800_000_000 {
-            return Err(CommandError::new("err.updateArchive"));
+        if include(&path) {
+            total = total.checked_add(e.size()).ok_or_else(|| CommandError::new("err.updateArchive"))?;
+            if total > limit {
+                return Err(CommandError::new("err.updateArchive"));
+            }
         }
     }
     fs::create_dir(dst)?;
     for i in 0..zip.len() {
         let mut e = zip.by_index(i).map_err(zip_err)?;
-        let out = dst.join(relative(e.name())?);
+        let relative = relative(e.name())?;
+        if !include(&relative) {
+            continue;
+        }
+        let out = dst.join(relative);
         if e.is_dir() {
             fs::create_dir_all(out)?;
         } else {
@@ -106,7 +141,10 @@ fn metadata_error() -> CommandError {
 }
 
 fn metadata_content(content: &str, version: &str, timestamp: u64) -> Result<String, CommandError> {
-    if crate::php_releases::package_version(version).is_none() || timestamp == 0 {
+    if (crate::php_releases::package_version(version).is_none()
+        && crate::php_releases::version(&format!("{version}.0")).is_none())
+        || timestamp == 0
+    {
         return Err(metadata_error());
     }
     let timestamp = timestamp.to_string();
@@ -194,12 +232,16 @@ pub(crate) fn update_metadata(dir: &Path, version: &str) -> Result<(), CommandEr
 pub(crate) fn overlay(src: &Path, dst: &Path) -> Result<(), CommandError> {
     safe_tree(src)?;
     safe_tree(dst)?;
+    copy_tree(src, dst)
+}
+
+fn copy_tree(src: &Path, dst: &Path) -> Result<(), CommandError> {
     for entry in fs::read_dir(src)? {
         let source = entry?.path();
         let target = dst.join(source.file_name().unwrap());
         if source.is_dir() {
             fs::create_dir_all(&target)?;
-            overlay(&source, &target)?;
+            copy_tree(&source, &target)?;
         } else {
             // Unlink rather than truncate: an existing hard link must not alter another file.
             if target.exists() {
