@@ -269,6 +269,7 @@ fn snapshot(root: &Path, content: &[u8]) -> Result<(BackupEntry, PathBuf), Comma
                 files: 1,
                 kind: "menu".into(),
                 subject: None,
+                profile: None,
             },
             path,
         ));

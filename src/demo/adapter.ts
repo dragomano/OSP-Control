@@ -139,21 +139,33 @@ let backups: BackupEntry[] = [
 export async function listBackups(): Promise<BackupEntry[]> {
   return structuredClone(backups);
 }
-async function addBackup(kind: BackupKind, subject: string | null = null): Promise<BackupEntry> {
+async function addBackup(
+  kind: BackupKind,
+  subject: string | null = null,
+  profile?: string,
+): Promise<BackupEntry> {
   const entry = {
     id: `demo-${crypto.randomUUID()}`,
     kind,
     subject,
+    profile,
     createdAt: Math.floor(Date.now() / 1000),
     sizeBytes: 24000,
-    files: 1,
+    files: profile ? 6 : 1,
   };
   backups = [entry, ...backups];
   return entry;
 }
 export const createBackup = () => addBackup('config');
 export const createMenuBackup = () => addBackup('menu');
-export const createDbBackup = (module: string) => addBackup('db', module);
+export const createDbBackup = (module: string) =>
+  addBackup(
+    'db',
+    module,
+    module === 'PocketBase' || module.startsWith('MongoDB-')
+      ? (databaseServices.get(module)?.profile ?? undefined)
+      : undefined,
+  );
 export const createProjectBackup = (domain: string) => addBackup('project', domain);
 export async function deleteBackup(id: string) {
   backups = backups.filter((entry) => entry.id !== id);
@@ -166,8 +178,10 @@ export async function restoreBackup() {
 export async function restoreMenuBackup() {
   await addBackup('menu');
 }
-export async function restoreDbBackup() {
-  await addBackup('db', 'MySQL');
+export async function restoreDbBackup(id: string) {
+  const backup = backups.find((entry) => entry.id === id && entry.kind === 'db');
+  if (!backup) throw new Error('err.invalidBackupId');
+  await addBackup('db', backup.subject, backup.profile);
 }
 export async function restoreProjectBackup() {
   await addBackup('project', 'my-shop.test');

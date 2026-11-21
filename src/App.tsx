@@ -1548,6 +1548,7 @@ function App() {
                     }
                     onMenuRestored={() => setMenuReloadVersion((version) => version + 1)}
                     onBackupRestored={showGithubStar}
+                    onDbBackupFinished={loadSnapshot}
                     onMenuRestoreBusyChange={setMenuRestoring}
                     onRestart={() => void restartPanel()}
                   />

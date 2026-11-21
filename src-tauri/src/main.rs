@@ -6,6 +6,7 @@ mod app_updates;
 mod backups;
 mod database_update;
 mod db;
+mod db_profile_backup;
 mod error;
 mod hosts;
 mod composer_installer;

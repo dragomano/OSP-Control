@@ -138,13 +138,13 @@ describe('Backups list', () => {
     for (const name of [
       'Create copy — Configuration backups',
       'Create copy — Menu backups',
-      'Create copy — Database dumps',
+      'Create copy — Database backups',
       'Create copy — Project backups',
     ]) {
       expect(cards[0]).toContainElement(screen.getByRole('button', { name }));
       expect(screen.getByRole('button', { name })).toHaveTextContent('Create copy');
     }
-    for (const name of ['Database dumps', 'Project backups']) {
+    for (const name of ['Database backups', 'Project backups']) {
       expect(cards[0]).toContainElement(screen.getByRole('combobox', { name }));
     }
     expect(cards[1]).toContainElement(screen.getByRole('combobox', { name: 'Backup type' }));
@@ -222,20 +222,47 @@ describe('Backups creation', () => {
     mocks.createDbBackup.mockImplementation(async (module: string) => ({ ...dbBackup, subject: module }));
     const notify = vi.fn();
     renderBackups(notify, { services: [database('MySQL-8.0'), database('MariaDB-11.4')] });
-    await screen.findByRole('combobox', { name: 'Database dumps' });
+    await screen.findByRole('combobox', { name: 'Database backups' });
 
     // The select defaults to the "All" sentinel: one dump per running module.
-    fireEvent.click(screen.getByRole('button', { name: 'Create copy — Database dumps' }));
-    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Created 2 dumps'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create copy — Database backups' }));
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Created 2 database backups'));
     expect(mocks.createDbBackup).toHaveBeenNthCalledWith(1, 'MySQL-8.0');
     expect(mocks.createDbBackup).toHaveBeenNthCalledWith(2, 'MariaDB-11.4');
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Database dumps' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Database backups' }), {
       target: { value: 'MySQL-8.0' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create copy — Database dumps' }));
-    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Database dump saved: MySQL-8.0'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create copy — Database backups' }));
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Database backup saved for MySQL-8.0'));
     expect(mocks.createDbBackup).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['MongoDB-8.0', 'running'],
+    ['PocketBase', 'running'],
+    ['MongoDB-8.0', 'stopped'],
+    ['PocketBase', 'stopped'],
+  ] as const)('backs up the profile of %s while %s and labels its archive', async (module, status) => {
+    const backup = { ...dbBackup, subject: module, profile: 'development' };
+    mocks.createDbBackup.mockResolvedValue(backup);
+    mocks.listBackups.mockResolvedValueOnce([]).mockResolvedValue([backup]);
+    const notify = vi.fn();
+    const onDbBackupFinished = vi.fn().mockResolvedValue(true);
+    renderBackups(notify, { services: [{ ...database(module), status }], onDbBackupFinished });
+    expect(await screen.findByRole('option', { name: module })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Create copy — Database backups' }));
+    await screen.findByText(`Database: ${module} / development`);
+    expect(mocks.createDbBackup).toHaveBeenCalledExactlyOnceWith(module);
+    expect(onDbBackupFinished).toHaveBeenCalledOnce();
+    mocks.askConfirm.mockResolvedValue(true);
+    mocks.restoreDbBackup.mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    await vi.waitFor(() => expect(mocks.restoreDbBackup).toHaveBeenCalledExactlyOnceWith(backup.id));
+    expect(mocks.askConfirm).toHaveBeenCalledWith(
+      expect.stringContaining('The module must be stopped and its version must match'),
+      expect.any(String),
+    );
   });
 
   it('creates a project archive for the chosen domain', async () => {
@@ -269,9 +296,9 @@ describe('Backups creation', () => {
   it('disables dumping and archiving without targets', async () => {
     renderBackups(vi.fn());
 
-    expect(await screen.findByText('No running database modules')).toBeInTheDocument();
+    expect(await screen.findByText('No database modules ready for backup')).toBeInTheDocument();
     expect(screen.getByText('No projects')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Create copy — Database dumps' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Create copy — Database backups' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Create copy — Project backups' })).toBeDisabled();
   });
 });

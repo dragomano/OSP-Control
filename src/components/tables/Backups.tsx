@@ -27,6 +27,7 @@ import '../widgets/formControls.css';
 
 // "All" sentinel for the backup subject selects: '*' can never collide with a module or domain name.
 const ALL_TARGETS = '*';
+const usesProfileBackup = (name: string) => name === 'PocketBase' || /^MongoDB-\d+\.\d+$/.test(name);
 export type BackupFilter = BackupKind | 'all';
 const FILTER_KEYS = {
   all: 'settings.backupsAll',
@@ -45,7 +46,7 @@ type RestorePlan = {
 };
 
 // A dedicated "Backups" page (moved out of the settings — it lives in the sidebar
-// under the "Settings" button): config/menu copies, DB dumps and project archives.
+// under the "Settings" button): config/menu copies, database backups and project archives.
 export function Backups({
   notify,
   services,
@@ -56,6 +57,7 @@ export function Backups({
   blocked = false,
   onMenuRestored,
   onBackupRestored,
+  onDbBackupFinished,
   onMenuRestoreBusyChange,
   onRestart,
 }: {
@@ -68,6 +70,7 @@ export function Backups({
   blocked?: boolean;
   onMenuRestored?: () => void;
   onBackupRestored?: () => void;
+  onDbBackupFinished?: () => Promise<unknown>;
   onMenuRestoreBusyChange?: (busy: boolean) => void;
   onRestart?: () => void;
 }) {
@@ -79,14 +82,17 @@ export function Backups({
   const restoringRef = useRef(false);
   const disabled = busy || (blocked && import.meta.env.VITE_UI_WORKSHOP !== '1');
   const visibleBackups = backups.filter((item) => filter === 'all' || item.kind === filter);
-  // Subjects for new backups: running DBMS with a supported engine
-  // (MySQL/MariaDB/PostgreSQL — prefixes as in db_engine in src-tauri/src/db.rs) and projects.
   const dbModules = useMemo(
     () =>
       services
-        .filter((service) => service.kind === 'database' && service.status === 'running')
-        .map((service) => service.name)
-        .filter((name) => /^(MySQL|MariaDB|Postgre)/.test(name)),
+        .filter(
+          ({ kind, name, status }) =>
+            kind === 'database' &&
+            (usesProfileBackup(name)
+              ? status === 'running' || status === 'stopped'
+              : status === 'running' && /^(MySQL|MariaDB|Postgre)/.test(name)),
+        )
+        .map(({ name }) => name),
     [services],
   );
   const projectDomains = useMemo(() => projects.map((project) => project.domain), [projects]);
@@ -138,12 +144,13 @@ export function Backups({
     }
   };
   // Bulk creation over the chosen targets: the loop, the notifications and the busy handling
-  // are the same for DB dumps and project archives — only the call and the message keys differ.
+  // are shared by database and project backups.
   const createBackupsFor = async (
     targets: string[],
     runOne: (target: string) => Promise<unknown>,
     keys: { one: string; many: string },
     subjectVar: 'module' | 'domain',
+    after?: () => Promise<unknown>,
   ) => {
     if (targets.length === 0) return;
 
@@ -168,18 +175,22 @@ export function Backups({
       failure = error;
     } finally {
       await refreshBackups();
+      await after?.().catch(() => {});
       setBusy(false);
     }
 
     if (failure !== null) notify(errorText(t, failure, 'configs.toastBackupFailed'));
   };
-  const createNewDbBackup = () =>
-    createBackupsFor(
-      selectedDbModule === ALL_TARGETS ? dbModules : [selectedDbModule],
+  const createNewDbBackup = () => {
+    const targets = selectedDbModule === ALL_TARGETS ? dbModules : [selectedDbModule];
+    return createBackupsFor(
+      targets,
       createDbBackup,
       { one: 'settings.backupsDbCreated', many: 'settings.backupsDbCreatedCount' },
       'module',
+      targets.some(usesProfileBackup) ? onDbBackupFinished : undefined,
     );
+  };
   const createNewProjectBackup = () =>
     createBackupsFor(
       selectedProjectDomain === ALL_TARGETS ? projectDomains : [selectedProjectDomain],
@@ -190,7 +201,10 @@ export function Backups({
   // Backup kind label for the list row, including the subject when applicable.
   const backupKindLabel = (item: BackupEntry) =>
     item.kind === 'db'
-      ? t('settings.backupsKindDb', { module: item.subject ?? '' })
+      ? t(item.profile ? 'settings.backupsKindDbProfile' : 'settings.backupsKindDb', {
+          module: item.subject ?? '',
+          profile: item.profile ?? '',
+        })
       : item.kind === 'project'
         ? t('settings.backupsKindProject', { domain: displayProjectDomain(item.subject ?? '') })
         : item.kind === 'menu'
@@ -205,8 +219,13 @@ export function Backups({
     // One table instead of four checks against item.kind.
     const plans: Record<BackupKind, RestorePlan> = {
       db: {
-        confirmKey: 'settings.backupsConfirmDb',
-        confirmVars: { date, module: subject },
+        confirmKey: usesProfileBackup(subject)
+          ? 'settings.backupsConfirmDbProfile'
+          : 'settings.backupsConfirmDb',
+        confirmVars: {
+          date,
+          module: item.profile ? `${subject} / ${item.profile}` : subject,
+        },
         doneKey: 'settings.backupsDoneDb',
         restore: () => restoreDbBackup(item.id),
       },

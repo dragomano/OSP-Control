@@ -442,6 +442,7 @@ mod tests {
             &format!("Fixture-{nonce}"),
         ]))
         .unwrap();
+        crate::db_profile_backup::check_windows_backup_round_trip(&root, name, &profile);
         snapshot(kind, &root, name, &module, "default", &backup).unwrap();
         let expected = files::manifest(&profile).unwrap();
         assert!(profile.join("pb_data/data.db").is_file());
@@ -565,6 +566,7 @@ mod tests {
         let server = start();
         shell("db.saved.insertOne({_id: 1, value: 'keep me'});").unwrap();
         stop(server);
+        crate::db_profile_backup::check_windows_backup_round_trip(&root, name, &profile);
         snapshot(Kind::Mongo, &root, name, &module, "default", &backup).unwrap();
         let before = files::manifest(&profile).unwrap();
         releases::install_files(Kind::Mongo, &payload, &module).unwrap();

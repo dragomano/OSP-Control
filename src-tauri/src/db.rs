@@ -1,4 +1,4 @@
-//! Logical dumps of the database modules (MySQL/MariaDB, PostgreSQL) into backups/.
+//! SQL dumps and routing for database profile archives in backups/.
 
 use std::fs;
 use std::path::Path;
@@ -162,9 +162,24 @@ fn make_db_dump(root: &Path, backups: &Path, module: &str, id: &str) -> Result<u
 }
 
 #[tauri::command]
-pub fn create_db_backup(module: String, custom_path: Option<String>) -> Result<BackupEntry, CommandError> {
+pub async fn create_db_backup(
+    module: String,
+    custom_path: Option<String>,
+) -> Result<BackupEntry, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || create_backup(module, custom_path))
+        .await
+        .map_err(|error| CommandError::new("err.ioFailed").with("detail", error.to_string()))?
+}
+
+pub(crate) fn create_backup(
+    module: String,
+    custom_path: Option<String>,
+) -> Result<BackupEntry, CommandError> {
     if !is_valid_module_name(&module) {
         return Err(CommandError::new("err.invalidModuleName"));
+    }
+    if let Some(kind) = crate::db_profile_backup::kind(&module) {
+        return crate::db_profile_backup::create(kind, &module, custom_path.as_deref());
     }
     if db_engine(&module).is_none() {
         return Err(CommandError::new("err.dumpUnsupported").with("module", module));
@@ -187,17 +202,27 @@ pub fn create_db_backup(module: String, custom_path: Option<String>) -> Result<B
         files: 1,
         kind: BackupKind::Db(module.clone()).as_str().into(),
         subject: Some(module),
+        profile: None,
     })
 }
 
 #[tauri::command]
-pub fn restore_db_backup(id: String, custom_path: Option<String>) -> Result<(), CommandError> {
+pub async fn restore_db_backup(id: String, custom_path: Option<String>) -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(move || restore_backup(id, custom_path))
+        .await
+        .map_err(|error| CommandError::new("err.ioFailed").with("detail", error.to_string()))?
+}
+
+pub(crate) fn restore_backup(id: String, custom_path: Option<String>) -> Result<(), CommandError> {
     let Some((_, _, kind)) = parse_backup_id(&id) else {
         return Err(CommandError::new("err.invalidBackupId"));
     };
     let BackupKind::Db(module) = kind else {
         return Err(CommandError::new("err.operationNotAllowed"));
     };
+    if let Some(kind) = crate::db_profile_backup::kind(&module) {
+        return crate::db_profile_backup::restore(kind, &module, &id, custom_path.as_deref());
+    }
     let engine = db_engine(&module)
         .ok_or_else(|| CommandError::new("err.dumpUnsupported").with("module", module.as_str()))?;
 
@@ -292,19 +317,19 @@ mod tests {
         .unwrap();
         let custom = Some(root.to_string_lossy().into_owned());
 
-        let bad_name = create_db_backup("..\\evil".into(), custom.clone()).unwrap_err();
+        let bad_name = create_backup("..\\evil".into(), custom.clone()).unwrap_err();
         assert_eq!(bad_name.code, "err.invalidModuleName");
 
-        let mongo = create_db_backup("MongoDB-7.0".into(), custom.clone()).unwrap_err();
-        assert_eq!(mongo.code, "err.dumpUnsupported");
+        let unsupported = create_backup("Redis".into(), custom.clone()).unwrap_err();
+        assert_eq!(unsupported.code, "err.dumpUnsupported");
 
-        let stopped = create_db_backup("MySQL-8.0".into(), custom.clone()).unwrap_err();
+        let stopped = create_backup("MySQL-8.0".into(), custom.clone()).unwrap_err();
         assert_eq!(stopped.code, "err.dbNotRunning");
 
         // A config backup cannot be restored by the DB command and vice versa.
-        let wrong = restore_db_backup("backup-1700000000".into(), custom.clone()).unwrap_err();
+        let wrong = restore_backup("backup-1700000000".into(), custom.clone()).unwrap_err();
         assert_eq!(wrong.code, "err.operationNotAllowed");
-        let trash = restore_db_backup("trash".into(), custom.clone()).unwrap_err();
+        let trash = restore_backup("trash".into(), custom.clone()).unwrap_err();
         assert_eq!(trash.code, "err.invalidBackupId");
 
         fs::remove_dir_all(&root).unwrap();

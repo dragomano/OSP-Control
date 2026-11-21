@@ -539,6 +539,7 @@ export type BackupEntry = {
   files: number;
   kind: BackupKind;
   subject: string | null;
+  profile?: string;
 };
 
 export async function listLogSources(): Promise<LogSource[]> {

@@ -89,6 +89,7 @@ Domain configuration files have separate Nginx, Apache and Caddyfile highlightin
 ### Backups
 
 - Configuration copies, database dumps (MySQL, MariaDB, PostgreSQL), project zip archives (node_modules and vendor excluded) and exact copies of `system/menu.dat`.
+- Select MongoDB or PocketBase under **Backups → Database backups** to archive the active OSPanel profile. The app stops a running module before copying its files and starts it again when the operation ends. The ZIP includes the local database files and, for PocketBase, local uploads, hooks, migrations and public files. Files stored outside the profile, such as PocketBase uploads on S3, require their own backup. To restore, stop the module, select the same profile and use the module version from the archive. The app saves the current profile before replacing it.
 - Creating, restoring and deleting copies; the current state is backed up automatically before a restore (a menu restore also offers a panel restart).
 - Filter by backup type: configurations, databases, projects, OSPanel menu.
 - Opening the backups folder.

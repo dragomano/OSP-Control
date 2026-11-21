@@ -21,14 +21,20 @@ pub(crate) struct BackupEntry {
     pub(crate) files: u64,
     pub(crate) kind: String,
     pub(crate) subject: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) profile: Option<String>,
 }
 
 pub(crate) fn backups_root(custom_path: Option<&str>) -> Result<PathBuf, CommandError> {
     let root = fs::canonicalize(resolve_installation(custom_path)?)?;
+    backups_at(&root)
+}
+
+pub(crate) fn backups_at(root: &Path) -> Result<PathBuf, CommandError> {
     let backups = root.join("backups");
     fs::create_dir_all(&backups)?;
     let backups = fs::canonicalize(backups)?;
-    if !backups.starts_with(&root) {
+    if !backups.starts_with(root) {
         return Err(CommandError::new("err.accessDenied"));
     }
     Ok(backups)
@@ -49,7 +55,7 @@ pub fn open_backups_folder(custom_path: Option<String>) -> Result<(), CommandErr
 
 // --- Backups ---
 // Backups are stored in backups/ as files: backup-<unix>.zip (configs),
-// backup-<unix>-db-<module>.sql (DB dumps), backup-<unix>-proj-<domain>.zip
+// backup-<unix>-db-<module>.sql or .zip (database backups), backup-<unix>-proj-<domain>.zip
 // (projects). The -auto suffix marks an automatic copy made before a restore.
 // Legacy directory backups backup-<unix>/config/ are still supported (readable).
 
@@ -148,7 +154,7 @@ const PROJECT_BACKUP_EXCLUDES: &[&str] = &["node_modules", "vendor"];
 const ZIP_MAX_DEPTH: usize = 64;
 
 // zip crate errors are reported the same way as ordinary I/O errors.
-fn zip_error(error: zip::result::ZipError) -> CommandError {
+pub(crate) fn zip_error(error: zip::result::ZipError) -> CommandError {
     CommandError::new("err.ioFailed").with("detail", error.to_string())
 }
 
@@ -163,7 +169,7 @@ fn zip_dir(src: &Path, top: &str, out: &Path, skip: &[&str]) -> Result<(u64, u64
     Ok((size_bytes, files))
 }
 
-fn zip_add_dir(
+pub(crate) fn zip_add_dir(
     writer: &mut zip::ZipWriter<fs::File>,
     dir: &Path,
     prefix: &str,
@@ -200,7 +206,9 @@ fn zip_add_dir(
                 entry_name.push_str(&part.as_os_str().to_string_lossy());
             }
             let mut source = fs::File::open(&path)?;
-            writer.start_file(&entry_name, options).map_err(zip_error)?;
+            writer
+                .start_file(&entry_name, options.large_file(source.metadata()?.len() >= u32::MAX.into()))
+                .map_err(zip_error)?;
             std::io::copy(&mut source, writer)?;
             files += 1;
         }
@@ -282,21 +290,29 @@ pub fn list_backups(custom_path: Option<String>) -> Result<Vec<BackupEntry>, Com
                 let Some((timestamp, _, kind)) = parse_backup_id(stem) else {
                     continue;
                 };
-                if !matches!(
-                    (&kind, extension),
-                    (BackupKind::Menu, "bak")
-                        | (BackupKind::Db(_), "sql")
-                        | (BackupKind::Config | BackupKind::Project(_), "zip")
-                ) {
-                    continue;
-                }
+                let profile = match &kind {
+                    BackupKind::Db(module)
+                        if extension == "zip" && crate::db_profile_backup::kind(module).is_some() =>
+                    {
+                        crate::db_profile_backup::archive_profile(&path, module)
+                    }
+                    BackupKind::Db(_) if extension == "sql" => None,
+                    BackupKind::Menu if extension == "bak" => None,
+                    BackupKind::Config | BackupKind::Project(_) if extension == "zip" => None,
+                    _ => continue,
+                };
                 file_entries.push(BackupEntry {
                     id: stem.to_string(),
                     created_at: if kind == BackupKind::Menu { timestamp } else { created_at },
                     size_bytes: meta.as_ref().map(|m| m.len()).unwrap_or(0),
-                    files: if extension == "zip" { zip_file_count(&path).unwrap_or(1) } else { 1 },
+                    files: if extension == "zip" {
+                        zip_file_count(&path).unwrap_or(1).saturating_sub(u64::from(profile.is_some()))
+                    } else {
+                        1
+                    },
                     kind: kind.as_str().into(),
                     subject: kind.subject(),
+                    profile,
                 });
             } else if path.is_dir() {
                 // Legacy backups are backup-<unix>/ directories; unrelated ones are not shown.
@@ -314,6 +330,7 @@ pub fn list_backups(custom_path: Option<String>) -> Result<Vec<BackupEntry>, Com
                     files,
                     kind: kind.as_str().into(),
                     subject: kind.subject(),
+                    profile: None,
                 });
             }
         }
@@ -351,6 +368,7 @@ pub fn create_backup(custom_path: Option<String>) -> Result<BackupEntry, Command
         files,
         kind: BackupKind::Config.as_str().into(),
         subject: None,
+        profile: None,
     })
 }
 
@@ -468,6 +486,7 @@ pub fn create_project_backup(
         files,
         kind: BackupKind::Project(domain.clone()).as_str().into(),
         subject: Some(domain),
+        profile: None,
     })
 }
 

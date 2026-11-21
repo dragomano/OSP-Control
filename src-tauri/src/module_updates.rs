@@ -93,7 +93,7 @@ pub(crate) struct Progress {
     #[serde(skip_serializing_if = "Option::is_none")]
     declared_version: Option<String>,
 }
-fn root(custom: Option<&str>) -> Result<PathBuf, CommandError> {
+pub(crate) fn root(custom: Option<&str>) -> Result<PathBuf, CommandError> {
     if custom.is_some_and(|p| !Path::new(p).is_dir()) {
         return Err(CommandError::new("err.ospanelNotFound"));
     }
@@ -263,7 +263,7 @@ fn reach_state(
     }
     Err(CommandError::new("err.updateState"))
 }
-fn command(root: &Path, name: &str, on: bool) -> Result<(), CommandError> {
+pub(crate) fn command(root: &Path, name: &str, on: bool) -> Result<(), CommandError> {
     let target = files::child(&root.join("modules"), name)?;
     let cli_root = crate::paths::external_path(root);
     reach_state(
@@ -346,7 +346,12 @@ fn find_processes(dir: &Path, executables: &[&str]) -> Result<Vec<ModuleProcess>
     Ok(matching)
 }
 
-fn stop_for_update(root: &Path, name: &str, dir: &Path, was_running: bool) -> Result<(), CommandError> {
+pub(crate) fn stop_cleanly(
+    root: &Path,
+    name: &str,
+    dir: &Path,
+    was_running: bool,
+) -> Result<(), CommandError> {
     #[cfg(windows)]
     let servers = if was_running {
         let executables: &[&str] = match Kind::of(name)? {
@@ -590,7 +595,7 @@ pub async fn install_module_update(
             let mut changed = false;
             let mut backed_up = false;
             let result = (|| {
-                stop_for_update(&root, &name, &dir, was_running)?;
+                stop_cleanly(&root, &name, &dir, was_running)?;
                 phase(&app, &root, &mut j, "backup")?;
                 j.manifest = files::manifest(&dir)?;
                 fs::create_dir(&backup_dir)?;
