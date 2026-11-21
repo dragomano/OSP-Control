@@ -71,6 +71,12 @@ fn read_pair(dir: &Path, file: &str, key: &str) -> Option<String> {
     fs::read_to_string(dir.join(file)).ok().and_then(|text| ini_value(&text, key))
 }
 
+pub(crate) fn module_version(module_dir: &Path) -> Option<String> {
+    let data = crate::update_files::child_dir(module_dir, "ospanel_data").ok()?;
+    let ini = crate::update_files::child(&data, "module.ini").ok()?;
+    ini_value(&fs::read_to_string(ini).ok()?, "version")
+}
+
 /// Entry of one module directory; returns `None` for non-directory entries (archives).
 fn scan_module(root: &Path, name: &str, module_dir: &Path) -> Option<ScanService> {
     if !module_dir.is_dir() {
@@ -114,7 +120,7 @@ fn scan_module(root: &Path, name: &str, module_dir: &Path) -> Option<ScanService
 
     // The module's version is recorded in its own ospanel_data/module.ini — read it
     // straight from disk instead of launching the binary to ask.
-    let version = read_pair(&module_dir.join("ospanel_data"), "module.ini", "version").unwrap_or_default();
+    let version = module_version(module_dir).unwrap_or_default();
 
     Some(ScanService {
         name: name.to_string(),

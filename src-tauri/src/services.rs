@@ -255,6 +255,7 @@ pub fn discover_ospanel(custom_path: Option<String>) -> Snapshot {
         // A single /getmodules request yields both the module list and the "panel is running" flag.
         if let Some(json) = api_json(path, "/getmodules") {
             services = services_from_json(&json);
+            apply_installed_versions(path, &mut services);
             panel_running = true;
             projects = projects_from_api(path);
             // Trust the per-project disk config over the panel's effective TLS flag:
@@ -291,6 +292,19 @@ pub fn discover_ospanel(custom_path: Option<String>) -> Snapshot {
         source: "tauri".into(),
         services,
         projects,
+    }
+}
+
+fn apply_installed_versions(root: &Path, services: &mut [Service]) {
+    let Ok(modules) = crate::update_files::child_dir(root, "modules") else { return };
+    // A running OSPanel can retain the previous package version after a module update.
+    for service in services {
+        if is_valid_module_name(&service.name)
+            && let Ok(dir) = crate::update_files::child_dir(&modules, &service.name)
+            && let Some(version) = crate::offline::module_version(&dir)
+        {
+            service.version = version;
+        }
     }
 }
 
@@ -347,7 +361,8 @@ pub fn service_action(
 
         // Reread the state via the API to return up-to-date module data.
         let services = modules_from_api(&root);
-        if let Some(service) = services.into_iter().find(|s| s.name == name) {
+        if let Some(mut service) = services.into_iter().find(|s| s.name == name) {
+            apply_installed_versions(&root, std::slice::from_mut(&mut service));
             return Ok(service);
         }
         // The panel's API is silent (panel stopped): re-read the module from disk.
@@ -509,6 +524,31 @@ mod tests {
             assert_eq!(self.0.parent(), Some(std::env::temp_dir().as_path()));
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn installed_module_metadata_overrides_a_cached_version_in_the_panel() {
+        let panel = PanelFixture::new();
+        let metadata = panel.0.join("modules/PocketBase/ospanel_data");
+        fs::create_dir_all(&metadata).unwrap();
+        fs::write(metadata.join("module.ini"), "[main]\nversion = 0.42.3\n").unwrap();
+        let mut services = services_from_json(&serde_json::json!({"_children": [
+            {"key":"PocketBase", "value":{"_children":[
+                {"key":"version", "value":{"_value":"0.36.1"}},
+                {"key":"enabled", "value":{"_value":true}},
+                {"key":"handle", "value":{"_value":1}},
+                {"key":"profile", "value":{"_value":"default"}}
+            ]}},
+            {"key":"Apache", "value":{"_children":[
+                {"key":"version", "value":{"_value":"2.4.63"}}
+            ]}}
+        ]}));
+        apply_installed_versions(&panel.0, &mut services);
+        let pocketbase = services.iter().find(|service| service.name == "PocketBase").unwrap();
+        assert_eq!(pocketbase.version, "0.42.3");
+        assert_eq!(pocketbase.status, "running");
+        assert_eq!(pocketbase.profile.as_deref(), Some("default"));
+        assert_eq!(services.iter().find(|service| service.name == "Apache").unwrap().version, "2.4.63");
     }
 
     #[test]

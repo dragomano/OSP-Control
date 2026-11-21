@@ -85,6 +85,12 @@ export function ModuleUpdatesProvider({
         const result = await checkModuleUpdates(force);
         if (request === generation.current) {
           setUpdates(result);
+          setVersions((current) => ({
+            ...current,
+            ...Object.fromEntries(
+              result.filter(({ installed }) => installed).map(({ name, installed }) => [name, installed]),
+            ),
+          }));
         }
       } catch (error) {
         if (request === generation.current) setMessage(errorText(t, error, 'updates.failed'));
@@ -179,7 +185,7 @@ export function ModuleUpdatesProvider({
         : warn
           ? await installModuleUpdate(name, update.expected ?? '', path, update.installed)
           : await installModuleUpdate(name, update.expected ?? '', path);
-      // The panel API can cache module.ini. Keep the verified version until the path changes.
+      // Keep the verified build version, including revisions that the module metadata may omit.
       setVersions((current) => ({ ...current, [name]: version }));
       setUpdates((current) =>
         current.map((item) =>

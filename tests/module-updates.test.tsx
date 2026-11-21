@@ -67,10 +67,10 @@ const services: Service[] = [update, otherUpdate].map(({ name, installed }) => (
 }));
 const refresh = vi.fn().mockResolvedValue(true);
 const onBusy = vi.fn();
-function serviceViews(layout: 'list' | 'cards') {
+function serviceViews(layout: 'list' | 'cards', items = services) {
   return layout === 'list' ? (
     <Services
-      services={services}
+      services={items}
       onToggle={vi.fn()}
       onAction={vi.fn()}
       notify={vi.fn()}
@@ -80,7 +80,7 @@ function serviceViews(layout: 'list' | 'cards') {
   ) : (
     <>
       <ModuleUpdateToolbar />
-      {services.map((service) => (
+      {items.map((service) => (
         <ServiceCard
           key={service.name}
           service={service}
@@ -190,6 +190,28 @@ it.each([null, 'err.phpUnsupported'])(
     });
     expect(mocks.check).toHaveBeenCalledOnce();
     expect(container.querySelector('.module-update-action')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Update' })).not.toBeInTheDocument();
+  },
+);
+
+it.each(['list', 'cards'] as const)(
+  'displays the version verified during a check even when there is no update in %s',
+  async (layout) => {
+    mocks.check.mockResolvedValue([
+      { ...pocketbaseUpdate, installed: '0.42.3', available: null, expected: null },
+    ]);
+    const pocketbase: Service = {
+      ...services[0],
+      name: 'PocketBase',
+      version: '0.36.1',
+      kind: 'database',
+      detail: 'svc.detail.database',
+    };
+    setup(false, serviceViews(layout, [pocketbase]));
+    expect(screen.getByText(/0\.36\.1/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+    expect(await screen.findByText(/0\.42\.3/)).toBeInTheDocument();
+    expect(screen.queryByText(/0\.36\.1/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Update' })).not.toBeInTheDocument();
   },
 );
