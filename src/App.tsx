@@ -1246,7 +1246,7 @@ function App() {
                 className="workspace-switcher"
                 title={sidebarNarrow ? `${t('nav.machine')} · ${panelLabel}` : undefined}
               >
-                <div className="workspace-icon">O</div>
+                <div className="workspace-icon" aria-hidden="true" />
                 <div>
                   <b>{t('nav.machine')}</b>
                   <span>{panelLabel}</span>
