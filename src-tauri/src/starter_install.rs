@@ -5,9 +5,11 @@ use crate::{
     composer_installer::{self, Codes, Installed, Progress, Snapshot},
     error::CommandError,
     paths::{external_path, hidden_command, is_valid_module_name, resolve_installation},
-    project_starters::{self, Document, InstallConfig},
+    project_starters::{self, Document, InstallArchive, InstallConfig},
     project_workspace::{base, child, parse},
 };
+use reqwest::{StatusCode, blocking::{Client, Response}, header};
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
@@ -15,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tauri::ipc::Channel;
+use tauri::{Manager, ipc::Channel};
 
 pub(crate) const CODES: Codes = Codes {
     install: "err.installFailed",
@@ -613,7 +615,6 @@ fn digest_hex(path: &Path, algorithm: &str) -> Result<String, CommandError> {
             }
         }
         _ => {
-            use sha2::{Digest, Sha256};
             let mut hasher = Sha256::new();
             hasher.update(&bytes);
             Ok(hex(&hasher.finalize()))
@@ -621,49 +622,138 @@ fn digest_hex(path: &Path, algorithm: &str) -> Result<String, CommandError> {
     }
 }
 
-// The archive runner: resolve the version, download with progress, verify the
-// checksum, extract and move the declared directory into the application.
-fn run_archive(
-    stage: &Path,
-    doc: &Document,
+const UNVALIDATED_ARCHIVE_TTL: Duration = Duration::from_secs(24 * 3600);
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct ArchiveReceipt {
+    resolved_url_hash: String,
+    etag: Option<String>,
+    last_modified: Option<String>,
+    revalidate: bool,
+}
+
+impl ArchiveReceipt {
+    fn from_response(url: &str, response: &Response) -> Option<Self> {
+        let headers = response.headers();
+        let cache_control = |directive: &str| {
+            headers.get_all(header::CACHE_CONTROL).iter().filter_map(|value| value.to_str().ok())
+                .flat_map(|value| value.split(','))
+                .any(|value| value.split('=').next().unwrap_or_default().trim().eq_ignore_ascii_case(directive))
+        };
+        if cache_control("no-store") {
+            return None;
+        }
+        let validator = |name| {
+            headers.get(name).and_then(|value| value.to_str().ok())
+                .filter(|value| !value.is_empty() && value.len() <= 1024).map(str::to_owned)
+        };
+        Some(Self {
+            resolved_url_hash: hex(&Sha256::digest(url)),
+            etag: validator(header::ETAG),
+            last_modified: validator(header::LAST_MODIFIED),
+            revalidate: cache_control("no-cache") || cache_control("must-revalidate"),
+        })
+    }
+}
+
+struct ArchiveCache {
+    zip: PathBuf,
+    receipt: PathBuf,
+    partial: PathBuf,
+}
+
+impl ArchiveCache {
+    fn new(base: &Path, source_url: &str) -> Result<Self, CommandError> {
+        fs::create_dir_all(base)?;
+        let dir = composer_installer::ensure_dir(&fs::canonicalize(base)?, "starter-archives")?;
+        // Keep one archive per source, even when a release catalog changes the resolved URL.
+        let key = hex(&Sha256::digest(source_url));
+        Ok(Self {
+            zip: child(&dir, &format!("{key}.zip"))?,
+            receipt: child(&dir, &format!("{key}.json"))?,
+            partial: child(&dir, &format!("{key}.part"))?,
+        })
+    }
+
+    fn lookup(&self, url: &str, max_bytes: u64) -> Option<(ArchiveReceipt, bool)> {
+        let zip = fs::metadata(&self.zip).ok()?;
+        if !zip.is_file() || zip.len() > max_bytes || !self.receipt.is_file() {
+            return None;
+        }
+        let receipt: ArchiveReceipt =
+            serde_json::from_reader(fs::File::open(&self.receipt).ok()?.take(8192)).ok()?;
+        if receipt.resolved_url_hash != hex(&Sha256::digest(url)) {
+            return None;
+        }
+        let fresh = zip.modified().and_then(|time| time.elapsed().map_err(std::io::Error::other))
+            .is_ok_and(|age| age < UNVALIDATED_ARCHIVE_TTL);
+        Some((receipt, fresh))
+    }
+
+    fn invalidate(&self) -> std::io::Result<()> {
+        match fs::remove_file(&self.receipt) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    }
+
+    fn store(&self, source: &Path, receipt: &ArchiveReceipt) -> Result<(), CommandError> {
+        let _ = fs::remove_file(&self.partial);
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&self.partial)?;
+        let result = (|| {
+            std::io::copy(&mut fs::File::open(source)?, &mut file)?;
+            file.sync_all()?;
+            drop(file);
+            // A failure between replacing the ZIP and recording its validators is a cache miss.
+            self.invalidate()?;
+            fs::rename(&self.partial, &self.zip)?;
+            let file = fs::OpenOptions::new().write(true).create_new(true).open(&self.receipt)?;
+            serde_json::to_writer(file, receipt).map_err(network)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&self.partial);
+        }
+        result
+    }
+}
+
+fn fetch_checksum(client: &Client, url: &str) -> Result<(String, &'static str), CommandError> {
+    let raw = String::from_utf8(fetch_small(client, url, 512)?).map_err(network)?;
+    let raw = raw.trim();
+    let algorithm = match raw.len() {
+        40 => "sha1",
+        64 => "sha256",
+        _ => return Err(error("err.installChecksum")),
+    };
+    if !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(error("err.installChecksum"));
+    }
+    Ok((raw.to_ascii_lowercase(), algorithm))
+}
+
+fn verify_checksum(path: &Path, expected: Option<&(String, &str)>) -> Result<(), CommandError> {
+    if let Some((expected, algorithm)) = expected {
+        if !digest_hex(path, algorithm)?.eq_ignore_ascii_case(expected) {
+            return Err(error("err.installChecksum"));
+        }
+    }
+    Ok(())
+}
+
+fn download_archive(
+    mut response: Response,
+    path: &Path,
+    max_bytes: u64,
     channel: &Channel<Progress>,
 ) -> Result<(), CommandError> {
-    let install = install_of(doc)?;
-    let archive = install.archive.as_ref().ok_or_else(|| error("err.installNotPrepared"))?;
-    composer_installer::progress(channel, "downloading", String::new());
-    let client = https_client()?;
-    let mut url = archive.url.clone();
-    let mut checksum_url = archive.checksum_url.clone();
-    if let Some(release) = &archive.release {
-        let catalog = fetch_small(&client, &release.url, 1_048_576)?;
-        let json: serde_json::Value =
-            serde_json::from_slice(&catalog).map_err(|_| error("err.installDownload"))?;
-        let version = version_path(&json, &release.path)?;
-        url = url.replace("{version}", &version);
-        checksum_url = checksum_url.map(|u| u.replace("{version}", &version));
+    if response.status() != StatusCode::OK {
+        return Err(error("err.installDownload"));
     }
-    let expected = match &checksum_url {
-        Some(url) => {
-            let raw = String::from_utf8(fetch_small(&client, url, 512)?).map_err(network)?;
-            let raw = raw.trim();
-            let algorithm = match raw.len() {
-                40 => "sha1",
-                64 => "sha256",
-                _ => return Err(error("err.installChecksum")),
-            };
-            if !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(error("err.installChecksum"));
-            }
-            Some((raw.to_ascii_lowercase(), algorithm.to_string()))
-        }
-        None => None,
-    };
-    let mut response = client.get(&url).send().and_then(|r| r.error_for_status()).map_err(network)?;
-    if response.content_length().is_some_and(|n| n > archive.max_archive_bytes) {
+    if response.content_length().is_some_and(|n| n > max_bytes) {
         return Err(error("err.installArchive"));
     }
-    let archive_path = child(stage, "package-archive")?;
-    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&archive_path)?;
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(path)?;
     let mut downloaded = 0u64;
     let mut buffer = [0; 65536];
     loop {
@@ -672,7 +762,7 @@ fn run_archive(
             break;
         }
         downloaded += count as u64;
-        if downloaded > archive.max_archive_bytes {
+        if downloaded > max_bytes {
             return Err(error("err.installArchive"));
         }
         file.write_all(&buffer[..count])?;
@@ -684,17 +774,19 @@ fn run_archive(
         });
     }
     file.sync_all()?;
-    drop(file);
-    if let Some((expected, algorithm)) = &expected {
-        if !digest_hex(&archive_path, algorithm)?.eq_ignore_ascii_case(expected) {
-            return Err(error("err.installChecksum"));
-        }
-    }
+    Ok(())
+}
+
+fn extract_archive(
+    path: &Path,
+    unpacked: &Path,
+    archive: &InstallArchive,
+    channel: &Channel<Progress>,
+) -> Result<PathBuf, CommandError> {
     composer_installer::progress(channel, "extracting", String::new());
-    let unpacked = child(stage, "unpacked")?;
-    validate_zip(&archive_path, &archive.extract.from_dir, archive.max_archive_bytes.saturating_mul(3))?;
-    crate::update_files::extract(&archive_path, &unpacked).map_err(|_| error("err.installArchive"))?;
-    let source = chain_dir(&unpacked, &archive.extract.from_dir)?;
+    validate_zip(path, &archive.extract.from_dir, archive.max_archive_bytes.saturating_mul(3))?;
+    crate::update_files::extract(path, unpacked).map_err(|_| error("err.installArchive"))?;
+    let source = chain_dir(unpacked, &archive.extract.from_dir)?;
     for path in &archive.extract.required_files {
         if !chain_dir(&source, path)?.is_file() {
             return Err(error("err.installArchive"));
@@ -703,6 +795,10 @@ fn run_archive(
     if child(&source, ".osp")?.exists() {
         return Err(error("err.installArchive"));
     }
+    Ok(source)
+}
+
+fn place_archive(stage: &Path, source: &Path, archive: &InstallArchive) -> Result<(), CommandError> {
     let application = composer_installer::ensure_dir(stage, "application")?;
     let parts: Vec<&str> = archive.extract.to.split('/').collect();
     let mut target = application.clone();
@@ -710,18 +806,96 @@ fn run_archive(
         target = composer_installer::ensure_dir(&target, part)?;
     }
     let destination = child(&target, parts[parts.len() - 1])?;
-    fs::rename(&source, &destination)?;
+    fs::rename(source, &destination)?;
+    Ok(())
+}
+
+fn run_archive(
+    stage: &Path,
+    doc: &Document,
+    client: &Client,
+    cache_root: Option<&Path>,
+    channel: &Channel<Progress>,
+) -> Result<(), CommandError> {
+    let archive = install_of(doc)?.archive.as_ref().ok_or_else(|| error("err.installNotPrepared"))?;
+    composer_installer::progress(channel, "downloading", String::new());
+    let mut url = archive.url.clone();
+    let mut checksum_url = archive.checksum_url.clone();
+    if let Some(release) = &archive.release {
+        let catalog = fetch_small(client, &release.url, 1_048_576)?;
+        let json: serde_json::Value =
+            serde_json::from_slice(&catalog).map_err(|_| error("err.installDownload"))?;
+        let version = version_path(&json, &release.path)?;
+        url = url.replace("{version}", &version);
+        checksum_url = checksum_url.map(|url| url.replace("{version}", &version));
+    }
+    let expected = checksum_url.as_deref().map(|url| fetch_checksum(client, url)).transpose()?;
+    let cache = cache_root.and_then(|base| ArchiveCache::new(base, &archive.url).ok());
+    let mut download = None;
+    if let Some(cache) = &cache
+        && let Some((receipt, fresh)) = cache.lookup(&url, archive.max_archive_bytes)
+    {
+        let mut reuse = expected.is_some();
+        if !reuse {
+            if receipt.etag.is_some() || receipt.last_modified.is_some() {
+                let mut request = client.get(&url);
+                if let Some(etag) = receipt.etag {
+                    request = request.header(header::IF_NONE_MATCH, etag);
+                }
+                if let Some(last_modified) = receipt.last_modified {
+                    request = request.header(header::IF_MODIFIED_SINCE, last_modified);
+                }
+                let response = request.send().map_err(network)?;
+                reuse = response.status() == StatusCode::NOT_MODIFIED;
+                if !reuse {
+                    download = Some(response);
+                }
+            } else {
+                reuse = fresh && !receipt.revalidate;
+            }
+        }
+        if reuse {
+            let source = verify_checksum(&cache.zip, expected.as_ref()).and_then(|()| {
+                let unpacked = child(stage, "unpacked-cache")?;
+                extract_archive(&cache.zip, &unpacked, archive, channel)
+            });
+            if let Ok(source) = source {
+                return place_archive(stage, &source, archive);
+            }
+            let _ = cache.invalidate();
+            composer_installer::progress(channel, "downloading", String::new());
+        }
+    }
+    let response = match download {
+        Some(response) => response,
+        None => client.get(&url).send().map_err(network)?,
+    };
+    let receipt = ArchiveReceipt::from_response(&url, &response);
+    let archive_path = child(stage, "package-archive")?;
+    download_archive(response, &archive_path, archive.max_archive_bytes, channel)?;
+    verify_checksum(&archive_path, expected.as_ref())?;
+    let source = extract_archive(&archive_path, &child(stage, "unpacked")?, archive, channel)?;
+    place_archive(stage, &source, archive)?;
+    if let Some(cache) = cache {
+        if let Some(receipt) = receipt {
+            let _ = cache.store(&archive_path, &receipt);
+        } else {
+            let _ = cache.invalidate();
+        }
+    }
     Ok(())
 }
 
 #[tauri::command]
 pub(crate) async fn install_project_starter(
+    app: tauri::AppHandle,
     starter_id: String,
     domain: String,
     base_dir: String,
     custom_path: Option<String>,
     on_progress: Channel<Progress>,
 ) -> Result<Installed, CommandError> {
+    let cache_root = app.path().app_cache_dir().ok();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = crate::module_updates::mutation()?;
         let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
@@ -738,7 +912,7 @@ pub(crate) async fn install_project_starter(
             |stage| payload(stage, &doc),
             |stage, php| {
                 if doc.manifest.install.as_ref().is_some_and(|install| install.archive.is_some()) {
-                    run_archive(stage, &doc, &on_progress)
+                    run_archive(stage, &doc, &https_client()?, cache_root.as_deref(), &on_progress)
                 } else {
                     run_composer(&root, php, stage, &doc, &on_progress)
                 }
@@ -1111,6 +1285,136 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    fn smf_zip(index: &str) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for name in ["index.php", "install.php", "Settings.php", "SSI.php"] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(index.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    fn archive_server(
+        responses: Vec<(&'static str, u16, &'static str, Vec<u8>)>,
+    ) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::{io::{BufRead, BufReader}, net::TcpListener};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            for (path, status, headers, body) in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut request = String::new();
+                let mut reader = BufReader::new(&stream);
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    request.push_str(&line);
+                }
+                assert!(request.starts_with(&format!("GET {path} HTTP/1.1\r\n")), "{request}");
+                write!(stream, "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n", body.len()).unwrap();
+                stream.write_all(&body).unwrap();
+                requests.push(request.to_ascii_lowercase());
+            }
+            requests
+        });
+        (base, server)
+    }
+
+    fn staged_smf(f: &Fixture, doc: &Document, stage_name: &str) -> String {
+        let stage = composer_installer::ensure_dir(&f.root, stage_name).unwrap();
+        let client = Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+        let channel = Channel::<Progress>::new(|_| Ok(()));
+        run_archive(&stage, doc, &client, Some(&f.root), &channel).unwrap();
+        fs::read_to_string(stage.join("application/public/index.php")).unwrap()
+    }
+
+    #[test]
+    fn nightly_cache_revalidates_recovers_from_corruption_and_replaces_the_archive() {
+        let (base, server) = archive_server(vec![
+            ("/nightly.zip", 200, "ETag: \"first\"\r\n", smf_zip("first")),
+            ("/nightly.zip", 304, "", Vec::new()),
+            ("/nightly.zip", 304, "", Vec::new()),
+            ("/nightly.zip", 200, "ETag: \"second\"\r\n", smf_zip("second")),
+            ("/nightly.zip", 200, "ETag: \"third\"\r\n", smf_zip("third")),
+            ("/nightly.zip", 304, "", Vec::new()),
+        ]);
+        let f = Fixture::new("smf", "en");
+        let mut doc = project_starters::load("smf").unwrap();
+        let url = format!("{base}/nightly.zip");
+        doc.manifest.install.as_mut().unwrap().archive.as_mut().unwrap().url = url.clone();
+        assert_eq!(staged_smf(&f, &doc, "first"), "first");
+        assert_eq!(staged_smf(&f, &doc, "cached"), "first");
+
+        let cache = ArchiveCache::new(&f.root, &url).unwrap();
+        fs::write(&cache.zip, b"damaged archive").unwrap();
+        assert_eq!(staged_smf(&f, &doc, "recovered"), "second");
+        assert_eq!(staged_smf(&f, &doc, "updated"), "third");
+        assert_eq!(staged_smf(&f, &doc, "updated-cache"), "third");
+        let requests = server.join().unwrap();
+        for (request, etag) in requests.iter().zip([None, Some("first"), Some("first"), None, Some("second"), Some("third")]) {
+            let validator = request.lines().find(|line| line.starts_with("if-none-match:"));
+            let expected = etag.map(|etag| format!("if-none-match: \"{etag}\""));
+            assert_eq!(validator, expected.as_deref());
+        }
+    }
+
+    #[test]
+    fn archive_without_validators_expires_after_the_freshness_window() {
+        let (base, server) = archive_server(vec![
+            ("/nightly.zip", 200, "", smf_zip("first")),
+            ("/nightly.zip", 200, "", smf_zip("second")),
+        ]);
+        let f = Fixture::new("smf", "en");
+        let mut doc = project_starters::load("smf").unwrap();
+        let url = format!("{base}/nightly.zip");
+        doc.manifest.install.as_mut().unwrap().archive.as_mut().unwrap().url = url.clone();
+        assert_eq!(staged_smf(&f, &doc, "first"), "first");
+        assert_eq!(staged_smf(&f, &doc, "cached"), "first");
+
+        let cache = ArchiveCache::new(&f.root, &url).unwrap();
+        let stale = SystemTime::now() - UNVALIDATED_ARCHIVE_TTL - Duration::from_secs(1);
+        fs::OpenOptions::new().write(true).open(&cache.zip).unwrap().set_modified(stale).unwrap();
+        assert_eq!(staged_smf(&f, &doc, "expired-cache"), "second");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn versioned_archive_reuses_verified_bytes_and_refreshes_for_a_new_release() {
+        let first = smf_zip("first");
+        let second = smf_zip("second");
+        let first_checksum = hex(&Sha256::digest(&first)).into_bytes();
+        let second_checksum = hex(&Sha256::digest(&second)).into_bytes();
+        let (base, server) = archive_server(vec![
+            ("/catalog", 200, "", br#"{"version":"1.0"}"#.to_vec()),
+            ("/1.0.sha256", 200, "", first_checksum.clone()),
+            ("/1.0.zip", 200, "", first),
+            ("/catalog", 200, "", br#"{"version":"1.0"}"#.to_vec()),
+            ("/1.0.sha256", 200, "", first_checksum),
+            ("/catalog", 200, "", br#"{"version":"1.1"}"#.to_vec()),
+            ("/1.1.sha256", 200, "", second_checksum),
+            ("/1.1.zip", 200, "", second),
+        ]);
+        let f = Fixture::new("smf", "en");
+        let mut doc = project_starters::load("smf").unwrap();
+        let archive = doc.manifest.install.as_mut().unwrap().archive.as_mut().unwrap();
+        archive.url = format!("{base}/{{version}}.zip");
+        archive.checksum_url = Some(format!("{base}/{{version}}.sha256"));
+        archive.release = Some(project_starters::InstallRelease {
+            url: format!("{base}/catalog"),
+            path: vec!["version".into()],
+        });
+        assert_eq!(staged_smf(&f, &doc, "first"), "first");
+        assert_eq!(staged_smf(&f, &doc, "cached"), "first");
+        assert_eq!(staged_smf(&f, &doc, "updated"), "second");
+        server.join().unwrap();
+        assert_eq!(fs::read_dir(f.root.join("starter-archives")).unwrap().count(), 2);
+    }
+
     #[test]
     fn config_templates_escape_values_and_substitute_random_salts() {
         let template = "define('DB_NAME', {dbName});\ndefine('AUTH_KEY', '{authKey}');\n";
@@ -1223,7 +1527,7 @@ mod tests {
             f.project.to_str().unwrap(),
             |root, domain, base_dir| prepared(root, domain, base_dir, &doc),
             |stage| payload(stage, &doc),
-            |stage, _| run_archive(stage, &doc, &channel),
+            |stage, _| run_archive(stage, &doc, &https_client()?, Some(&f.root), &channel),
             || {},
             |application, php, dir| setup(&f.root, dir, "site.test", application, php, &doc, &channel),
         )
