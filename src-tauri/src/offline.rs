@@ -100,7 +100,7 @@ pub(crate) fn read_module_metadata(module_dir: &Path) -> Option<ModuleMetadata> 
 }
 
 /// Entry of one module directory; returns `None` for non-directory entries (archives).
-fn scan_module(root: &Path, name: &str, module_dir: &Path) -> Option<ScanService> {
+pub(crate) fn scan_module(root: &Path, name: &str, module_dir: &Path) -> Option<ScanService> {
     if !module_dir.is_dir() {
         return None;
     }

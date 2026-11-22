@@ -77,17 +77,48 @@ const databaseServices = new Map<string, OsPanelService>(
   ]),
 );
 
+const previewRemovedService: OsPanelService = {
+  name: 'Nginx',
+  version: '1.28.0',
+  port: ':80',
+  status: 'stopped',
+  kind: 'web',
+  detail: 'svc.detail.web',
+  profile: 'default',
+};
+const previewArchiveId = 'demo-module-nginx';
+const removedNames = new Set([previewRemovedService.name]);
+const archivedServices = new Map([[previewArchiveId, previewRemovedService]]);
+const restoredServices = new Map([[previewRemovedService.name, previewRemovedService]]);
+
 export async function discoverOsPanel() {
   const panel = await discoverBrowserPanel();
+  const installed = [...panel.services.filter(({ name }) => name !== 'MySQL'), ...databaseServices.values()];
+  const services = new Map(installed.map((service) => [service.name, service]));
+  for (const [name, service] of restoredServices) services.set(name, service);
+  const removedModules = new Map<string, string>();
+  for (const { id, subject, kind } of backups) {
+    if (kind === 'module' && subject && removedNames.has(subject) && !removedModules.has(subject)) {
+      removedModules.set(subject, id);
+    }
+  }
   return {
     ...panel,
-    services: [...panel.services.filter(({ name }) => name !== 'MySQL'), ...databaseServices.values()],
+    services: [...services.values()].filter(({ name }) => !removedNames.has(name)),
+    removedModules: [...removedModules].map(([name, backupId]) => ({ name, backupId })),
   };
 }
 
 export async function refreshService(name: string, action: 'start' | 'stop' | 'restart') {
   const service = databaseServices.get(name);
-  if (!service) return refreshBrowserService(name, action);
+  if (!service) {
+    const restored = restoredServices.get(name);
+    const next: OsPanelService = restored
+      ? { ...restored, status: action === 'stop' ? 'stopped' : 'running' }
+      : await refreshBrowserService(name, action);
+    restoredServices.set(name, next);
+    return next;
+  }
   const next: OsPanelService = { ...service, status: action === 'stop' ? 'stopped' : 'running' };
   databaseServices.set(name, next);
   return next;
@@ -110,6 +141,14 @@ export async function installModuleUpdate(
 }
 
 let backups: BackupEntry[] = [
+  {
+    id: previewArchiveId,
+    kind: 'module',
+    subject: previewRemovedService.name,
+    createdAt: 1768471300,
+    sizeBytes: 22000000,
+    files: 32,
+  },
   {
     id: 'demo-config.zip',
     kind: 'config',
@@ -169,6 +208,24 @@ export const createDbBackup = (module: string) =>
 export const createProjectBackup = (domain: string) => addBackup('project', domain);
 export async function deleteBackup(id: string) {
   backups = backups.filter((entry) => entry.id !== id);
+  archivedServices.delete(id);
+}
+
+export async function removeModule(name: string) {
+  const service = (await discoverOsPanel()).services.find((service) => service.name === name);
+  if (!service) throw new Error('err.serviceNotFound');
+  if (service.status !== 'stopped') throw new Error('err.moduleRemoveRunning');
+  const { id } = await addBackup('module', name);
+  archivedServices.set(id, service);
+  removedNames.add(name);
+}
+
+export async function restoreModule(id: string) {
+  const service = archivedServices.get(id);
+  if (!service) throw new Error('err.invalidBackupId');
+  if (!removedNames.delete(service.name)) throw new Error('err.moduleRestoreFailed');
+  if (databaseServices.has(service.name)) databaseServices.set(service.name, service);
+  else restoredServices.set(service.name, service);
 }
 
 // Restoration remains an in-memory preview, including the automatic safety backup.

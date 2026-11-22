@@ -984,6 +984,29 @@ button {
   padding: 14px 16px;
   border-bottom: 1px solid var(--line);
 }
+.service-archive-heading {
+  color: var(--muted);
+  font: 600 12px var(--font-ui);
+  margin: 0 0 9px;
+}
+.service-archive-row {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+.service-archive-details {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.service-archive-details h3 {
+  font: 600 12px var(--font-ui);
+  margin: 0 0 4px;
+}
+.service-archive-details span {
+  color: var(--muted);
+  font-size: 10px;
+}
 .app-shell .service-row .secondary-button.profiles-trigger {
   min-width: 0;
   max-width: 150px;
@@ -1008,6 +1031,10 @@ button {
   margin: 4px 13px 0 0;
   width: 35px;
   height: 35px;
+}
+.service-archive-row .service-row-icon {
+  flex: 0 0 35px;
+  margin: 0;
 }
 .service-row-main {
   display: grid;

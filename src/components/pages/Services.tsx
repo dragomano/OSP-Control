@@ -1,7 +1,17 @@
-import { ChevronDown, ChevronRight, Layers, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  Archive,
+  ChevronDown,
+  ChevronRight,
+  Layers,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useI18n } from '../../i18n';
 import { ModuleUpdateAction, ModuleUpdateToolbar, useModuleUpdates } from '../../moduleUpdates';
+import type { RemovedModule } from '../../ospanel';
 import {
   type Notify,
   SERVICE_GROUPS,
@@ -20,6 +30,10 @@ import { StatusDot } from '../widgets/StatusDot';
 
 export function Services({
   services,
+  removedModules = [],
+  onRemoveModule,
+  onRestoreModule,
+  changingModule = false,
   onToggle,
   onAction,
   notify,
@@ -31,6 +45,10 @@ export function Services({
   panelOnline = true,
 }: {
   services: Service[];
+  removedModules?: RemovedModule[];
+  onRemoveModule?: (name: string) => Promise<boolean>;
+  onRestoreModule?: (name: string, backupId: string) => Promise<boolean>;
+  changingModule?: boolean;
   onToggle: (index: number) => void;
   onAction: (service: Service, action: 'start' | 'stop' | 'restart') => void;
   notify: Notify;
@@ -55,6 +73,7 @@ export function Services({
     panelRestarting || Boolean(updates.active[name]) || Boolean(pendingServices?.has(name));
   // With the panel stopped, module start/stop is unavailable.
   const controlsDisabled = !panelOnline;
+  const removalBlocked = changingModule || panelRestarting || updates.busy || Boolean(pendingServices?.size);
   // Indices are positions in the overall services array: onToggle/onAction work with them.
   const items = services.map((service, index) => ({ service, index }));
   // Groups with at least one service: the declared sections plus the leftovers in "other".
@@ -89,7 +108,7 @@ export function Services({
             variant="primary"
             type="button"
             className="primary-button"
-            disabled={restartingAll || panelRestarting || updates.busy || controlsDisabled}
+            disabled={restartingAll || changingModule || panelRestarting || updates.busy || controlsDisabled}
             onClick={() => {
               setRestartingAll(true);
               void onRestartAll().finally(() => setRestartingAll(false));
@@ -124,6 +143,38 @@ export function Services({
           {t('services.checkAgain')}
         </Button>
       </Notice>
+      {removedModules.length > 0 && onRestoreModule && (
+        <section className="service-group">
+          <h2 className="service-archive-heading">{t('services.removedTitle')}</h2>
+          <div className="service-list">
+            {removedModules.map(({ name, backupId }) => (
+              <Panel className="service-row service-archive-row" key={name} aria-busy={isBusy(name)}>
+                <div className="service-row-icon">
+                  <Archive size={17} />
+                </div>
+                <div className="service-archive-details">
+                  <h3>{name}</h3>
+                  <span>{t('services.backupAvailable')}</span>
+                </div>
+                <Button
+                  variant="primary"
+                  type="button"
+                  className="primary-button"
+                  disabled={removalBlocked}
+                  onClick={() =>
+                    void onRestoreModule(name, backupId).then((changed) => {
+                      if (changed) updates.forgetModule(name);
+                    })
+                  }
+                >
+                  <RotateCcw size={14} className={pendingServices?.has(name) ? 'spin' : undefined} />
+                  {t('settings.backupsRestore')}
+                </Button>
+              </Panel>
+            ))}
+          </div>
+        </section>
+      )}
       {visibleGroups.length > 0 && (
         <div className="service-filter">
           <Button
@@ -175,9 +226,33 @@ export function Services({
                   {group.items.map(({ service, index }) => {
                     const toggle = stopStartAction(service, t);
                     const busy = isBusy(service.name);
-                    const toggleDisabled = toggle.disabled || busy || updates.busy || controlsDisabled;
+                    const toggleDisabled =
+                      toggle.disabled || busy || changingModule || updates.busy || controlsDisabled;
+                    const mustStop = panelOnline && service.status !== 'stopped';
                     const profileName = service.profile || t('common.unknown');
                     const profilesLabel = t('profiles.open', { name: service.name, profile: profileName });
+                    const entries = serviceMenuEntries(
+                      service,
+                      onAction,
+                      { t, lang },
+                      notify,
+                      busy || changingModule || updates.busy,
+                      controlsDisabled,
+                    );
+                    if (onRemoveModule) {
+                      entries.push({
+                        label: t('settings.backupsDelete'),
+                        title: mustStop ? t('err.moduleRemoveRunning', { name: service.name }) : undefined,
+                        icon: Trash2,
+                        separatorBefore: true,
+                        danger: true,
+                        disabled: removalBlocked || mustStop,
+                        onSelect: () =>
+                          void onRemoveModule(service.name).then((changed) => {
+                            if (changed) updates.forgetModule(service.name);
+                          }),
+                      });
+                    }
 
                     return (
                       <Panel
@@ -220,7 +295,7 @@ export function Services({
                               <Button
                                 type="button"
                                 className="secondary-button profiles-trigger"
-                                disabled={busy || updates.busy}
+                                disabled={busy || changingModule || updates.busy}
                                 onClick={() => onProfiles(service)}
                                 aria-label={profilesLabel}
                                 title={profilesLabel}
@@ -246,21 +321,14 @@ export function Services({
                               <toggle.icon size={14} className={busy ? 'spin' : undefined} />
                               {busy && !panelRestarting ? t('services.pendingAction') : toggle.label}
                             </Button>
-                            <RowMenu
-                              entries={serviceMenuEntries(
-                                service,
-                                onAction,
-                                { t, lang },
-                                notify,
-                                busy || updates.busy,
-                                controlsDisabled,
-                              )}
-                            />
+                            <RowMenu entries={entries} />
                           </Actions>
                         </div>
                         <ModuleUpdateAction
                           name={service.name}
-                          disabled={panelRestarting || Boolean(pendingServices?.has(service.name))}
+                          disabled={
+                            changingModule || panelRestarting || Boolean(pendingServices?.has(service.name))
+                          }
                         />
                       </Panel>
                     );

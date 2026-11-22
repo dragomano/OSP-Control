@@ -93,9 +93,12 @@ export type OsPanelSnapshot = {
   path: string | null;
   checkedAt: string;
   services: OsPanelService[];
+  removedModules?: RemovedModule[];
   projects?: OsPanelProject[];
   source: 'tauri' | 'mock';
 };
+
+export type RemovedModule = { name: string; backupId: string };
 
 // Overview page metrics; zeros mean "no data" (the panel is off).
 export type OverviewMetrics = {
@@ -532,8 +535,8 @@ export async function openPanelFolder(): Promise<void> {
 }
 
 export type LogSource = { name: string; label: string; domain: boolean };
-// Menu backups preserve system/menu.dat; DB and project backups also name their subject.
-export type BackupKind = 'config' | 'db' | 'project' | 'menu';
+// Module, database and project backups name their subject.
+export type BackupKind = 'config' | 'db' | 'project' | 'menu' | 'module';
 export type BackupEntry = {
   id: string;
   createdAt: number;
@@ -667,6 +670,14 @@ export async function deleteBackup(id: string): Promise<void> {
   }
 
   throw new Error('err.desktopOnly');
+}
+
+export async function removeModule(name: string): Promise<void> {
+  return invoke('remove_module', { name, ...customPathArgs() });
+}
+
+export async function restoreModule(id: string): Promise<void> {
+  return invoke('restore_module', { id, ...customPathArgs() });
 }
 
 export type ConfigFile = {

@@ -88,7 +88,9 @@ import {
   panelOnline,
   readProjectWorkspace,
   refreshService,
+  removeModule,
   restartOsPanel,
+  restoreModule,
   saveProjectFile,
   startOsPanel,
   waitForPanelReady,
@@ -281,6 +283,7 @@ function App() {
   // restart. Both are mirrors of the refs above — the refs guard against a synchronous repeat
   // (two clicks before the next render), the state drives the disabled controls.
   const [pendingServices, setPendingServices] = useState<ReadonlySet<string>>(() => new Set());
+  const [changingModule, setChangingModule] = useState(false);
   const [panelRestarting, setPanelRestarting] = useState(false);
   // Handle of the active toast timeout: a new toast cancels the previous timer,
   // otherwise the old one hides the fresh toast before its own 2600 ms elapse.
@@ -400,6 +403,14 @@ function App() {
       return false;
     }
   }, [loadActivity, notify, t]);
+
+  useEffect(() => {
+    if (page !== 'services' || !isDesktopApp()) return;
+    const refresh = () => void loadSnapshot();
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [loadSnapshot, page]);
 
   // The single owner of the panel restart: "Restart all" and the project toast action both
   // go through it, so one lock covers every entry point. The panel is blocked until its API
@@ -889,6 +900,47 @@ function App() {
 
   const restartAllServices = async (): Promise<void> => {
     await restartPanelNow('services.toastRestartedAll', 'services.toastFailed');
+  };
+
+  const changeModule = async (name: string, backupId?: string): Promise<boolean> => {
+    if (
+      panelStartingRef.current ||
+      panelRestartRef.current ||
+      updateBusyRef.current ||
+      appUpdatingRef.current ||
+      autostartBusyRef.current ||
+      inFlightServicesRef.current.size > 0
+    )
+      return false;
+
+    inFlightServicesRef.current.add(name);
+    setServicePending(name, true);
+    setChangingModule(true);
+    try {
+      if (backupId) {
+        await restoreModule(backupId);
+      } else {
+        if (!(await askConfirm(t('services.removeConfirm', { name }), t('common.confirmTitle'))))
+          return false;
+        await removeModule(name);
+      }
+      await loadSnapshot();
+      notify(
+        t(backupId ? 'services.restored' : 'services.removed', { name }),
+        snapshot?.panelRunning
+          ? { label: t('projects.restartPanel'), run: () => void restartPanel() }
+          : undefined,
+      );
+      return true;
+    } catch (error) {
+      await loadSnapshot();
+      notify(errorText(t, error, backupId ? 'err.moduleRestoreFailed' : 'err.moduleRemovalFailed'));
+      return false;
+    } finally {
+      inFlightServicesRef.current.delete(name);
+      setServicePending(name, false);
+      setChangingModule(false);
+    }
   };
   const toggleService = (index: number) => {
     const service = services[index];
@@ -1408,6 +1460,12 @@ function App() {
                 {page === 'services' && (
                   <Services
                     services={services}
+                    removedModules={snapshot?.removedModules}
+                    onRemoveModule={
+                      isDesktopApp() || import.meta.env.VITE_UI_WORKSHOP === '1' ? changeModule : undefined
+                    }
+                    onRestoreModule={changeModule}
+                    changingModule={changingModule}
                     onToggle={toggleService}
                     onAction={runServiceAction}
                     notify={notify}
@@ -1538,6 +1596,7 @@ function App() {
                     menuDirty={menuState.dirty}
                     blocked={
                       panelRestarting ||
+                      changingModule ||
                       moduleUpdating ||
                       appUpdating ||
                       autostartBusy ||
@@ -1548,6 +1607,7 @@ function App() {
                     }
                     onMenuRestored={() => setMenuReloadVersion((version) => version + 1)}
                     onBackupRestored={showGithubStar}
+                    onModuleBackupsChanged={loadSnapshot}
                     onDbBackupFinished={loadSnapshot}
                     onMenuRestoreBusyChange={setMenuRestoring}
                     onRestart={() => void restartPanel()}

@@ -130,6 +130,7 @@ export const navItems: { id: Page; icon: typeof Activity }[] = [
 export type MenuEntry = {
   label: string;
   labelContent?: ReactNode;
+  title?: string;
   separatorBefore?: boolean;
   icon?: typeof Activity;
   onSelect?: () => void;

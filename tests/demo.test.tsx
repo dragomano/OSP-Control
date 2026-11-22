@@ -1,6 +1,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { listModuleProfiles } from '../src/demo/adapter';
+import {
+  deleteBackup,
+  discoverOsPanel,
+  listModuleProfiles,
+  removeModule,
+  restoreModule,
+} from '../src/demo/adapter';
 import DemoApp from '../src/demo/DemoApp';
 import en from '../src/demo/locales/en.json';
 import ru from '../src/demo/locales/ru.json';
@@ -26,6 +32,20 @@ describe('workshop isolation and navigation', () => {
     const { active, factoryData, profiles } = await listModuleProfiles('PHP');
     expect(factoryData).toBe(true);
     expect(profiles.find(({ name }) => name === active)?.hasData).toBe(true);
+  });
+
+  it('offers restoration only while the removed module has an archive', async () => {
+    await removeModule('Bind');
+    const removed = await discoverOsPanel();
+    expect(removed.services.some(({ name }) => name === 'Bind')).toBe(false);
+    const archive = removed.removedModules.find(({ name }) => name === 'Bind');
+    if (!archive) throw new Error('Expected a module backup');
+    await restoreModule(archive.backupId);
+    const restored = await discoverOsPanel();
+    expect(restored.services.find(({ name }) => name === 'Bind')?.status).toBe('stopped');
+    expect(restored.removedModules).not.toContainEqual(archive);
+    await deleteBackup(archive.backupId);
+    await expect(restoreModule(archive.backupId)).rejects.toThrow('err.invalidBackupId');
   });
 
   it('keeps preview preferences separate from persistent browser settings', () => {

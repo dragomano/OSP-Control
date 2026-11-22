@@ -16,6 +16,7 @@ mod menu;
 mod module_actions;
 mod module_health;
 mod module_profiles;
+mod module_removal;
 mod module_releases;
 mod module_updates;
 mod offline;
@@ -271,6 +272,8 @@ fn main() {
             services::start_ospanel,
             services::overview_metrics,
             services::service_action,
+            module_removal::remove_module,
+            module_removal::restore_module,
             module_actions::open_module,
             module_actions::open_project_console,
             module_profiles::list_module_profiles,

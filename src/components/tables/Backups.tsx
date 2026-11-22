@@ -1,6 +1,7 @@
 import { Box, Copy, Database, ListTree, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, localeTag, useI18n } from '../../i18n';
+import { useModuleUpdates } from '../../moduleUpdates';
 import {
   askConfirm,
   type BackupEntry,
@@ -16,6 +17,7 @@ import {
   restoreBackup,
   restoreDbBackup,
   restoreMenuBackup,
+  restoreModule,
   restoreProjectBackup,
 } from '../../ospanel';
 import { displayProjectDomain } from '../../projectDomain';
@@ -35,9 +37,10 @@ const FILTER_KEYS = {
   db: 'backups.filterDb',
   project: 'backups.filterProject',
   menu: 'settings.backupsKindMenu',
+  module: 'backups.filterModule',
 } satisfies Record<BackupFilter, string>;
 
-// Per-kind wording and action of a restore: db and project name the subject, config does not.
+// Per-kind wording and action of a restore.
 type RestorePlan = {
   confirmKey: string;
   confirmVars: Record<string, string>;
@@ -46,7 +49,7 @@ type RestorePlan = {
 };
 
 // A dedicated "Backups" page (moved out of the settings — it lives in the sidebar
-// under the "Settings" button): config/menu copies, database backups and project archives.
+// under the "Settings" button).
 export function Backups({
   notify,
   services,
@@ -57,6 +60,7 @@ export function Backups({
   blocked = false,
   onMenuRestored,
   onBackupRestored,
+  onModuleBackupsChanged,
   onDbBackupFinished,
   onMenuRestoreBusyChange,
   onRestart,
@@ -70,11 +74,13 @@ export function Backups({
   blocked?: boolean;
   onMenuRestored?: () => void;
   onBackupRestored?: () => void;
+  onModuleBackupsChanged?: () => Promise<unknown>;
   onDbBackupFinished?: () => Promise<unknown>;
   onMenuRestoreBusyChange?: (busy: boolean) => void;
   onRestart?: () => void;
 }) {
   const { t, plural, lang } = useI18n();
+  const moduleUpdates = useModuleUpdates();
   const createLabel = (section: string) => `${t('settings.backupsCreate')} — ${t(section)}`;
   const [backups, setBackups] = useState<BackupEntry[]>([]);
   const [loadError, setLoadError] = useState(false);
@@ -199,8 +205,9 @@ export function Backups({
       'domain',
     );
   // Backup kind label for the list row, including the subject when applicable.
-  const backupKindLabel = (item: BackupEntry) =>
-    item.kind === 'db'
+  const backupKindLabel = (item: BackupEntry) => {
+    if (item.kind === 'module') return t('settings.backupsKindModule', { name: item.subject ?? '' });
+    return item.kind === 'db'
       ? t(item.profile ? 'settings.backupsKindDbProfile' : 'settings.backupsKindDb', {
           module: item.subject ?? '',
           profile: item.profile ?? '',
@@ -210,13 +217,13 @@ export function Backups({
         : item.kind === 'menu'
           ? t('settings.backupsKindMenu')
           : t('settings.backupsKindConfig');
+  };
   // The timestamp shown in the list and in the restore/delete confirmations.
   const formatWhen = (item: BackupEntry) => new Date(item.createdAt * 1000).toLocaleString(localeTag(lang));
   const restoreFromBackup = async (item: BackupEntry) => {
     if (disabled || restoringRef.current) return;
     const date = formatWhen(item);
     const subject = item.subject ?? '';
-    // One table instead of four checks against item.kind.
     const plans: Record<BackupKind, RestorePlan> = {
       db: {
         confirmKey: usesProfileBackup(subject)
@@ -247,6 +254,12 @@ export function Backups({
         doneKey: 'settings.backupsDoneMenu',
         restore: () => restoreMenuBackup(item.id),
       },
+      module: {
+        confirmKey: 'settings.backupsConfirmModule',
+        confirmVars: { name: subject, date },
+        doneKey: 'services.restored',
+        restore: () => restoreModule(item.id),
+      },
     };
     const plan = plans[item.kind];
 
@@ -269,6 +282,10 @@ export function Backups({
           t(plan.doneKey),
           onRestart ? { label: t('projects.restartPanel'), run: onRestart } : undefined,
         );
+      } else if (item.kind === 'module') {
+        moduleUpdates.forgetModule(subject);
+        await onModuleBackupsChanged?.();
+        notify(t(plan.doneKey, { name: subject }));
       } else {
         notify(t(plan.doneKey));
       }
@@ -295,6 +312,7 @@ export function Backups({
     setBusy(true);
     try {
       await deleteBackup(item.id);
+      if (item.kind === 'module') await onModuleBackupsChanged?.();
       notify(t('settings.backupsDeleteDone'));
       await refreshBackups();
     } catch (error) {
@@ -327,6 +345,7 @@ export function Backups({
     } catch (error) {
       failure = error;
     } finally {
+      if (targets.slice(0, deleted).some((item) => item.kind === 'module')) await onModuleBackupsChanged?.();
       await refreshBackups();
       setBusy(false);
     }
@@ -534,7 +553,11 @@ export function Backups({
                     <Button
                       type="button"
                       className="secondary-button"
-                      disabled={disabled}
+                      disabled={
+                        disabled ||
+                        (item.kind === 'module' &&
+                          services.some(({ name }) => name.toLowerCase() === item.subject?.toLowerCase()))
+                      }
                       onClick={() => void restoreFromBackup(item)}
                     >
                       {t('settings.backupsRestore')}

@@ -148,6 +148,12 @@ fn journal_path(root: &Path, name: &str) -> Result<PathBuf, CommandError> {
     }
     Ok(path)
 }
+pub(crate) fn ensure_no_recovery(root: &Path, name: &str) -> Result<(), CommandError> {
+    if Kind::of(name).is_ok() && journal_path(root, name)?.try_exists()? {
+        return Err(CommandError::new("err.updateRecovery"));
+    }
+    Ok(())
+}
 fn read_journal(root: &Path, name: &str) -> Result<Journal, CommandError> {
     use std::io::Read;
     let mut bytes = Vec::new();

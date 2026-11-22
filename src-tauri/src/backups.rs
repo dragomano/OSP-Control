@@ -1,4 +1,4 @@
-//! Backups: zip archiving of configs and projects, plus list/create/restore/delete commands.
+//! Backups: common listing and deletion, plus config and project archiving.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,7 +11,7 @@ use crate::paths::{
     resolve_installation, unix_now, within_installation,
 };
 
-// Subject is the module for a dump or the domain for a project; menu copies have no subject.
+// Subject identifies the module or project covered by a backup.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BackupEntry {
@@ -55,8 +55,9 @@ pub fn open_backups_folder(custom_path: Option<String>) -> Result<(), CommandErr
 
 // --- Backups ---
 // Backups are stored in backups/ as files: backup-<unix>.zip (configs),
-// backup-<unix>-db-<module>.sql or .zip (database backups), backup-<unix>-proj-<domain>.zip
-// (projects). The -auto suffix marks an automatic copy made before a restore.
+// backup-<unix>-db-<module>.sql or .zip (databases), backup-<unix>-proj-<domain>.zip
+// (projects), and backup-<unix>-module-<module>.zip (whole modules).
+// The -auto suffix marks an automatic copy made before a restore.
 // Legacy directory backups backup-<unix>/config/ are still supported (readable).
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +65,7 @@ pub(crate) enum BackupKind {
     Config,
     Db(String),
     Project(String),
+    Module(String),
     Menu,
 }
 
@@ -73,6 +75,7 @@ impl BackupKind {
             BackupKind::Config => "config",
             BackupKind::Db(_) => "db",
             BackupKind::Project(_) => "project",
+            BackupKind::Module(_) => "module",
             BackupKind::Menu => "menu",
         }
     }
@@ -80,13 +83,13 @@ impl BackupKind {
     pub(crate) fn subject(&self) -> Option<String> {
         match self {
             BackupKind::Config | BackupKind::Menu => None,
-            BackupKind::Db(module) => Some(module.clone()),
+            BackupKind::Db(module) | BackupKind::Module(module) => Some(module.clone()),
             BackupKind::Project(domain) => Some(domain.clone()),
         }
     }
 }
 
-// Parsing a backup identifier: backup-<unix>[-auto][-db-<module>|-proj-<domain>].
+// Parsing a backup identifier: backup-<unix>[-auto][-db-<module>|-proj-<domain>|-module-<module>].
 // The module and domain are encoded in the id — the list and restore commands need
 // no separate parameters and cannot diverge from the file.
 pub(crate) fn parse_backup_id(id: &str) -> Option<(u64, bool, BackupKind)> {
@@ -123,6 +126,9 @@ pub(crate) fn parse_backup_id(id: &str) -> Option<(u64, bool, BackupKind)> {
             return None;
         }
         return Some((secs, auto, BackupKind::Db(module.to_string())));
+    }
+    if let Some(module) = tail.strip_prefix("module-") {
+        return is_valid_module_name(module).then(|| (secs, auto, BackupKind::Module(module.into())));
     }
     if let Some(domain) = tail.strip_prefix("proj-") {
         if !is_valid_domain(domain) {
@@ -298,7 +304,8 @@ pub fn list_backups(custom_path: Option<String>) -> Result<Vec<BackupEntry>, Com
                     }
                     BackupKind::Db(_) if extension == "sql" => None,
                     BackupKind::Menu if extension == "bak" => None,
-                    BackupKind::Config | BackupKind::Project(_) if extension == "zip" => None,
+                    BackupKind::Config | BackupKind::Project(_) | BackupKind::Module(_)
+                        if extension == "zip" => None,
                     _ => continue,
                 };
                 file_entries.push(BackupEntry {
@@ -319,7 +326,7 @@ pub fn list_backups(custom_path: Option<String>) -> Result<Vec<BackupEntry>, Com
                 let Some((_, _, kind)) = parse_backup_id(&name) else {
                     continue;
                 };
-                if kind == BackupKind::Menu {
+                if matches!(kind, BackupKind::Menu | BackupKind::Module(_)) {
                     continue;
                 }
                 let (size_bytes, files) = dir_stats(&path);
@@ -430,6 +437,10 @@ pub fn delete_backup(id: String, custom_path: Option<String>) -> Result<(), Comm
     };
     if kind == BackupKind::Menu {
         return crate::menu::delete_menu_backup(&id, custom_path.as_deref());
+    }
+    if matches!(kind, BackupKind::Module(_)) {
+        let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+        return crate::module_removal::delete_archive(&root, &id);
     }
 
     let backups = backups_root(custom_path.as_deref())?;

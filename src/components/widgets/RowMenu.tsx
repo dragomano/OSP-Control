@@ -174,6 +174,7 @@ export function RowMenu({
                   className={`menu-item ${entry.danger ? 'danger' : ''}`}
                   role="menuitem"
                   disabled={entry.disabled}
+                  title={entry.title}
                   onClick={() => {
                     if (entry.disabled) return;
                     setOpen(false);

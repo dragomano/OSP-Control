@@ -6,6 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CommandError, spawn_failed};
+use crate::module_removal::{RemovedModule, latest_archives};
 use crate::panel_api::{
     Project, Service, active_profile_settings, api_json, classify_module, dat_field, dat_node_map,
     dat_string_value, module_port, modules_from_api, projects_from_api, read_osp_version, services_from_json,
@@ -24,6 +25,7 @@ pub(crate) struct Snapshot {
     checked_at: String,
     source: String,
     services: Vec<Service>,
+    removed_modules: Vec<RemovedModule>,
     projects: Vec<Project>,
 }
 
@@ -247,6 +249,7 @@ pub fn discover_ospanel(custom_path: Option<String>) -> Snapshot {
     let root_path = root.as_ref();
 
     let mut services = Vec::new();
+    let mut removed_modules = Vec::new();
     let mut projects = Vec::new();
     let mut version = detected.then(|| "6.x".to_string());
     let mut panel_running = false;
@@ -281,6 +284,9 @@ pub fn discover_ospanel(custom_path: Option<String>) -> Snapshot {
         if let Some(v) = read_osp_version(path) {
             version = Some(v);
         }
+        if let Ok(root) = fs::canonicalize(path) {
+            removed_modules = reconcile_module_archives(&root, &mut services, panel_running);
+        }
     }
 
     Snapshot {
@@ -291,8 +297,38 @@ pub fn discover_ospanel(custom_path: Option<String>) -> Snapshot {
         checked_at: now_iso(),
         source: "tauri".into(),
         services,
+        removed_modules,
         projects,
     }
+}
+
+fn reconcile_module_archives(root: &Path, services: &mut Vec<Service>, online: bool) -> Vec<RemovedModule> {
+    let modules = root.join("modules");
+    if !modules.is_dir() {
+        return Vec::new();
+    }
+    // The panel can keep removed modules in its catalogue until the next restart.
+    services.retain(|service| {
+        !is_valid_module_name(&service.name)
+            || !matches!(modules.join(&service.name).try_exists(), Ok(false))
+    });
+    let mut removed = Vec::new();
+    for archive in latest_archives(root) {
+        let path = modules.join(&archive.name);
+        if matches!(path.try_exists(), Ok(false)) {
+            removed.push(archive);
+        } else if online && !services.iter().any(|s| s.name.eq_ignore_ascii_case(&archive.name))
+            && let Some(scanned) = crate::offline::scan_module(root, &archive.name, &path)
+        {
+            // Wait for OSPanel to recognise a restored module before sending it CLI commands.
+            let mut service = scanned.into_service();
+            service.status = "unknown".into();
+            service.module_actions = Default::default();
+            services.push(service);
+        }
+    }
+    services.sort_by_key(|service| service.name.to_ascii_lowercase());
+    removed
 }
 
 fn apply_installed_metadata(root: &Path, services: &mut [Service]) {

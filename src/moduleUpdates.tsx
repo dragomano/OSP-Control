@@ -25,6 +25,7 @@ type UpdateContext = {
   check: (force?: boolean) => Promise<void>;
   install: (name: string, recover?: boolean) => Promise<void>;
   reset: () => void;
+  forgetModule: (name: string) => void;
 };
 const Context = createContext<UpdateContext>({
   updates: [],
@@ -37,6 +38,7 @@ const Context = createContext<UpdateContext>({
   check: async () => {},
   install: async () => {},
   reset: () => {},
+  forgetModule: () => {},
 });
 export const useModuleUpdates = () => useContext(Context);
 
@@ -65,6 +67,14 @@ export function ModuleUpdatesProvider({
   const checkLock = useRef(false);
   const startupChecked = useRef(false);
   const generation = useRef(0);
+  const forgetModule = useCallback((module: string) => {
+    generation.current++;
+    const withoutModule = (records: Record<string, string>) =>
+      Object.fromEntries(Object.entries(records).filter(([name]) => name !== module));
+    setUpdates((previous) => previous.filter(({ name }) => name !== module));
+    setVersions(withoutModule);
+    setResults(withoutModule);
+  }, []);
   const reset = useCallback(() => {
     if (locks.current.size > 0) return;
     generation.current++;
@@ -253,6 +263,7 @@ export function ModuleUpdatesProvider({
         check,
         install,
         reset,
+        forgetModule,
       }}
     >
       {children}

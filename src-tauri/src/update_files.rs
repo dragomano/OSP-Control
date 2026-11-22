@@ -57,7 +57,7 @@ pub(crate) fn child_dir(parent: &Path, name: &str) -> Result<PathBuf, CommandErr
     }
     Ok(path)
 }
-fn relative(name: &str) -> Result<PathBuf, CommandError> {
+pub(crate) fn relative(name: &str) -> Result<PathBuf, CommandError> {
     let name = name.trim_end_matches('/');
     let mut path = PathBuf::new();
     for part in name.split('/') {
