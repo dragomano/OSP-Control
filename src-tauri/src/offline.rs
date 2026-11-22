@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use crate::panel_api::{ModuleActions, Project, Service, classify_module, module_port};
+use crate::panel_api::{ModuleActions, ModuleDocs, Project, Service, classify_module, module_port};
 use crate::paths::normalize_project_domain;
 
 /// A service reconstructed from disk. Carries the extra fields (`ip`, `listen_port`,
@@ -23,6 +23,7 @@ pub(crate) struct ScanService {
     pub(crate) running: bool,
     pub(crate) kind: &'static str,
     pub(crate) module_actions: ModuleActions,
+    pub(crate) module_docs: ModuleDocs,
 }
 
 impl ScanService {
@@ -45,6 +46,7 @@ impl ScanService {
             detail: format!("svc.detail.{}", self.kind),
             kind: self.kind.into(),
             module_actions: self.module_actions,
+            module_docs: self.module_docs,
         }
     }
 }
@@ -71,10 +73,30 @@ fn read_pair(dir: &Path, file: &str, key: &str) -> Option<String> {
     fs::read_to_string(dir.join(file)).ok().and_then(|text| ini_value(&text, key))
 }
 
-pub(crate) fn module_version(module_dir: &Path) -> Option<String> {
+#[derive(Default)]
+pub(crate) struct ModuleMetadata {
+    pub(crate) version: Option<String>,
+    pub(crate) docs: ModuleDocs,
+}
+
+pub(crate) fn read_module_metadata(module_dir: &Path) -> Option<ModuleMetadata> {
     let data = crate::update_files::child_dir(module_dir, "ospanel_data").ok()?;
     let ini = crate::update_files::child(&data, "module.ini").ok()?;
-    ini_value(&fs::read_to_string(ini).ok()?, "version")
+    let content = fs::read_to_string(ini).ok()?;
+    let docs = ini_sections(&content)
+        .into_iter()
+        .find(|(name, _)| name.trim().eq_ignore_ascii_case("docs"))
+        .map(|(_, values)| values)
+        .unwrap_or_default();
+    let doc_url = |key| {
+        let value = docs.get(key)?;
+        // OSPanel metadata can escape punctuation in otherwise ordinary URLs.
+        crate::shell::browser_url(&value.replace(r"\:", ":").replace(r"\.", ".")).ok()
+    };
+    Some(ModuleMetadata {
+        version: ini_value(&content, "version"),
+        docs: ModuleDocs { english: doc_url("english"), russian: doc_url("russian") },
+    })
 }
 
 /// Entry of one module directory; returns `None` for non-directory entries (archives).
@@ -118,13 +140,15 @@ fn scan_module(root: &Path, name: &str, module_dir: &Path) -> Option<ScanService
     // shows as stopped/warning based on its config alone.
     let running = false;
 
-    // The module's version is recorded in its own ospanel_data/module.ini — read it
-    // straight from disk instead of launching the binary to ask.
-    let version = module_version(module_dir).unwrap_or_default();
+    let metadata = fs::canonicalize(module_dir)
+        .ok()
+        .filter(|dir| dir.starts_with(root))
+        .and_then(|dir| read_module_metadata(&dir))
+        .unwrap_or_default();
 
     Some(ScanService {
         name: name.to_string(),
-        version,
+        version: metadata.version.unwrap_or_default(),
         port,
         listen_port,
         profile,
@@ -132,19 +156,21 @@ fn scan_module(root: &Path, name: &str, module_dir: &Path) -> Option<ScanService
         running,
         kind: classify_module(name, None),
         module_actions: ModuleActions { browser: enabled && web_ui, shell: enabled && shell_cmd },
+        module_docs: metadata.docs,
     })
 }
 
 /// Module list from the installation directory, sorted by name. This is a pure
 /// disk read (no binary launches), so it is cheap enough to run at startup.
 pub(crate) fn scan_services(root: &Path) -> Vec<ScanService> {
+    let Ok(root) = fs::canonicalize(root) else { return Vec::new() };
     let Ok(modules_dir) = fs::read_dir(root.join("modules")) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for entry in modules_dir.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if let Some(service) = scan_module(root, &name, &entry.path()) {
+        if let Some(service) = scan_module(&root, &name, &entry.path()) {
             out.push(service);
         }
     }
@@ -369,7 +395,10 @@ mod tests {
     fn services_report_enabled_and_profile_from_disk() {
         let f = Fixture::new();
         f.file("modules/Example/example.exe", "");
-        f.file("modules/Example/ospanel_data/module.ini", "[main]\nversion = 1.2.3\n");
+        f.file(
+            "modules/Example/ospanel_data/module.ini",
+            "[main]\nversion = 1.2.3\n[DoCs]\nRussian = https\\://module\\.example/ru/\nEnglish = file:///not-documentation\n",
+        );
         f.file("config/Example/module.ini", "[main]\nprofile = dev\nenabled = 1\n");
         f.file("config/Example/dev/settings.ini", "ip = 127.0.1.10\nport = 4040\n");
         f.file("modules/Stopped/binary.exe", "");
@@ -385,10 +414,15 @@ mod tests {
         assert_eq!(example.profile.as_deref(), Some("dev"));
         assert_eq!(example.port, ":4040");
         assert_eq!(example.listen_port, Some(4040));
+        let docs = example.clone().into_service().module_docs;
+        assert_eq!(docs.russian.as_deref(), Some("https://module.example/ru/"));
+        assert!(docs.english.is_none());
 
         let stopped = services.iter().find(|s| s.name == "Stopped").unwrap();
         assert!(!stopped.enabled);
         assert_eq!(stopped.clone().into_service().status, "stopped");
+        assert!(stopped.module_docs.english.is_none());
+        assert!(stopped.module_docs.russian.is_none());
 
         let idle = services.iter().find(|s| s.name == "Idle").unwrap();
         assert!(idle.enabled);

@@ -255,7 +255,7 @@ pub fn discover_ospanel(custom_path: Option<String>) -> Snapshot {
         // A single /getmodules request yields both the module list and the "panel is running" flag.
         if let Some(json) = api_json(path, "/getmodules") {
             services = services_from_json(&json);
-            apply_installed_versions(path, &mut services);
+            apply_installed_metadata(path, &mut services);
             panel_running = true;
             projects = projects_from_api(path);
             // Trust the per-project disk config over the panel's effective TLS flag:
@@ -295,15 +295,18 @@ pub fn discover_ospanel(custom_path: Option<String>) -> Snapshot {
     }
 }
 
-fn apply_installed_versions(root: &Path, services: &mut [Service]) {
+fn apply_installed_metadata(root: &Path, services: &mut [Service]) {
     let Ok(modules) = crate::update_files::child_dir(root, "modules") else { return };
-    // A running OSPanel can retain the previous package version after a module update.
     for service in services {
         if is_valid_module_name(&service.name)
             && let Ok(dir) = crate::update_files::child_dir(&modules, &service.name)
-            && let Some(version) = crate::offline::module_version(&dir)
+            && let Some(metadata) = crate::offline::read_module_metadata(&dir)
         {
-            service.version = version;
+            // A running OSPanel can retain the previous package version after a module update.
+            if let Some(version) = metadata.version {
+                service.version = version;
+            }
+            service.module_docs = metadata.docs;
         }
     }
 }
@@ -362,7 +365,7 @@ pub fn service_action(
         // Reread the state via the API to return up-to-date module data.
         let services = modules_from_api(&root);
         if let Some(mut service) = services.into_iter().find(|s| s.name == name) {
-            apply_installed_versions(&root, std::slice::from_mut(&mut service));
+            apply_installed_metadata(&root, std::slice::from_mut(&mut service));
             return Ok(service);
         }
         // The panel's API is silent (panel stopped): re-read the module from disk.
@@ -379,7 +382,7 @@ pub fn service_action(
     let kind = classify_module(&name, None);
     let port = module_port(&name);
 
-    Ok(Service {
+    let mut service = Service {
         name,
         version: "—".into(),
         port,
@@ -388,7 +391,10 @@ pub fn service_action(
         detail: format!("svc.detail.{}", kind),
         kind: kind.into(),
         module_actions: Default::default(),
-    })
+        module_docs: Default::default(),
+    };
+    apply_installed_metadata(&root, std::slice::from_mut(&mut service));
+    Ok(service)
 }
 
 // Process identity is checked independently of the HTTP API: the process can be
@@ -527,11 +533,15 @@ mod tests {
     }
 
     #[test]
-    fn installed_module_metadata_overrides_a_cached_version_in_the_panel() {
+    fn installed_module_metadata_adds_docs_and_overrides_a_cached_version_in_the_panel() {
         let panel = PanelFixture::new();
         let metadata = panel.0.join("modules/PocketBase/ospanel_data");
         fs::create_dir_all(&metadata).unwrap();
-        fs::write(metadata.join("module.ini"), "[main]\nversion = 0.42.3\n").unwrap();
+        fs::write(
+            metadata.join("module.ini"),
+            "[main]\nversion = 0.42.3\nEnglish = https://wrong.example/\n\n[docs]\nEnglish = https://module.example/en/\n",
+        )
+        .unwrap();
         let mut services = services_from_json(&serde_json::json!({"_children": [
             {"key":"PocketBase", "value":{"_children":[
                 {"key":"version", "value":{"_value":"0.36.1"}},
@@ -543,11 +553,13 @@ mod tests {
                 {"key":"version", "value":{"_value":"2.4.63"}}
             ]}}
         ]}));
-        apply_installed_versions(&panel.0, &mut services);
+        apply_installed_metadata(&panel.0, &mut services);
         let pocketbase = services.iter().find(|service| service.name == "PocketBase").unwrap();
         assert_eq!(pocketbase.version, "0.42.3");
         assert_eq!(pocketbase.status, "running");
         assert_eq!(pocketbase.profile.as_deref(), Some("default"));
+        assert_eq!(pocketbase.module_docs.english.as_deref(), Some("https://module.example/en/"));
+        assert!(pocketbase.module_docs.russian.is_none());
         assert_eq!(services.iter().find(|service| service.name == "Apache").unwrap().version, "2.4.63");
     }
 

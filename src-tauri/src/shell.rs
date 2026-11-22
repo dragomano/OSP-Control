@@ -34,7 +34,7 @@ pub(crate) struct ConfigFile {
     modified_at: u64,
 }
 
-fn browser_url(url: &str) -> Result<String, CommandError> {
+pub(crate) fn browser_url(url: &str) -> Result<String, CommandError> {
     let lower = url.to_ascii_lowercase();
     if !(lower.starts_with("http://") || lower.starts_with("https://")) {
         return Err(CommandError::new("err.urlProtocolOnly"));

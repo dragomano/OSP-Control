@@ -44,7 +44,7 @@ export function Services({
   // When the panel is stopped, module start/stop is disabled.
   panelOnline?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const updates = useModuleUpdates();
   const [filter, setFilter] = useState<'all' | ServiceGroupId>('all');
   const [syncing, setSyncing] = useState(false);
@@ -250,7 +250,7 @@ export function Services({
                               entries={serviceMenuEntries(
                                 service,
                                 onAction,
-                                t,
+                                { t, lang },
                                 notify,
                                 busy || updates.busy,
                                 controlsDisabled,

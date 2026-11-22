@@ -1,6 +1,7 @@
 import {
   Activity,
   ArrowLeftRight,
+  BookOpen,
   Box,
   CircleHelp,
   Code2,
@@ -23,8 +24,14 @@ import {
   Terminal,
 } from 'lucide-react';
 import { type ReactNode, type RefObject, useEffect } from 'react';
-import { errorText, type Translator } from '../i18n';
-import { type ModuleOpenAction, type OsPanelService, openModule, type ServiceStatus } from '../ospanel';
+import { errorText, type I18n, localeTag, type Translator } from '../i18n';
+import {
+  type ModuleOpenAction,
+  type OsPanelService,
+  openInBrowser,
+  openModule,
+  type ServiceStatus,
+} from '../ospanel';
 
 export type Page =
   | 'overview'
@@ -188,7 +195,7 @@ export function useDismiss<T extends HTMLElement>(
 export const serviceMenuEntries = (
   service: Service,
   onAction: (service: Service, action: 'start' | 'stop' | 'restart') => void,
-  t: Translator,
+  { t, lang }: Pick<I18n, 't' | 'lang'>,
   notify: Notify,
   blocked = false,
   // Disables only the start/stop/restart entries (e.g. when the panel is stopped),
@@ -236,7 +243,7 @@ export const serviceMenuEntries = (
   opening.push(openEntry('console', Terminal), openEntry('explorer', FolderOpen));
   opening[0].separatorBefore = actions.length > 0;
 
-  return [
+  const entries: MenuEntry[] = [
     ...actions,
     ...opening,
     {
@@ -246,6 +253,21 @@ export const serviceMenuEntries = (
       onSelect: () => void copyText(t, service.name, 'label.serviceName', notify),
     },
   ];
+  const prefersRussian = ['ru', 'uk', 'be'].includes(localeTag(lang).split('-')[0]);
+  const docsUrl = (prefersRussian && service.moduleDocs?.russian) || service.moduleDocs?.english;
+  if (docsUrl) {
+    entries[0].separatorBefore = true;
+    entries.unshift({
+      label: t('services.documentation'),
+      icon: BookOpen,
+      onSelect: () => {
+        void openInBrowser(docsUrl).catch((error) =>
+          notify(errorText(t, error, 'services.documentationOpenFailed')),
+        );
+      },
+    });
+  }
+  return entries;
 };
 
 type ServiceActionDecision =

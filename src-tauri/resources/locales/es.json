@@ -360,6 +360,8 @@
   "services.open.browser": "Abrir en el navegador",
   "services.open.shell": "Iniciar Shell",
   "services.openFailed": "No se pudo abrir el módulo",
+  "services.documentation": "Documentación",
+  "services.documentationOpenFailed": "No se pudo abrir la documentación del módulo",
   "services.toggleAria": "Alternar {name}",
   "services.subtitle2": "Módulos del entorno local",
   "services.filterAll": "Todos",

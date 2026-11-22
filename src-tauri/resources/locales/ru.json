@@ -360,6 +360,8 @@
   "services.open.browser": "Открыть в браузере",
   "services.open.shell": "Запустить Shell",
   "services.openFailed": "Не удалось открыть модуль",
+  "services.documentation": "Документация",
+  "services.documentationOpenFailed": "Не удалось открыть документацию модуля",
   "services.toggleAria": "Переключить {name}",
   "services.subtitle2": "Модули локального окружения",
   "services.filterAll": "Все",

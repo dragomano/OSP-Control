@@ -14,6 +14,7 @@ export type OsPanelService = {
   port: string;
   profile?: string | null;
   moduleActions?: { browser: boolean; shell: boolean };
+  moduleDocs?: { english: string | null; russian: string | null };
   status: ServiceStatus;
   detail: string;
   kind:
@@ -127,6 +128,7 @@ const mockSnapshot: OsPanelSnapshot = {
     {
       name: 'PHP',
       moduleActions: { browser: false, shell: true },
+      moduleDocs: { english: 'https://php.example/manual/en/', russian: 'https://php.example/manual/ru/' },
       version: '8.3.14',
       port: ':9000',
       status: 'running',

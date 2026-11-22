@@ -360,6 +360,8 @@
   "services.open.browser": "Open in browser",
   "services.open.shell": "Launch Shell",
   "services.openFailed": "Failed to open the module",
+  "services.documentation": "Documentation",
+  "services.documentationOpenFailed": "Failed to open the module documentation",
   "services.toggleAria": "Toggle {name}",
   "services.subtitle2": "Local environment modules",
   "services.filterAll": "All",

@@ -23,7 +23,7 @@ export function ServiceCard({
   // Disables start/stop (e.g. while the panel is stopped); other actions remain usable.
   controlsDisabled?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const updates = useModuleUpdates();
   const externallyBusy = busy;
   busy = busy || Boolean(updates.active[service.name]);
@@ -38,7 +38,14 @@ export function ServiceCard({
           <Icon size={18} />
         </div>
         <RowMenu
-          entries={serviceMenuEntries(service, onAction, t, notify, busy || updates.busy, controlsDisabled)}
+          entries={serviceMenuEntries(
+            service,
+            onAction,
+            { t, lang },
+            notify,
+            busy || updates.busy,
+            controlsDisabled,
+          )}
         />
       </div>
       <div className="service-title">
