@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  checkModuleUpdates,
   deleteBackup,
   discoverOsPanel,
+  installModuleUpdate,
   listModuleProfiles,
   removeModule,
   restoreModule,
@@ -14,6 +16,7 @@ import { type DemoBridge, demoDicts, demoLanguages, demoStorage, useDemoBridge }
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   window.history.replaceState(null, '', '/');
   document.documentElement.removeAttribute('data-theme');
   document.documentElement.removeAttribute('data-ui-palette');
@@ -28,6 +31,25 @@ function Bridge({ state }: { state: DemoBridge }) {
 }
 
 describe('workshop isolation and navigation', () => {
+  it('shows a gradual download and an installation phase before publishing the updated module', async () => {
+    vi.useFakeTimers();
+    const progress = vi.fn();
+    const updating = installModuleUpdate('Apache', '2.4.63', null, progress);
+    await vi.advanceTimersByTimeAsync(700);
+    expect(progress).toHaveBeenLastCalledWith({ phase: 'download', received: 8_000_000, total: 24_000_000 });
+    await vi.advanceTimersByTimeAsync(2200);
+    expect(progress).toHaveBeenLastCalledWith({ phase: 'install' });
+    const beforeInstall = await checkModuleUpdates();
+    expect(beforeInstall.find(({ name }) => name === 'Apache')?.available).toBe('2.4.63');
+    await vi.runAllTimersAsync();
+    await expect(updating).resolves.toBe('2.4.63');
+    const updated = await checkModuleUpdates();
+    expect(updated.find(({ name }) => name === 'Apache')).toMatchObject({
+      installed: '2.4.63',
+      available: null,
+    });
+  });
+
   it('provides both factory and source profile data in the workshop', async () => {
     const { active, factoryData, profiles } = await listModuleProfiles('PHP');
     expect(factoryData).toBe(true);

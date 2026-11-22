@@ -438,14 +438,25 @@ export async function checkModuleUpdates(force = true): Promise<ModuleUpdate[]> 
   if (!isTauri()) throw new Error('err.desktopOnly');
   return invoke('check_module_updates', { ...customPathArgs(), force });
 }
+export type ModuleUpdateProgress = {
+  phase: 'preparing' | 'download' | 'stopping' | 'backup' | 'install' | 'verify' | 'rollback';
+  received?: number;
+  total?: number;
+  actualVersion?: string;
+  declaredVersion?: string;
+};
 export async function installModuleUpdate(
   name: string,
   expected: string,
   customPath: string | null,
+  onProgress: (progress: ModuleUpdateProgress) => void,
   confirmedFrom?: string,
 ): Promise<string> {
   if (!isTauri()) throw new Error('err.desktopOnly');
-  return invoke('install_module_update', { name, expected, customPath, confirmedFrom });
+  const { Channel } = await import('@tauri-apps/api/core');
+  const channel = new Channel<ModuleUpdateProgress>();
+  channel.onmessage = onProgress;
+  return invoke('install_module_update', { name, expected, customPath, confirmedFrom, onProgress: channel });
 }
 export async function recoverModuleUpdate(name: string, customPath: string | null): Promise<string> {
   if (!isTauri()) throw new Error('err.desktopOnly');

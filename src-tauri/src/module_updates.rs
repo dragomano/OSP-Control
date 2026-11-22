@@ -13,7 +13,7 @@ use std::{
     sync::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard},
     time::{Duration, Instant},
 };
-use tauri::Manager;
+use tauri::{Manager, ipc::Channel};
 struct UpdateLocks {
     gate: RwLock<()>,
     modules: Mutex<Vec<PathBuf>>,
@@ -83,11 +83,14 @@ struct Journal {
     #[serde(default)]
     database_version: Option<String>,
 }
-#[derive(Clone, Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Progress {
-    name: String,
-    phase: String,
+    phase: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    received: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     actual_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -198,29 +201,18 @@ fn save(root: &Path, j: &Journal) -> Result<(), CommandError> {
     fs::rename(tmp, p)?;
     Ok(())
 }
-fn progress(app: &tauri::AppHandle, name: &str, value: &str) {
-    use tauri::Emitter;
-    let _ = app.emit(
-        "module-update-progress",
-        Progress { name: name.into(), phase: value.into(), actual_version: None, declared_version: None },
-    );
+fn progress(channel: &Channel<Progress>, phase: &'static str) {
+    let _ = channel.send(Progress { phase, ..Default::default() });
 }
-fn candidate_version(app: &tauri::AppHandle, name: &str, declared: &str, actual: &str) {
-    use tauri::Emitter;
-    let _ = app.emit(
-        "module-update-progress",
-        Progress {
-            name: name.into(),
-            phase: "preparing".into(),
-            actual_version: Some(actual.into()),
-            declared_version: Some(declared.into()),
-        },
-    );
-}
-fn phase(app: &tauri::AppHandle, root: &Path, j: &mut Journal, value: &str) -> Result<(), CommandError> {
+fn phase(
+    channel: &Channel<Progress>,
+    root: &Path,
+    j: &mut Journal,
+    value: &'static str,
+) -> Result<(), CommandError> {
     j.phase = value.into();
     save(root, j)?;
-    progress(app, &j.name, value);
+    progress(channel, value);
     Ok(())
 }
 fn failed(code: &str, cause: CommandError) -> CommandError {
@@ -518,6 +510,7 @@ pub async fn install_module_update(
     expected: String,
     custom_path: Option<String>,
     confirmed_from: Option<String>,
+    on_progress: Channel<Progress>,
 ) -> Result<String, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let kind = Kind::of(&name)?;
@@ -532,7 +525,7 @@ pub async fn install_module_update(
         if journal_path(&root, &name)?.exists() {
             return Err(CommandError::new("err.updateRecovery"));
         }
-        progress(&app, &name, "preparing");
+        progress(&on_progress, "preparing");
         let b = releases::identify(kind, &dir)?;
         let settings = app.state::<crate::settings::SettingsStore>().load()?;
         let sources = crate::update_sources::parse(
@@ -557,13 +550,26 @@ pub async fn install_module_update(
         let staging = work(&root, &name)?.join(format!("stage-{name}-{stamp}"));
         let result = (|| {
             // Network and archive failures must leave the running module untouched.
-            progress(&app, &name, "download");
-            releases::download(kind, &release, &zip)?;
+            progress(&on_progress, "download");
+            releases::download(kind, &release, &zip, |received, total| {
+                let _ = on_progress.send(Progress {
+                    phase: "download",
+                    received: Some(received),
+                    total: Some(total),
+                    ..Default::default()
+                });
+            })?;
+            progress(&on_progress, "preparing");
             releases::extract_candidate(kind, &zip, &staging)?;
             let payload = releases::payload(kind, &staging)?;
             let fresh = releases::validate_candidate(kind, &payload, &b, &release)?;
             if kind != Kind::Php && fresh.version != release.version {
-                candidate_version(&app, &name, &release.version, &fresh.version);
+                let _ = on_progress.send(Progress {
+                    phase: "preparing",
+                    actual_version: Some(fresh.version.clone()),
+                    declared_version: Some(release.version.clone()),
+                    ..Default::default()
+                });
                 release.version = fresh.version.clone();
                 release.display = release.version.clone();
             }
@@ -597,12 +603,12 @@ pub async fn install_module_update(
                 database_profile,
                 database_version: kind.is_database().then(|| fresh.version.clone()),
             };
-            phase(&app, &root, &mut j, "stopping")?;
+            phase(&on_progress, &root, &mut j, "stopping")?;
             let mut changed = false;
             let mut backed_up = false;
             let result = (|| {
                 stop_cleanly(&root, &name, &dir, was_running)?;
-                phase(&app, &root, &mut j, "backup")?;
+                phase(&on_progress, &root, &mut j, "backup")?;
                 j.manifest = files::manifest(&dir)?;
                 fs::create_dir(&backup_dir)?;
                 let binary_backup = if let Some(profile) = &j.database_profile {
@@ -619,7 +625,7 @@ pub async fn install_module_update(
                     return Err(CommandError::new("err.updateState"));
                 }
                 backed_up = true;
-                phase(&app, &root, &mut j, "install")?;
+                phase(&on_progress, &root, &mut j, "install")?;
                 changed = true;
                 releases::install_files(kind, &payload, &dir)?;
                 files::update_metadata(&dir, &release.version)?;
@@ -633,14 +639,14 @@ pub async fn install_module_update(
                         // recovery may verify/restart it, but may not restore an older data snapshot.
                         j.phase = "restart".into();
                         save(&root, &j)?;
-                        progress(&app, &name, "verify");
+                        progress(&on_progress, "verify");
                         return verify_database_restart(&root, &dir, &j);
                     }
                     fs::remove_file(journal_path(&root, &name)?)?;
                     return Ok(release.version.clone());
                 }
                 let logs = crate::module_health::capture(&root, &name, j.profile.as_ref())?;
-                phase(&app, &root, &mut j, "verify")?;
+                phase(&on_progress, &root, &mut j, "verify")?;
                 if let Some(profile) = &j.profile {
                     crate::module_health::configuration(kind, &dir, profile, &staging)?;
                 }
@@ -663,7 +669,7 @@ pub async fn install_module_update(
                     return Err(e);
                 }
                 let recovered = if changed && backed_up {
-                    let _ = phase(&app, &root, &mut j, "rollback");
+                    let _ = phase(&on_progress, &root, &mut j, "rollback");
                     rollback(&root, &dir, &j)
                 } else {
                     if was_running { command(&root, &name, true) } else { command(&root, &name, false) }

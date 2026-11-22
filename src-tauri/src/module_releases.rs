@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Read, Seek, SeekFrom},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
@@ -629,7 +629,12 @@ fn apache_checksum(text: &str, file: &str) -> Result<String, CommandError> {
     }
     Ok(matches.remove(0))
 }
-pub(crate) fn download(kind: Kind, release: &Release, target: &Path) -> Result<(), CommandError> {
+pub(crate) fn download(
+    kind: Kind,
+    release: &Release,
+    target: &Path,
+    mut on_progress: impl FnMut(u64, u64),
+) -> Result<(), CommandError> {
     use sha2::{Digest, Sha256};
     let url = reqwest::Url::parse(&release.url).map_err(|_| catalog_error())?;
     if update_sources::source_url(url.as_str()).is_none() {
@@ -638,17 +643,42 @@ pub(crate) fn download(kind: Kind, release: &Release, target: &Path) -> Result<(
     let request = client(&url)?.get(url);
     let request = if kind.is_database() { request.timeout(Duration::from_secs(900)) } else { request };
     let response = status(request.send().map_err(network)?)?;
-    let mut input = response.take(kind.download_limit() + 1);
+    let limit = kind.download_limit();
+    let total = release.size.or_else(|| response.content_length()).filter(|&size| size > 0 && size <= limit);
+    let mut input = response.take(limit + 1);
     let mut output = fs::OpenOptions::new().write(true).create_new(true).open(target)?;
-    let size = std::io::copy(&mut input, &mut output)?;
+    let mut buf = [0; 65536];
+    let mut size = 0;
+    if let Some(total) = total {
+        on_progress(0, total);
+    }
+    let mut last_report = Instant::now();
+    loop {
+        let count = match input.read(&mut buf) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        };
+        output.write_all(&buf[..count])?;
+        size += count as u64;
+        if let Some(total) = total {
+            if size < total && last_report.elapsed() >= Duration::from_millis(125) {
+                on_progress(size, total);
+                last_report = Instant::now();
+            }
+        }
+    }
     output.sync_all()?;
-    if size > kind.download_limit() || release.size.is_some_and(|expected| size != expected) {
+    if size > limit || release.size.is_some_and(|expected| size != expected) {
         return Err(CommandError::new("err.updateArchive"));
+    }
+    if let Some(total) = total {
+        on_progress(size, total);
     }
     let mut digest = Sha256::new();
     let mut md5 = release.checksum.starts_with("md5-").then(md5::Md5::new);
     let mut file = fs::File::open(target)?;
-    let mut buf = [0; 65536];
     loop {
         let n = file.read(&mut buf)?;
         if n == 0 {

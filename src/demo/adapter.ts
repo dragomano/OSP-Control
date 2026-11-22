@@ -8,6 +8,7 @@ import {
   type BackupKind,
   discoverOsPanel as discoverBrowserPanel,
   type ModuleUpdate,
+  type ModuleUpdateProgress,
   type OsPanelService,
   refreshService as refreshBrowserService,
 } from '../ospanel';
@@ -26,14 +27,19 @@ export async function checkAppUpdate(): Promise<AppUpdate> {
 }
 export async function checkModuleUpdates(): Promise<ModuleUpdate[]> {
   return [
-    {
-      name: 'Apache',
-      installed: '2.4.62',
-      available: '2.4.63',
-      expected: '2.4.63',
-      error: null,
-      recovery: false,
-    },
+    ...moduleReleases.map(({ name, installed, available }) => {
+      const version = (databaseServices.get(name) ?? restoredServices.get(name))?.version ?? installed;
+      const update = version === available ? null : available;
+      return {
+        name,
+        installed: version,
+        available: update,
+        expected: update,
+        error: null,
+        recovery: false,
+        requiresConfirmation: name === 'PocketBase' && update !== null,
+      };
+    }),
     {
       name: 'PHP',
       installed: '8.3.14',
@@ -42,15 +48,6 @@ export async function checkModuleUpdates(): Promise<ModuleUpdate[]> {
       error: 'err.phpUnsupported',
       recovery: false,
     },
-    ...databaseReleases.map(({ name, installed, available }) => ({
-      name,
-      installed: databaseServices.get(name)?.version ?? installed,
-      available: databaseServices.get(name)?.version === available ? null : available,
-      expected: databaseServices.get(name)?.version === available ? null : available,
-      error: null,
-      recovery: false,
-      requiresConfirmation: name === 'PocketBase' && databaseServices.get(name)?.version !== available,
-    })),
   ];
 }
 
@@ -61,6 +58,7 @@ const databaseReleases = [
   { name: 'MongoDB-8.0', installed: '8.0.17', available: '8.0.38', port: ':27017', status: 'running' },
   { name: 'PocketBase', installed: '0.36.1', available: '0.42.3', port: ':8090', status: 'running' },
 ] as const;
+const moduleReleases = [{ name: 'Apache', installed: '2.4.62', available: '2.4.63' }, ...databaseReleases];
 
 const databaseServices = new Map<string, OsPanelService>(
   databaseReleases.map(({ name, installed, port, status }) => [
@@ -124,19 +122,38 @@ export async function refreshService(name: string, action: 'start' | 'stop' | 'r
   return next;
 }
 
+const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
 export async function installModuleUpdate(
   name: string,
   expected: string,
   _customPath: string | null,
+  onProgress: (progress: ModuleUpdateProgress) => void,
   confirmedFrom?: string,
 ) {
-  const service = databaseServices.get(name);
-  const release = databaseReleases.find((release) => release.name === name && release.available === expected);
+  const release = moduleReleases.find((release) => release.name === name && release.available === expected);
+  const service = (await discoverOsPanel()).services.find((service) => service.name === name);
   if (!service || !release) throw new Error('err.updateUnsupported');
   if (name === 'PocketBase' && confirmedFrom !== service.version) {
     throw new Error('err.updateConfirmationRequired');
   }
-  databaseServices.set(name, { ...service, version: release.available });
+  const chunk = 4_000_000;
+  const total = 6 * chunk;
+  onProgress({ phase: 'download', received: 0, total });
+  for (let received = chunk; received <= total; received += chunk) {
+    await wait(350);
+    onProgress({ phase: 'download', received, total });
+  }
+  await wait(350);
+  onProgress({ phase: 'backup' });
+  await wait(450);
+  onProgress({ phase: 'install' });
+  await wait(700);
+  onProgress({ phase: 'verify' });
+  await wait(450);
+
+  const services = databaseServices.has(name) ? databaseServices : restoredServices;
+  services.set(name, { ...(services.get(name) ?? service), version: release.available });
   return release.available;
 }
 

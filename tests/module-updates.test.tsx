@@ -12,7 +12,7 @@ import {
   ModuleUpdateToolbar,
   useModuleUpdates,
 } from '../src/moduleUpdates';
-import type { ModuleUpdate } from '../src/ospanel';
+import type { ModuleUpdate, ModuleUpdateProgress } from '../src/ospanel';
 
 const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
@@ -20,8 +20,6 @@ const mocks = vi.hoisted(() => ({
   install: vi.fn(),
   recover: vi.fn(),
   desktop: vi.fn(),
-  listen: vi.fn(),
-  unlisten: vi.fn(),
 }));
 vi.mock('../src/ospanel', () => ({
   askConfirm: mocks.confirm,
@@ -30,7 +28,6 @@ vi.mock('../src/ospanel', () => ({
   recoverModuleUpdate: mocks.recover,
   isDesktopApp: mocks.desktop,
 }));
-vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }));
 const t = makeTranslator(embeddedDict('en'), embeddedDict('en'));
 const update: ModuleUpdate = {
   name: 'PHP-8.4',
@@ -127,7 +124,6 @@ beforeEach(() => {
   mocks.recover.mockReset().mockResolvedValue('8.4.9');
   refresh.mockReset().mockResolvedValue(true);
   mocks.desktop.mockReturnValue(false);
-  mocks.listen.mockReset().mockResolvedValue(mocks.unlisten);
 });
 afterEach(cleanup);
 
@@ -171,6 +167,7 @@ it.each([false, true])('installs a new PocketBase series only after confirmation
       'PocketBase',
       'pocketbase-archive-hash',
       null,
+      expect.any(Function),
       '0.36.1',
     );
   } else {
@@ -275,7 +272,13 @@ it('prevents duplicate installation of the same module', async () => {
   const button = await screen.findByRole('button', { name: 'Update' });
   fireEvent.click(button);
   fireEvent.click(button);
-  expect(mocks.install).toHaveBeenCalledExactlyOnceWith('PHP-8.4', '8.4.10', null);
+  expect(mocks.install).toHaveBeenCalledExactlyOnceWith(
+    'PHP-8.4',
+    '8.4.10',
+    null,
+    expect.any(Function),
+    undefined,
+  );
   expect(onBusy).toHaveBeenLastCalledWith(true);
   expect(screen.getByRole('button', { name: 'Check for updates' })).toBeDisabled();
   await act(async () => finish('8.4.10'));
@@ -342,12 +345,6 @@ it('reports lookup failures beside the affected module with the original error d
 
 it('refreshes the stopped module status and refreshes again after a failed installation', async () => {
   let rejectInstall!: (error: Error) => void;
-  let progress!: (event: { payload: { name: string; phase: string } }) => void;
-  mocks.desktop.mockReturnValue(true);
-  mocks.listen.mockImplementation(async (_event, callback) => {
-    progress = callback;
-    return mocks.unlisten;
-  });
   mocks.install.mockReturnValue(
     new Promise<void>((_resolve, reject) => {
       rejectInstall = reject;
@@ -357,13 +354,16 @@ it('refreshes the stopped module status and refreshes again after a failed insta
   fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
   await waitFor(() => expect(mocks.install).toHaveBeenCalledOnce());
-  act(() => progress({ payload: { name: 'PHP-8.4', phase: 'backup' } }));
+  const progress = mocks.install.mock.calls[0][3];
+  act(() => progress({ phase: 'backup' }));
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(screen.getByRole('progressbar')).toBeInTheDocument();
   const params = { cause: 'err.ioFailed', detail: 'File is locked' };
   await act(async () => rejectInstall(Object.assign(new Error('err.updateFailed'), { params })));
   await waitFor(() => expect(onBusy).toHaveBeenLastCalledWith(false));
   expect(refresh).toHaveBeenCalledTimes(2);
-  expect(mocks.unlisten).toHaveBeenCalledOnce();
+  act(() => progress({ phase: 'install' }));
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(screen.getByText(t('err.updateFailed', { cause: t('err.ioFailed', params) }))).toBeInTheDocument();
 });
 
@@ -371,14 +371,17 @@ it.each(['list', 'cards'] as const)(
   'updates modules concurrently with independent progress and immediate versions in %s',
   async (layout) => {
     const finish = new Map<string, (version: string) => void>();
-    const listeners: ((event: { payload: { name: string; phase: string } }) => void)[] = [];
-    mocks.desktop.mockReturnValue(true);
-    mocks.listen.mockImplementation(async (_event, callback) => {
-      listeners.push(callback);
-      return mocks.unlisten;
-    });
+    const listeners = new Map<string, (progress: ModuleUpdateProgress) => void>();
     mocks.install.mockImplementation(
-      (name: string) => new Promise<string>((resolve) => finish.set(name, resolve)),
+      (
+        name: string,
+        _expected: string,
+        _path: string | null,
+        onProgress: (progress: ModuleUpdateProgress) => void,
+      ) => {
+        listeners.set(name, onProgress);
+        return new Promise<string>((resolve) => finish.set(name, resolve));
+      },
     );
     mocks.check.mockResolvedValue([update, otherUpdate]);
     let finishRefresh!: (value: boolean) => void;
@@ -398,13 +401,14 @@ it.each(['list', 'cards'] as const)(
     expect(within(rows[1]).getByRole('button', { name: 'Update' })).toBeEnabled();
     fireEvent.click(within(rows[1]).getByRole('button', { name: 'Update' }));
     await waitFor(() => expect(mocks.install).toHaveBeenCalledTimes(2));
-    const progress = (name: string, phase: string) =>
-      act(() => {
-        for (const listener of listeners) listener({ payload: { name, phase } });
-      });
-    progress('PHP-8.4', 'download');
-    progress('PHP-8.3', 'stopping');
+    const progress = (name: string, data: ModuleUpdateProgress) => act(() => listeners.get(name)?.(data));
+    progress('PHP-8.4', { phase: 'download', received: 250, total: 1000 });
+    progress('PHP-8.3', { phase: 'download' });
     expect(within(rows[0]).getByText('Downloading and validating archive…')).toBeInTheDocument();
+    expect(within(rows[0]).getByRole('progressbar')).toHaveAttribute('value', '250');
+    expect(within(rows[0]).getByRole('progressbar')).toHaveAttribute('max', '1000');
+    expect(within(rows[1]).getByRole('progressbar')).not.toHaveAttribute('value');
+    progress('PHP-8.3', { phase: 'stopping' });
     expect(within(rows[1]).getByText('Stopping module…')).toBeInTheDocument();
     expect(rows.every((row) => row.getAttribute('aria-busy') === 'true')).toBe(true);
     await act(async () => finish.get('PHP-8.3')?.('8.3.21'));
@@ -412,9 +416,14 @@ it.each(['list', 'cards'] as const)(
     expect(within(rows[1]).queryByText(/8\.3\.20/)).not.toBeInTheDocument();
     expect(within(rows[1]).getByText('PHP-8.3 updated and verified')).toBeInTheDocument();
     expect(rows[1]).toHaveAttribute('aria-busy', 'false');
+    expect(within(rows[1]).queryByRole('progressbar')).not.toBeInTheDocument();
     expect(within(rows[0]).getByText('Downloading and validating archive…')).toBeInTheDocument();
     expect(onBusy.mock.calls).toEqual([[true]]);
     expect(screen.getByRole('button', { name: 'Check for updates' })).toBeDisabled();
+    progress('PHP-8.4', { phase: 'install' });
+    expect(within(rows[0]).getByRole('progressbar', { name: 'Replacing module files…' })).not.toHaveAttribute(
+      'value',
+    );
     await act(async () => finish.get('PHP-8.4')?.('8.4.10'));
     expect(within(rows[0]).getByText(/8\.4\.10/)).toBeInTheDocument();
     expect(within(rows[1]).getByText(/8\.3\.21/)).toBeInTheDocument();
@@ -482,7 +491,15 @@ it.each(['Apache', 'Nginx', 'Caddy'])(
     );
     fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
-    await waitFor(() => expect(mocks.install).toHaveBeenCalledExactlyOnceWith(name, 'asset:sha256', null));
+    await waitFor(() =>
+      expect(mocks.install).toHaveBeenCalledExactlyOnceWith(
+        name,
+        'asset:sha256',
+        null,
+        expect.any(Function),
+        undefined,
+      ),
+    );
     expect(
       await screen.findByText(`${name} updated and verified${name === 'Caddy' ? ' (2.4.69)' : ''}`),
     ).toBeInTheDocument();
@@ -556,14 +573,6 @@ it('distinguishes startup caching from an explicit release check', async () => {
 
 it('shows a verified Caddy patch correction and records the actual installed version', async () => {
   let finish!: (version: string) => void;
-  let progress!: (event: {
-    payload: { name: string; phase: string; actualVersion?: string; declaredVersion?: string };
-  }) => void;
-  mocks.desktop.mockReturnValue(true);
-  mocks.listen.mockImplementation(async (_event, callback) => {
-    progress = callback;
-    return mocks.unlisten;
-  });
   mocks.check.mockResolvedValue([
     { ...update, name: 'Caddy', installed: '2.10.2', available: '2.11.1', expected: 'verified-asset-hash' },
   ]);
@@ -581,12 +590,8 @@ it('shows a verified Caddy patch correction and records the actual installed ver
   );
   fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
-  await waitFor(() => expect(mocks.install).toHaveBeenCalledWith('Caddy', 'verified-asset-hash', null));
-  act(() =>
-    progress({
-      payload: { name: 'Caddy', phase: 'preparing', actualVersion: '2.11.2', declaredVersion: '2.11.1' },
-    }),
-  );
+  const progress = mocks.install.mock.calls[0][3];
+  act(() => progress({ phase: 'preparing', actualVersion: '2.11.2', declaredVersion: '2.11.1' }));
   expect(screen.getByText(/Archive label: 2\.11\.1; verified binary version: 2\.11\.2/)).toBeInTheDocument();
   await act(async () => finish('2.11.2'));
   expect(await screen.findByText('Caddy updated and verified (2.11.2)')).toBeInTheDocument();

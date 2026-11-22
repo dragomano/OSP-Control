@@ -8,17 +8,16 @@ import {
   installModuleUpdate,
   isDesktopApp,
   type ModuleUpdate,
+  type ModuleUpdateProgress,
   recoverModuleUpdate,
 } from './ospanel';
 import { settingsStorage } from './settingsStorage';
-
-let events: Promise<typeof import('@tauri-apps/api/event')> | undefined;
 
 type UpdateContext = {
   updates: ModuleUpdate[];
   checking: boolean;
   busy: boolean;
-  active: Record<string, string>;
+  active: Record<string, ModuleUpdateProgress>;
   versions: Record<string, string>;
   results: Record<string, string>;
   message: string;
@@ -58,7 +57,7 @@ export function ModuleUpdatesProvider({
   const { t } = useI18n();
   const [updates, setUpdates] = useState<ModuleUpdate[]>([]);
   const [checking, setChecking] = useState(false);
-  const [active, setActive] = useState<Record<string, string>>({});
+  const [active, setActive] = useState<Record<string, ModuleUpdateProgress>>({});
   const [versions, setVersions] = useState<Record<string, string>>({});
   const [results, setResults] = useState<Record<string, string>>({});
   const [message, setMessage] = useState('');
@@ -158,43 +157,34 @@ export function ModuleUpdatesProvider({
     }
     locks.current.add(name);
     if (locks.current.size === 1) onBusy(true);
-    setActive((current) => ({ ...current, [name]: 'preparing' }));
+    setActive((current) => ({ ...current, [name]: { phase: 'preparing' } }));
     setResults((current) => ({ ...current, [name]: '' }));
-    let unlisten: (() => void) | undefined;
-    try {
-      if (isDesktopApp()) {
-        events ??= import('@tauri-apps/api/event');
-        const { listen } = await events;
-        unlisten = await listen<{
-          name: string;
-          phase: string;
-          actualVersion?: string;
-          declaredVersion?: string;
-        }>('module-update-progress', ({ payload }) => {
-          if (payload.name === name) {
-            setActive((current) => ({ ...current, [name]: payload.phase }));
-            if (payload.actualVersion && payload.declaredVersion) {
-              const version = payload.actualVersion;
-              setUpdates((current) =>
-                current.map((item) => (item.name === name ? { ...item, available: version } : item)),
-              );
-              setResults((current) => ({
-                ...current,
-                [name]: t('updates.versionAdjusted', {
-                  declared: payload.declaredVersion ?? '',
-                  actual: version,
-                }),
-              }));
-            }
-            if (['backup', 'verify', 'rollback'].includes(payload.phase)) void refresh().catch(() => {});
-          }
-        });
+    let running = true;
+    const onProgress = (progress: ModuleUpdateProgress) => {
+      if (!running) return;
+      setActive((current) => ({ ...current, [name]: progress }));
+      const { actualVersion, declaredVersion, phase } = progress;
+      if (actualVersion && declaredVersion) {
+        setUpdates((current) =>
+          current.map((item) => (item.name === name ? { ...item, available: actualVersion } : item)),
+        );
+        setResults((current) => ({
+          ...current,
+          [name]: t('updates.versionAdjusted', { declared: declaredVersion, actual: actualVersion }),
+        }));
       }
+      if (['backup', 'verify', 'rollback'].includes(phase)) void refresh().catch(() => {});
+    };
+    try {
       const version = recover
         ? await recoverModuleUpdate(name, path)
-        : warn
-          ? await installModuleUpdate(name, update.expected ?? '', path, update.installed)
-          : await installModuleUpdate(name, update.expected ?? '', path);
+        : await installModuleUpdate(
+            name,
+            update.expected ?? '',
+            path,
+            onProgress,
+            warn ? update.installed : undefined,
+          );
       // Keep the verified build version, including revisions that the module metadata may omit.
       setVersions((current) => ({ ...current, [name]: version }));
       setUpdates((current) =>
@@ -239,7 +229,7 @@ export function ModuleUpdatesProvider({
         );
       }
     } finally {
-      unlisten?.();
+      running = false;
       locks.current.delete(name);
       setActive((current) => {
         const next = { ...current };
@@ -275,7 +265,8 @@ export function ModuleUpdateAction({ name, disabled = false }: { name: string; d
   const { t } = useI18n();
   const { updates, active, results, checking, install } = useModuleUpdates();
   const update = updates.find((item) => item.name === name);
-  const phase = active[name];
+  const progress = active[name];
+  const phaseText = progress ? t(`updates.phase.${progress.phase}`) : '';
   const result = results[name];
   const failure =
     update?.error && update.error !== 'err.phpUnsupported'
@@ -283,14 +274,22 @@ export function ModuleUpdateAction({ name, disabled = false }: { name: string; d
       : '';
   const web = ['Apache', 'Nginx', 'Caddy'];
   const webBusy = web.includes(name) && Object.keys(active).some((name) => web.includes(name));
-  if (!update || (!phase && !result && !update.recovery && !failure && !update.available)) return null;
+  if (!update || (!progress && !result && !update.recovery && !failure && !update.available)) return null;
   return (
     <div className="module-update-action">
-      {phase ? (
-        <span role="status">
-          {t(`updates.phase.${phase}`)}
-          {result ? ` ${result}` : ''}
-        </span>
+      {progress ? (
+        <>
+          <span role="status">
+            {phaseText}
+            {result ? ` ${result}` : ''}
+          </span>
+          <progress
+            className="progress progress-primary"
+            max={progress.total}
+            value={progress.received}
+            aria-label={phaseText}
+          />
+        </>
       ) : update.recovery ? (
         <>
           <span role={result ? 'status' : undefined}>
