@@ -52,7 +52,7 @@ export default defineConfig({
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(readCargoPackage().version),
     'import.meta.env.VITE_UI_WORKSHOP': JSON.stringify('1'),
   },
-  server: { host: '127.0.0.1', port: 1421, strictPort: true },
+  server: { host: '127.0.0.1', port: 1421 },
   build: {
     outDir: 'dist-demo',
     chunkSizeWarningLimit: 600,

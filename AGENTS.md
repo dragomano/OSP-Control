@@ -15,7 +15,7 @@ Tauri 2 + React 19 + TypeScript (no Tailwind, custom CSS) — desktop control pa
 
 ## UI visualization
 
-When working on the interface, prefer running the demo stand with `pnpm demo` for visual verification. Open `http://127.0.0.1:1421/demo.html` to compare themes, or `http://127.0.0.1:1421/demo-app.html` for the full-window application. The demo renders the actual application pages, dialogs and shared components with isolated demonstration data. Check the affected screens in light and dark themes and at relevant window sizes.
+When working on the interface, prefer running the demo stand with `pnpm demo` for visual verification. Use the local address printed by Vite (port `1421` by default). Open `/demo.html` to compare themes, or `/demo-app.html` for the full-window application. The demo renders the actual application pages, dialogs and shared components with isolated demonstration data. Check the affected screens in light and dark themes and at relevant window sizes.
 
 ## Mandatory verification after changes
 
