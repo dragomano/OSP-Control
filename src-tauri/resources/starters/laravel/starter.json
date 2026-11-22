@@ -147,11 +147,11 @@
       "es": "Salida de Composer"
     },
     "backup": {
-      "en": "Original scaffold backup: {path}",
-      "ru": "Резервная копия исходной заготовки: {path}",
-      "uk": "Резервна копія вихідної заготовки: {path}",
-      "be": "Рэзервовая копія зыходнай загатоўкі: {path}",
-      "es": "Copia de seguridad de la estructura original: {path}"
+      "en": "Project backup before installation: {path}",
+      "ru": "Резервная копия проекта до установки: {path}",
+      "uk": "Резервна копія проєкту до встановлення: {path}",
+      "be": "Рэзервовая копія праекта да ўсталявання: {path}",
+      "es": "Copia de seguridad del proyecto antes de la instalación: {path}"
     },
     "phases": {
       "preparing": {
