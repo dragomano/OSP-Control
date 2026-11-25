@@ -110,7 +110,7 @@ fn scan_modules(root: &Path, prefix: &str) -> Vec<String> {
     list
 }
 
-fn node_options(root: &Path) -> (bool, Vec<String>) {
+pub(crate) fn node_options(root: &Path) -> (bool, Vec<String>) {
     let scan = || -> Result<(bool, Vec<String>), CommandError> {
         let root = fs::canonicalize(root)?;
         let addons = crate::project_workspace::child(&root, "addons")?;
@@ -641,21 +641,26 @@ pub async fn rename_project(
 
 // --- Global project engine values (the panel's own Settings → Projects) ---
 // Stored in system/program.dat (a JSON summary of the panel's settings) in the "projects" section.
-// Read-only: editing global settings must be done in OSPanel itself — the panel keeps the
-// same file in memory and may overwrite it.
+// The panel caches this file. Changes from the add-ons page are made while it is stopped.
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GlobalProjectEngines {
     http_engine: String,
     php_engine: String,
-    node_engine: String,
+    pub(crate) node_engine: String,
 }
 
 #[tauri::command]
 pub fn global_project_engines(custom_path: Option<String>) -> Result<GlobalProjectEngines, CommandError> {
     let root = resolve_installation(custom_path.as_deref())?;
-    let dat = root.join("system").join("program.dat");
+    read_global_project_engines(&root)
+}
+
+pub(crate) fn read_global_project_engines(root: &Path) -> Result<GlobalProjectEngines, CommandError> {
+    let root = fs::canonicalize(root)?;
+    let system = crate::project_workspace::child(&root, "system")?;
+    let dat = crate::project_workspace::child(&system, "program.dat")?;
     let text = fs::read_to_string(&dat)?;
 
     // The panel file starts with a UTF-8 BOM and contains raw control bytes —

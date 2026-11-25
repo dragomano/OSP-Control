@@ -11,38 +11,6 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.workspace-tabs {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 12px;
-  margin-bottom: 23px;
-}
-.workspace-tabs button,
-.workspace-file-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  padding: 8px 10px;
-  font: inherit;
-  font-size: 12px;
-}
-.workspace-tabs button.selected,
-.workspace-file-tabs button.selected {
-  color: var(--accent);
-  background: var(--k-332a1e);
-  border-color: var(--k-4d3b26);
-}
-.workspace-tabs button:hover,
-.workspace-file-tabs button:hover {
-  color: var(--text);
-  background: var(--panel2);
-}
 .workspace-section-head {
   display: flex;
   justify-content: space-between;
@@ -297,9 +265,6 @@
   }
   .workspace-setting {
     gap: 13px;
-  }
-  .workspace-tabs button {
-    padding: 8px;
   }
 }
 @media (max-width: 480px) {

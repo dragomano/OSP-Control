@@ -7,6 +7,7 @@ import type { ProjectFileSave, ProjectWorkspace } from './projectWorkspace';
 import { settingsStorage } from './settingsStorage';
 
 export type ServiceStatus = 'running' | 'stopped' | 'warning' | 'unknown';
+export type DocumentationLinks = { english: string | null; russian: string | null };
 
 export type OsPanelService = {
   name: string;
@@ -14,7 +15,7 @@ export type OsPanelService = {
   port: string;
   profile?: string | null;
   moduleActions?: { browser: boolean; shell: boolean };
-  moduleDocs?: { english: string | null; russian: string | null };
+  moduleDocs?: DocumentationLinks;
   status: ServiceStatus;
   detail: string;
   kind:
@@ -981,6 +982,36 @@ export type GlobalProjectEngines = {
   phpEngine: string;
   nodeEngine: string;
 };
+
+export type AddonsState = {
+  addons: { name: string; version: string | null; docs: DocumentationLinks }[];
+  nvmAvailable: boolean;
+  installed: string[];
+  primary: string | null;
+};
+
+export type NodeRelease = { branch: number; available: string; channel: 'lts' | 'current' | 'eol' };
+export type NodeVersionAction = 'install' | 'update' | 'primary' | 'clearPrimary' | 'remove';
+
+export async function getAddons(): Promise<AddonsState> {
+  if (isTauri()) return invoke<AddonsState>('get_addons', customPathArgs());
+  return { addons: [], nvmAvailable: false, installed: [], primary: null };
+}
+
+export async function openAddonFolder(name: string): Promise<void> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  await invoke('open_addon_folder', { name, ...customPathArgs() });
+}
+
+export async function getNodeReleases(): Promise<NodeRelease[]> {
+  if (isTauri()) return invoke<NodeRelease[]>('get_node_releases');
+  return [];
+}
+
+export async function changeNodeVersion(action: NodeVersionAction, version: string, previous?: string) {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  await invoke('change_node_version', { action, version, previous: previous ?? null, ...customPathArgs() });
+}
 
 export async function getGlobalProjectEngines(): Promise<GlobalProjectEngines> {
   if (isTauri()) return invoke<GlobalProjectEngines>('global_project_engines', customPathArgs());

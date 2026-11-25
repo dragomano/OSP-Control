@@ -3,16 +3,98 @@ export * from '../ospanel';
 export { requestAppConfirm as askConfirm } from '../ospanel';
 
 import {
+  type AddonsState,
   type AppUpdate,
   type BackupEntry,
   type BackupKind,
   discoverOsPanel as discoverBrowserPanel,
+  getGlobalProjectEngines as getBrowserGlobalProjectEngines,
+  getProjectModuleOptions as getBrowserProjectModuleOptions,
   type ModuleUpdate,
   type ModuleUpdateProgress,
+  type NodeRelease,
+  type NodeVersionAction,
   type OsPanelService,
   refreshService as refreshBrowserService,
 } from '../ospanel';
+import { demoNodeReleases, getDemoNodeVersions, updateDemoNodeVersions } from './nodeVersions';
 import { demoText } from './runtime';
+
+const nodeEngine = (version: string) => `Node-${version}`;
+
+export async function getAddons(): Promise<AddonsState> {
+  const { installed, primaryBranch } = getDemoNodeVersions();
+  return {
+    addons: [
+      { name: 'Libwebp', version: '1.6.0', docs: { english: null, russian: null } },
+      {
+        name: 'MongoShell',
+        version: '2.5.10',
+        docs: { english: 'https://addon.example/mongosh/', russian: null },
+      },
+      {
+        name: 'MongoTools',
+        version: '100.14.0',
+        docs: { english: 'https://addon.example/mongotools/', russian: null },
+      },
+      { name: 'NVM', version: '1.1.12', docs: { english: 'https://addon.example/nvm/', russian: null } },
+    ],
+    nvmAvailable: true,
+    installed: Object.values(installed).filter((version) => version !== undefined),
+    primary: primaryBranch ? (installed[primaryBranch] ?? null) : null,
+  };
+}
+
+export async function getNodeReleases(): Promise<NodeRelease[]> {
+  return demoNodeReleases.map(({ branch, available }) => ({
+    branch: Number(branch),
+    available,
+    channel: 'lts',
+  }));
+}
+
+export async function changeNodeVersion(action: NodeVersionAction, version: string, previous?: string) {
+  const release = demoNodeReleases.find(({ branch }) => version.startsWith(`${branch}.`));
+  if (!release) throw new Error('err.nodeChanged');
+  const { branch, available } = release;
+  const { installed, primaryBranch } = getDemoNodeVersions();
+  const current = installed[branch];
+  if (action === 'clearPrimary') {
+    if (branch !== primaryBranch || current !== version) throw new Error('err.nodeChanged');
+    updateDemoNodeVersions((state) => ({ ...state, primaryBranch: null }));
+    return;
+  }
+  if (
+    (action === 'install' && (current || version !== available)) ||
+    (action === 'update' &&
+      (!current || current !== previous || version !== available || version === current)) ||
+    ((action === 'primary' || action === 'remove') && current !== version) ||
+    (action === 'remove' && branch === primaryBranch)
+  )
+    throw new Error('err.nodeChanged');
+  if (action === 'install' || action === 'update') await wait(450);
+  updateDemoNodeVersions((state) =>
+    action === 'primary'
+      ? { ...state, primaryBranch: branch }
+      : { ...state, installed: { ...state.installed, [branch]: action === 'remove' ? undefined : version } },
+  );
+}
+
+export async function getGlobalProjectEngines() {
+  const engines = await getBrowserGlobalProjectEngines();
+  const { installed, primaryBranch } = getDemoNodeVersions();
+  const version = primaryBranch ? installed[primaryBranch] : undefined;
+  return { ...engines, nodeEngine: version ? nodeEngine(version) : '' };
+}
+
+export async function getProjectModuleOptions() {
+  const options = await getBrowserProjectModuleOptions();
+  const nodeEngines = Object.values(getDemoNodeVersions().installed)
+    .filter((version) => version !== undefined)
+    .map(nodeEngine)
+    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  return { ...options, nodeEngines };
+}
 
 // Synthetic update data makes the complete release dialog reviewable without network or native writes.
 export async function checkAppUpdate(): Promise<AppUpdate> {

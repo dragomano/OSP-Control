@@ -65,6 +65,7 @@ import {
 import { ConfigEditor } from '../widgets/ConfigEditor';
 import { PageHeader } from '../widgets/PageHeader';
 import { PathText } from '../widgets/PathText';
+import { useProjectEngineUpdates } from '../widgets/useProjectEngineUpdates';
 import '../widgets/formControls.css';
 import './projectWorkspace.css';
 import { ApplicationSetup } from './ApplicationSetup';
@@ -119,6 +120,7 @@ export function ProjectWorkspace({
   const [domain, setDomain] = useState(project.domain);
   const [options, setOptions] = useState<ProjectModuleOptions | null>(null);
   const [globals, setGlobals] = useState<GlobalProjectEngines | null>(null);
+  useProjectEngineUpdates(setOptions, setGlobals);
   const [files, setFiles] = useState<Record<string, FileDraft>>({});
   const [tasks, setTasks] = useState<ProjectTask[] | null>(null);
   const [lastTaskRun, setLastTaskRun] = useState<TaskRun | null>(null);

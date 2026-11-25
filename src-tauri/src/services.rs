@@ -436,7 +436,7 @@ pub fn service_action(
 // Process identity is checked independently of the HTTP API: the process can be
 // running while its API is still starting or has been disabled.
 #[cfg(windows)]
-fn panel_process_running(executable: &Path) -> Result<bool, CommandError> {
+pub(crate) fn panel_process_running(executable: &Path) -> Result<bool, CommandError> {
     use windows::{
         Win32::{
             Foundation::CloseHandle,
@@ -481,7 +481,7 @@ fn panel_process_running(executable: &Path) -> Result<bool, CommandError> {
 }
 
 #[cfg(not(windows))]
-fn panel_process_running(_: &Path) -> Result<bool, CommandError> {
+pub(crate) fn panel_process_running(_: &Path) -> Result<bool, CommandError> {
     Err(CommandError::new("err.desktopOnly"))
 }
 

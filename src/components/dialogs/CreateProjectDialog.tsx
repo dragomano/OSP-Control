@@ -38,6 +38,7 @@ import {
 } from '../ui';
 import { MenuSelect } from '../widgets/MenuSelect';
 import { PathText } from '../widgets/PathText';
+import { useProjectEngineUpdates } from '../widgets/useProjectEngineUpdates';
 import { defaultEngineLabel, ModuleSelect } from './ModuleSelect';
 import './createProject.css';
 
@@ -97,6 +98,7 @@ export function CreateProjectDialog({
   const [domain, setDomain] = useState('');
   const [templateId, setTemplateId] = useState<ProjectTemplateId>('empty');
   const [globalEngines, setGlobalEngines] = useState<GlobalProjectEngines | null>(null);
+  useProjectEngineUpdates(setOptions, setGlobalEngines);
   const [backendPort, setBackendPort] = useState('3000');
   const [databaseEngine, setDatabaseEngine] = useState('none');
   const [databaseName, setDatabaseName] = useState<string | null>(null);

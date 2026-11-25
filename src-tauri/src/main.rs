@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod addons;
 mod app;
 mod app_update_handoff;
 mod app_updates;
@@ -19,6 +20,7 @@ mod module_profiles;
 mod module_removal;
 mod module_releases;
 mod module_updates;
+mod node_releases;
 mod offline;
 mod panel_api;
 mod paths;
@@ -295,6 +297,10 @@ fn main() {
             project_workspace::write_project_menu,
             projects::write_project_settings,
             projects::global_project_engines,
+            addons::get_addons,
+            addons::open_addon_folder,
+            addons::change_node_version,
+            node_releases::get_node_releases,
             projects::create_project,
             project_starters::list_project_starters,
             project_starters::read_project_starter,

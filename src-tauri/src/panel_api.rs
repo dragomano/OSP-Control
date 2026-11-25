@@ -20,11 +20,11 @@ pub(crate) struct Service {
     #[serde(default)]
     pub(crate) module_actions: ModuleActions,
     #[serde(default)]
-    pub(crate) module_docs: ModuleDocs,
+    pub(crate) module_docs: DocumentationLinks,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub(crate) struct ModuleDocs {
+pub(crate) struct DocumentationLinks {
     pub(crate) english: Option<String>,
     pub(crate) russian: Option<String>,
 }
@@ -239,7 +239,7 @@ fn service_from_dat(name: &str, node: &serde_json::Value) -> Option<Service> {
         detail: format!("svc.detail.{}", kind),
         kind: kind.into(),
         module_actions: module_actions(node),
-        module_docs: ModuleDocs::default(),
+        module_docs: DocumentationLinks::default(),
     })
 }
 

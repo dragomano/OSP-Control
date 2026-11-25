@@ -18,6 +18,7 @@ import {
   Mail,
   Network,
   Play,
+  Puzzle,
   RefreshCw,
   SlidersHorizontal,
   Square,
@@ -26,6 +27,7 @@ import {
 import { type ReactNode, type RefObject, useEffect } from 'react';
 import { errorText, type I18n, localeTag, type Translator } from '../i18n';
 import {
+  type DocumentationLinks,
   type ModuleOpenAction,
   type OsPanelService,
   openInBrowser,
@@ -37,6 +39,7 @@ export type Page =
   | 'overview'
   | 'services'
   | 'projects'
+  | 'addons'
   | 'configs'
   | 'menu'
   | 'logs'
@@ -122,6 +125,7 @@ export const navItems: { id: Page; icon: typeof Activity }[] = [
   { id: 'overview', icon: LayoutDashboard },
   { id: 'services', icon: SlidersHorizontal },
   { id: 'projects', icon: FolderOpen },
+  { id: 'addons', icon: Puzzle },
   { id: 'configs', icon: FileCode2 },
   { id: 'menu', icon: ListTree },
   { id: 'logs', icon: Terminal },
@@ -191,6 +195,24 @@ export function useDismiss<T extends HTMLElement>(
   }, [ref, onClose, enabled]);
 }
 
+export function documentationEntry(
+  docs: DocumentationLinks | undefined,
+  { t, lang }: Pick<I18n, 't' | 'lang'>,
+  notify: Notify,
+  errorKey: string,
+) {
+  const prefersRussian = ['ru', 'uk', 'be'].includes(localeTag(lang).split('-')[0]);
+  const url = (prefersRussian && docs?.russian) || docs?.english;
+  if (!url) return null;
+  return {
+    label: t('services.documentation'),
+    icon: BookOpen,
+    onSelect: () => {
+      void openInBrowser(url).catch((error) => notify(errorText(t, error, errorKey)));
+    },
+  };
+}
+
 // The menu of a service. `blocked` marks the panel busy (a restart is running): the commands
 // are shown greyed out, while harmless entries like "Copy name" stay available.
 export const serviceMenuEntries = (
@@ -254,19 +276,15 @@ export const serviceMenuEntries = (
       onSelect: () => void copyText(t, service.name, 'label.serviceName', notify),
     },
   ];
-  const prefersRussian = ['ru', 'uk', 'be'].includes(localeTag(lang).split('-')[0]);
-  const docsUrl = (prefersRussian && service.moduleDocs?.russian) || service.moduleDocs?.english;
-  if (docsUrl) {
+  const docs = documentationEntry(
+    service.moduleDocs,
+    { t, lang },
+    notify,
+    'services.documentationOpenFailed',
+  );
+  if (docs) {
     entries[0].separatorBefore = true;
-    entries.unshift({
-      label: t('services.documentation'),
-      icon: BookOpen,
-      onSelect: () => {
-        void openInBrowser(docsUrl).catch((error) =>
-          notify(errorText(t, error, 'services.documentationOpenFailed')),
-        );
-      },
-    });
+    entries.unshift(docs);
   }
   return entries;
 };

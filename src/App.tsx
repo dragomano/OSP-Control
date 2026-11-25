@@ -28,6 +28,7 @@ import { APP_NAME, APP_VERSION } from './brand';
 import { applyColorTheme, colorThemeId, colorThemeIsLight } from './colorThemes';
 import { ConfirmDialog } from './components/dialogs/ConfirmDialog';
 import { QuickSearch, type SearchAction } from './components/dialogs/QuickSearch';
+import { Addons } from './components/pages/Addons';
 import { Overview } from './components/pages/Overview';
 import { type ProjectShortcut, Projects } from './components/pages/Projects';
 import { Services } from './components/pages/Services';
@@ -1475,6 +1476,16 @@ function App() {
                     panelRestarting={panelRestarting}
                     pendingServices={pendingServices}
                     panelOnline={!!snapshot?.panelRunning}
+                  />
+                )}
+                {page === 'addons' && (
+                  <Addons
+                    notify={notify}
+                    panelOnline={snapshot?.panelRunning}
+                    blocked={
+                      panelStarting || panelRestarting || moduleUpdating || appUpdating || autostartBusy
+                    }
+                    onPanelChange={() => void loadSnapshot()}
                   />
                 )}
                 {(page === 'projects' || projectsVisited) && (

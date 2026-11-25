@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use crate::panel_api::{ModuleActions, ModuleDocs, Project, Service, classify_module, module_port};
+use crate::panel_api::{DocumentationLinks, ModuleActions, Project, Service, classify_module, module_port};
 use crate::paths::normalize_project_domain;
 
 /// A service reconstructed from disk. Carries the extra fields (`ip`, `listen_port`,
@@ -23,7 +23,7 @@ pub(crate) struct ScanService {
     pub(crate) running: bool,
     pub(crate) kind: &'static str,
     pub(crate) module_actions: ModuleActions,
-    pub(crate) module_docs: ModuleDocs,
+    pub(crate) module_docs: DocumentationLinks,
 }
 
 impl ScanService {
@@ -58,9 +58,7 @@ fn ini_value(content: &str, key: &str) -> Option<String> {
     content
         .lines()
         .map(str::trim)
-        .filter(|line| {
-            !line.is_empty() && !line.starts_with([';', '#']) && !line.starts_with('[')
-        })
+        .filter(|line| !line.is_empty() && !line.starts_with([';', '#']) && !line.starts_with('['))
         .find_map(|line| {
             let (k, v) = line.split_once('=')?;
             k.trim().eq_ignore_ascii_case(key).then(|| v.trim().to_string())
@@ -74,29 +72,36 @@ fn read_pair(dir: &Path, file: &str, key: &str) -> Option<String> {
 }
 
 #[derive(Default)]
-pub(crate) struct ModuleMetadata {
+pub(crate) struct PackageMetadata {
     pub(crate) version: Option<String>,
-    pub(crate) docs: ModuleDocs,
+    pub(crate) docs: DocumentationLinks,
 }
 
-pub(crate) fn read_module_metadata(module_dir: &Path) -> Option<ModuleMetadata> {
+pub(crate) fn read_module_metadata(module_dir: &Path) -> Option<PackageMetadata> {
     let data = crate::update_files::child_dir(module_dir, "ospanel_data").ok()?;
     let ini = crate::update_files::child(&data, "module.ini").ok()?;
     let content = fs::read_to_string(ini).ok()?;
-    let docs = ini_sections(&content)
-        .into_iter()
-        .find(|(name, _)| name.trim().eq_ignore_ascii_case("docs"))
-        .map(|(_, values)| values)
-        .unwrap_or_default();
+    Some(PackageMetadata { version: ini_value(&content, "version"), ..parse_package_metadata(&content) })
+}
+
+pub(crate) fn parse_package_metadata(content: &str) -> PackageMetadata {
+    let sections = ini_sections(content);
+    let section = |key: &str| {
+        sections.iter().find(|(name, _)| name.trim().eq_ignore_ascii_case(key)).map(|(_, values)| values)
+    };
+    let docs = section("docs");
     let doc_url = |key| {
-        let value = docs.get(key)?;
+        let value = docs?.get(key)?;
         // OSPanel metadata can escape punctuation in otherwise ordinary URLs.
         crate::shell::browser_url(&value.replace(r"\:", ":").replace(r"\.", ".")).ok()
     };
-    Some(ModuleMetadata {
-        version: ini_value(&content, "version"),
-        docs: ModuleDocs { english: doc_url("english"), russian: doc_url("russian") },
-    })
+    PackageMetadata {
+        version: section("main")
+            .and_then(|fields| fields.get("version"))
+            .filter(|value| !value.is_empty())
+            .cloned(),
+        docs: DocumentationLinks { english: doc_url("english"), russian: doc_url("russian") },
+    }
 }
 
 /// Entry of one module directory; returns `None` for non-directory entries (archives).
@@ -111,8 +116,7 @@ pub(crate) fn scan_module(root: &Path, name: &str, module_dir: &Path) -> Option<
     // the module; otherwise an installed module is treated as startable — with the
     // panel stopped there is no other way to tell a configured-but-idle module from a
     // disabled one, and the user must be able to start it from the UI.
-    let enabled =
-        !matches!(read_pair(&cfg, "module.ini", "enabled").as_deref(), Some("0" | "off" | "false"));
+    let enabled = !matches!(read_pair(&cfg, "module.ini", "enabled").as_deref(), Some("0" | "off" | "false"));
 
     // Active profile: the name in module.ini, falling back to `default` when the
     // named profile (or the config folder) has no settings.ini.
@@ -272,11 +276,10 @@ pub(crate) fn scan_projects(root: &Path) -> Vec<Project> {
         let domain = entry.file_name().to_string_lossy().into_owned();
         let domain = normalize_project_domain(&domain).unwrap_or(domain);
 
-        let values =
-            fs::read_to_string(entry.path().join(".osp").join("project.ini"))
-                .ok()
-                .map(|content| project_section(&content, &domain))
-                .unwrap_or_default();
+        let values = fs::read_to_string(entry.path().join(".osp").join("project.ini"))
+            .ok()
+            .map(|content| project_section(&content, &domain))
+            .unwrap_or_default();
 
         let base_dir = values.get("base_dir").filter(|value| !value.is_empty());
         let path = match base_dir {

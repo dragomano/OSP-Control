@@ -13,6 +13,7 @@ export const demoPages: Page[] = [
   'overview',
   'services',
   'projects',
+  'addons',
   'configs',
   'menu',
   'logs',

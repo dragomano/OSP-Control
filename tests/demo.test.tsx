@@ -1,9 +1,13 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ConfirmDialog } from '../src/components/dialogs/ConfirmDialog';
+import { Addons } from '../src/components/pages/Addons';
 import {
   checkModuleUpdates,
   deleteBackup,
   discoverOsPanel,
+  getGlobalProjectEngines,
+  getProjectModuleOptions,
   installModuleUpdate,
   listModuleProfiles,
   removeModule,
@@ -12,10 +16,30 @@ import {
 import DemoApp from '../src/demo/DemoApp';
 import en from '../src/demo/locales/en.json';
 import ru from '../src/demo/locales/ru.json';
+import { getDemoNodeVersions, updateDemoNodeVersions } from '../src/demo/nodeVersions';
 import { type DemoBridge, demoDicts, demoLanguages, demoStorage, useDemoBridge } from '../src/demo/runtime';
+import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i18n';
+import { openAddonFolder, openInBrowser } from '../src/ospanel';
+
+const initialNodeVersions = getDemoNodeVersions();
+
+vi.mock('../src/ospanel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/ospanel')>();
+  return {
+    ...actual,
+    askConfirm: actual.requestAppConfirm,
+    getAddons: async () => (await import('../src/demo/adapter')).getAddons(),
+    openAddonFolder: vi.fn(),
+    openInBrowser: vi.fn().mockResolvedValue(undefined),
+    getNodeReleases: async () => (await import('../src/demo/adapter')).getNodeReleases(),
+    changeNodeVersion: async (...args: Parameters<typeof actual.changeNodeVersion>) =>
+      (await import('../src/demo/adapter')).changeNodeVersion(...args),
+  };
+});
 
 afterEach(() => {
   cleanup();
+  updateDemoNodeVersions(() => initialNodeVersions);
   vi.useRealTimers();
   window.history.replaceState(null, '', '/');
   document.documentElement.removeAttribute('data-theme');
@@ -30,7 +54,105 @@ function Bridge({ state }: { state: DemoBridge }) {
   return null;
 }
 
+function renderAddons() {
+  const dict = { ...embeddedDict('en'), ...en };
+  const t = makeTranslator(dict, dict);
+  return render(
+    <I18nContext.Provider value={{ lang: 'en', t, plural: makePlural(t, 'en', dict) }}>
+      <Addons notify={vi.fn()} />
+      <ConfirmDialog />
+    </I18nContext.Provider>,
+  );
+}
+
 describe('workshop isolation and navigation', () => {
+  it('shows the add-on version and opens the documentation for that add-on', async () => {
+    renderAddons();
+    const nvm = (await screen.findByText('Node.js (NVM)')).closest<HTMLElement>('.addon-row');
+    const libwebp = screen.getByText('Libwebp').closest<HTMLElement>('.addon-row');
+    if (!nvm || !libwebp) throw new Error('Expected add-on rows');
+    expect(within(nvm).getByText('1.1.12')).toBeInTheDocument();
+    expect(within(libwebp).getByText('1.6.0')).toBeInTheDocument();
+    expect(within(libwebp).queryByRole('button', { name: 'Documentation' })).not.toBeInTheDocument();
+    fireEvent.click(within(nvm).getByRole('button', { name: 'Documentation' }));
+    expect(openInBrowser).toHaveBeenCalledExactlyOnceWith('https://addon.example/nvm/');
+  });
+
+  it('opens the folder of the selected add-on through the desktop adapter', async () => {
+    renderAddons();
+    const addon = (await screen.findByText('MongoShell')).closest<HTMLElement>('.addon-row');
+    if (!addon) throw new Error('Expected an add-on row');
+    const button = within(addon).getByRole('button', { name: 'Open folder' });
+    expect(button).toHaveAttribute('title', 'Open folder');
+    fireEvent.click(button);
+    expect(openAddonFolder).toHaveBeenCalledExactlyOnceWith('MongoShell');
+  });
+
+  it.each(['24.x', '22.x'])(
+    'replaces the installed Node.js release with %s as the default branch',
+    async (primary) => {
+      vi.useFakeTimers();
+      await act(async () => {
+        renderAddons();
+      });
+
+      expect(screen.getByRole('heading', { name: 'Add-ons' })).toBeInTheDocument();
+      expect(screen.queryByRole('list', { name: 'Node.js versions' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Manage versions' }));
+
+      if (primary === '22.x') {
+        fireEvent.click(screen.getByRole('button', { name: 'Set as default 22.23.5' }));
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+        });
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Update 24.22.3' }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+        await vi.runAllTimersAsync();
+      });
+
+      const versions = within(screen.getByRole('list', { name: 'Node.js versions' }));
+      expect(versions.getAllByRole('listitem')).toHaveLength(3);
+      expect(versions.queryByText('24.22.2')).toBeNull();
+      expect(versions.queryByRole('button', { name: 'Update 24.22.3' })).toBeNull();
+      expect(versions.getByRole('button', { name: 'Install 26.13.1' })).toBeEnabled();
+      expect(versions.getByRole('button', { name: 'Remove 22.23.5' })).toBeInTheDocument();
+      expect(screen.getByText(/^Default version/)).toHaveTextContent(
+        primary === '24.x' ? '24.22.3' : '22.23.5',
+      );
+      await expect(getGlobalProjectEngines()).resolves.toMatchObject({
+        nodeEngine: primary === '24.x' ? 'Node-24.22.3' : 'Node-22.23.5',
+      });
+      await expect(getProjectModuleOptions()).resolves.toMatchObject({
+        nodeEngines: ['Node-22.23.5', 'Node-24.22.3'],
+      });
+      if (primary === '24.x') {
+        expect(versions.getByRole('button', { name: 'Remove 24.22.3' })).toBeDisabled();
+      } else {
+        expect(versions.getByRole('button', { name: 'Set as default 24.22.3' })).toBeEnabled();
+      }
+    },
+  );
+
+  it('clears the Node.js default while keeping both installed versions available', async () => {
+    renderAddons();
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage versions' }));
+    expect(await screen.findByRole('button', { name: 'Update 24.22.3' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Remove 24.22.2' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear default version' }));
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+
+    expect(await screen.findByText('not set')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear default version' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove 24.22.2' })).toBeEnabled();
+    await expect(getGlobalProjectEngines()).resolves.toMatchObject({ nodeEngine: '' });
+    await expect(getProjectModuleOptions()).resolves.toMatchObject({
+      nodeEngines: ['Node-22.23.5', 'Node-24.22.2'],
+    });
+  });
+
   it('shows a gradual download and an installation phase before publishing the updated module', async () => {
     vi.useFakeTimers();
     const progress = vi.fn();

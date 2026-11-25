@@ -1,0 +1,141 @@
+.addons-page {
+  --addon-node-icon-size: 32px;
+  container-type: inline-size;
+}
+.addons-page .page-header {
+  margin-bottom: 14px;
+}
+.addons-page :is(.page-header, .addons-default) > .secondary-button {
+  min-height: 36px;
+}
+.addons-page :is(small, .addons-progress) {
+  color: var(--muted);
+  font-size: 11px;
+}
+.addons-default b {
+  font-size: 13px;
+}
+.addon-node-icon {
+  display: inline-block;
+  flex: none;
+  width: var(--addon-node-icon-size);
+  height: var(--addon-node-icon-size);
+  background: currentColor;
+  mask: url("@fortawesome/fontawesome-free/svgs/brands/node-js.svg") center / contain no-repeat;
+}
+.addons-default > .addon-node-icon {
+  margin: 0;
+  color: inherit;
+}
+.addon-row .addon-node-icon {
+  --addon-node-icon-size: 19px;
+}
+.workspace-tabs .addon-node-icon {
+  --addon-node-icon-size: 15px;
+}
+.addons-panel h2 {
+  padding: 12px 15px;
+  margin: 0;
+  font-size: 14px;
+}
+.node-versions {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.node-version-grid {
+  display: grid;
+  grid-template-columns: minmax(62px, 0.6fr) minmax(78px, 1fr) minmax(73px, 0.8fr) minmax(252px, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 12px 15px;
+  border-top: 1px solid var(--line);
+}
+.node-version-head {
+  padding-block: 7px;
+  background: var(--panel2);
+  color: var(--muted);
+  font-size: 11px;
+}
+.node-version-head > :last-child {
+  text-align: end;
+}
+.node-version-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.node-version-grid code {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.node-version-grid small,
+.addon-row small {
+  display: block;
+}
+.node-version-grid .node-mobile-label {
+  display: none;
+}
+.node-version-actions.row-actions {
+  grid-area: auto;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.node-version-actions button {
+  min-width: 0;
+  min-height: 36px;
+}
+.app-shell .node-version-actions .secondary-button:not(:hover) {
+  background: var(--panel2);
+}
+.node-version-actions button > svg,
+.addons-default button > svg {
+  flex-shrink: 0;
+}
+.node-version-actions button > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.addons-progress {
+  margin: 8px 0 0;
+}
+.addon-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 15px;
+  border-top: 1px solid var(--line);
+}
+.addon-row-actions {
+  margin-inline-start: auto;
+}
+@container (max-width: 520px) {
+  .addons-default {
+    flex-wrap: wrap;
+  }
+  .notice.addons-default > div {
+    flex-basis: calc(100% - var(--addon-node-icon-size) - 12px);
+  }
+  .addons-default > button {
+    margin-inline-start: auto;
+    white-space: normal;
+  }
+  .node-version-grid {
+    grid-template-columns: minmax(43px, 0.55fr) repeat(2, minmax(0, 1fr));
+    align-items: start;
+    padding-inline: 10px;
+  }
+  .node-version-head {
+    display: none;
+  }
+  .node-version-grid .node-mobile-label {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+  .node-version-actions.row-actions {
+    grid-column: 1 / -1;
+  }
+}

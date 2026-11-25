@@ -1,5 +1,7 @@
 import { displayProjectDomain, normalizeProjectDomain } from './projectDomain';
 
+export const PROJECT_ENGINES_UPDATED_EVENT = 'osp-project-engines-updated';
+
 export type ProjectWorkspace = {
   baseDir: string;
   content: string | null;
