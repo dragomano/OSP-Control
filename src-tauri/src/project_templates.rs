@@ -33,7 +33,17 @@ pub(crate) fn template(id: &str) -> Result<Template, CommandError> {
     if !matches!(id, "empty" | "static") {
         let starter = crate::project_starters::load(id)?;
         let m = &starter.manifest;
-        return Ok(Template { id: m.id.clone(), php: m.php, node: m.node, project_root: m.project_root.clone(), web_root: m.web_root.clone(), directories: m.directories.clone(), settings: m.settings.clone(), files: Vec::new(), starter: Some(starter) });
+        return Ok(Template {
+            id: m.id.clone(),
+            php: m.php,
+            node: m.node,
+            project_root: m.project_root.clone(),
+            web_root: m.web_root.clone(),
+            directories: m.directories.clone(),
+            settings: m.settings.clone(),
+            files: Vec::new(),
+            starter: Some(starter),
+        });
     }
     let templates: Vec<Template> = serde_json::from_str(include_str!("../resources/project-templates.json"))
         .map_err(|_| CommandError::new("err.projectTemplateInvalid"))?;
@@ -347,7 +357,10 @@ mod tests {
                     assert!(created.join("public/index.php").is_file());
                     assert!(ini.contains("project_root      = {base_dir}\r\n"));
                     assert!(ini.contains("web_root          = {base_dir}\\public\r\n"));
-                    assert_eq!(crate::starter_install::state(&created, "laravel").as_deref(), Some("pending"));
+                    assert_eq!(
+                        crate::starter_install::state(&created, "laravel").as_deref(),
+                        Some("pending")
+                    );
                     assert!(
                         fs::read_to_string(created.join(".osp/laravel-readme.md"))
                             .unwrap()

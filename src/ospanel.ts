@@ -4,7 +4,7 @@ import type { ModuleProfiles, ProfileDocument, ProfileSave } from './moduleProfi
 import { normalizeProjectDomain } from './projectDomain';
 import { matchesProjectSearch, type ProjectTags, tagsForProject } from './projectTags';
 import type { ProjectFileSave, ProjectWorkspace } from './projectWorkspace';
-import { settingsStorage } from './settingsStorage';
+import { flushSettings, settingsFailure, settingsStorage } from './settingsStorage';
 
 export type ServiceStatus = 'running' | 'stopped' | 'warning' | 'unknown';
 export type DocumentationLinks = { english: string | null; russian: string | null };
@@ -654,7 +654,10 @@ export async function restoreDbBackup(id: string): Promise<void> {
 }
 
 export async function createProjectBackup(domain: string): Promise<BackupEntry> {
-  if (isTauri()) return invoke<BackupEntry>('create_project_backup', { domain, ...customPathArgs() });
+  if (isTauri()) {
+    if (!(await flushSettings())) throw settingsFailure() ?? new Error('err.settingsInvalid');
+    return invoke<BackupEntry>('create_project_backup', { domain, ...customPathArgs() });
+  }
 
   return {
     id: `backup-mock-proj-${domain}`,
@@ -668,6 +671,7 @@ export async function createProjectBackup(domain: string): Promise<BackupEntry> 
 
 export async function restoreProjectBackup(id: string): Promise<void> {
   if (isTauri()) {
+    if (!(await flushSettings())) throw settingsFailure() ?? new Error('err.settingsInvalid');
     await invoke('restore_project_backup', { id, ...customPathArgs() });
     return;
   }

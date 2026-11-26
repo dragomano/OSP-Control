@@ -8,7 +8,11 @@ use crate::{
     project_starters::{self, Document, InstallArchive, InstallConfig},
     project_workspace::{base, child, parse},
 };
-use reqwest::{StatusCode, blocking::{Client, Response}, header};
+use reqwest::{
+    StatusCode,
+    blocking::{Client, Response},
+    header,
+};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -72,13 +76,11 @@ fn prepared(
                 !allowed.iter().any(|item| item == &name)
             })
             .unwrap_or(true)
-    }) || files
-        .keys()
-        .filter(|path| path.starts_with("public") && path.as_os_str() != "public")
-        .any(|path| {
+    }) || files.keys().filter(|path| path.starts_with("public") && path.as_os_str() != "public").any(
+        |path| {
             path != Path::new("public/index.php") && !install.keep.iter().any(|kept| Path::new(kept) == path)
-        })
-    {
+        },
+    ) {
         return Err(error("err.installConflict"));
     }
     let placeholder = files
@@ -129,8 +131,9 @@ fn payload(stage: &Path, doc: &Document) -> Result<PathBuf, CommandError> {
     // publish a different name inside composer.json, so checking it there would
     // reject complete applications.
     if let (Some(name), Some(_)) = (&install.payload.composer_name, &install.archive) {
-        let json: serde_json::Value = serde_json::from_slice(&fs::read(application.join("composer.json"))?)
-            .map_err(|_| error("err.installPayloadFile").with("path", "composer.json"))?;
+        let json: serde_json::Value =
+            serde_json::from_slice(&fs::read(application.join("composer.json"))?)
+                .map_err(|_| error("err.installPayloadFile").with("path", "composer.json"))?;
         if json["name"] != *name {
             return Err(error("err.installPayloadName")
                 .with("name", name.clone())
@@ -185,9 +188,8 @@ fn expand(template: &str, values: &[(&'static str, String)]) -> Option<String> {
     for (key, value) in values {
         result = result.replace(&format!("{{{key}}}"), value);
     }
-    (!result.contains('{') || values.iter().any(|(key, value)| {
-        !value.is_empty() && template.contains(&format!("{{{key}}}"))
-    }))
+    (!result.contains('{')
+        || values.iter().any(|(key, value)| !value.is_empty() && template.contains(&format!("{{{key}}}"))))
     .then_some(result)
 }
 
@@ -225,10 +227,7 @@ fn connection_values(
         ("dbName", db.name.clone()),
         ("dbUsername", db.username.clone()),
         ("dbPassword", db.password.clone()),
-        (
-            "dbConnection",
-            if db.engine.starts_with("PostgreSQL-") { "pgsql".into() } else { "mysql".into() },
-        ),
+        ("dbConnection", if db.engine.starts_with("PostgreSQL-") { "pgsql".into() } else { "mysql".into() }),
     ];
     if db.engine == "sqlite" {
         let dir = install.sqlite_dir.as_deref().unwrap_or("var");
@@ -337,11 +336,8 @@ fn setup_with_console(
     // Keep an existing environment file (for example .env.example renamed by the
     // starter), but do not create an empty .env for starters with no env config.
     let had_env_source = fs::read_to_string(&source_path).is_ok();
-    let mut env = if had_env_source {
-        fs::read_to_string(&source_path).unwrap_or_default()
-    } else {
-        String::new()
-    };
+    let mut env =
+        if had_env_source { fs::read_to_string(&source_path).unwrap_or_default() } else { String::new() };
     let apply = |env: &mut String, map: &BTreeMap<String, String>, values: &[(&'static str, String)]| {
         for (key, template) in map {
             if let Some(value) = expand(template, values) {
@@ -396,9 +392,7 @@ fn setup_with_console(
             let escaped: Vec<(&'static str, String)> = values
                 .iter()
                 .map(|(key, value)| (*key, crate::project_database::php_string(value)))
-                .chain([
-                    ("dbHostPort", crate::project_database::php_string(&host_port)),
-                ])
+                .chain([("dbHostPort", crate::project_database::php_string(&host_port))])
                 .collect();
             let randoms: Vec<(String, String)> = install
                 .random_hex
@@ -503,8 +497,7 @@ fn run_composer(
 // Pre-scan: every entry must live inside the declared directory and the
 // uncompressed size stays within the manifest cap.
 fn validate_zip(archive: &Path, from_dir: &str, max_bytes: u64) -> Result<(), CommandError> {
-    let mut zip =
-        zip::ZipArchive::new(fs::File::open(archive)?).map_err(|_| error("err.installArchive"))?;
+    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?).map_err(|_| error("err.installArchive"))?;
     let mut total = 0u64;
     for index in 0..zip.len() {
         let entry = zip.by_index(index).map_err(|_| error("err.installArchive"))?;
@@ -636,16 +629,24 @@ impl ArchiveReceipt {
     fn from_response(url: &str, response: &Response) -> Option<Self> {
         let headers = response.headers();
         let cache_control = |directive: &str| {
-            headers.get_all(header::CACHE_CONTROL).iter().filter_map(|value| value.to_str().ok())
+            headers
+                .get_all(header::CACHE_CONTROL)
+                .iter()
+                .filter_map(|value| value.to_str().ok())
                 .flat_map(|value| value.split(','))
-                .any(|value| value.split('=').next().unwrap_or_default().trim().eq_ignore_ascii_case(directive))
+                .any(|value| {
+                    value.split('=').next().unwrap_or_default().trim().eq_ignore_ascii_case(directive)
+                })
         };
         if cache_control("no-store") {
             return None;
         }
         let validator = |name| {
-            headers.get(name).and_then(|value| value.to_str().ok())
-                .filter(|value| !value.is_empty() && value.len() <= 1024).map(str::to_owned)
+            headers
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .filter(|value| !value.is_empty() && value.len() <= 1024)
+                .map(str::to_owned)
         };
         Some(Self {
             resolved_url_hash: hex(&Sha256::digest(url)),
@@ -685,7 +686,9 @@ impl ArchiveCache {
         if receipt.resolved_url_hash != hex(&Sha256::digest(url)) {
             return None;
         }
-        let fresh = zip.modified().and_then(|time| time.elapsed().map_err(std::io::Error::other))
+        let fresh = zip
+            .modified()
+            .and_then(|time| time.elapsed().map_err(std::io::Error::other))
             .is_ok_and(|age| age < UNVALIDATED_ARCHIVE_TTL);
         Some((receipt, fresh))
     }
@@ -979,10 +982,13 @@ mod tests {
     // A synthetic composer result matching the Laravel manifest payload.
     fn laravel_application(stage: &Path, php: &str) -> Result<(), CommandError> {
         assert_eq!(php, "PHP-8.3");
-        for directory in ["application/public", "application/vendor", "application/app/Http", "application/database"] {
+        for directory in
+            ["application/public", "application/vendor", "application/app/Http", "application/database"]
+        {
             fs::create_dir_all(stage.join(directory))?;
         }
-        for path in ["artisan", ".env.example", "vendor/autoload.php", "app/Http/Controller.php", "README.md"] {
+        for path in ["artisan", ".env.example", "vendor/autoload.php", "app/Http/Controller.php", "README.md"]
+        {
             fs::write(stage.join("application").join(path), "synthetic application")?;
         }
         fs::write(stage.join("application/public/index.php"), "<?php // installed application")?;
@@ -1000,7 +1006,10 @@ mod tests {
         assert!(!f.project.join("app/app").exists());
         assert_eq!(fs::read_to_string(f.project.join("README.md")).unwrap(), "synthetic application");
         assert_eq!(state(&f.project, "laravel").as_deref(), Some("installed"));
-        assert_eq!(composer_installer::snapshot(&fs::canonicalize(&result.backup_path).unwrap()).unwrap(), before);
+        assert_eq!(
+            composer_installer::snapshot(&fs::canonicalize(&result.backup_path).unwrap()).unwrap(),
+            before
+        );
         assert!(f.install(&doc, laravel_application).is_err());
         assert_eq!(fs::read_dir(f.root.join("temp")).unwrap().count(), 0);
     }
@@ -1087,7 +1096,8 @@ mod tests {
             let sqlite_dir = install.sqlite_dir.as_deref().unwrap_or("var");
             let name = if metadata { "site_db.sqlite" } else { "database.sqlite" };
             if metadata {
-                fs::write(f.project.join(".osp/database.json"), r#"{"engine":"sqlite","name":"site_db"}"#).unwrap();
+                fs::write(f.project.join(".osp/database.json"), r#"{"engine":"sqlite","name":"site_db"}"#)
+                    .unwrap();
             }
             let mut console_calls = 0;
             composer_installer::install_application(
@@ -1107,9 +1117,13 @@ mod tests {
                     }
                     fs::create_dir_all(app.join(sqlite_dir))?;
                     fs::write(app.join(install.env_source.as_deref().unwrap_or(".env")), "APP_ENV=dev\n")?;
-                    fs::write(app.join("composer.json"), serde_json::json!({
-                        "name": install.payload.composer_name
-                    }).to_string())?;
+                    fs::write(
+                        app.join("composer.json"),
+                        serde_json::json!({
+                            "name": install.payload.composer_name
+                        })
+                        .to_string(),
+                    )?;
                     Ok(())
                 },
                 || {},
@@ -1134,14 +1148,18 @@ mod tests {
                         Ok(())
                     })
                 },
-            ).unwrap();
+            )
+            .unwrap();
             assert!(console_calls > 0);
             let env = fs::read_to_string(f.project.join(".env")).unwrap();
             let final_values = sqlite_values(&f.project, sqlite_dir, name);
             assert!(env.contains(&final_values[0].1));
             assert!(!env.contains("osp-control-"));
             assert!(env.contains("APP_KEY=synthetic-key"));
-            assert_eq!(fs::read_to_string(f.project.join(sqlite_dir).join(name)).unwrap(), "synthetic migration result");
+            assert_eq!(
+                fs::read_to_string(f.project.join(sqlite_dir).join(name)).unwrap(),
+                "synthetic migration result"
+            );
             assert_eq!(state(&f.project, id).as_deref(), Some("installed"));
         }
     }
@@ -1184,8 +1202,7 @@ mod tests {
         }))
         .unwrap();
         manifest.id = "envtest".into();
-        let assets =
-            BTreeMap::from([("files/public/index.php".to_string(), "<?php echo 1;".to_string())]);
+        let assets = BTreeMap::from([("files/public/index.php".to_string(), "<?php echo 1;".to_string())]);
         let doc = Document { manifest, assets, revision: None, builtin: false };
         project_starters::validate(&doc).unwrap();
         let app = f.root.join("staged-application");
@@ -1216,9 +1233,12 @@ mod tests {
         let find_url = |values: Vec<(&'static str, String)>| {
             values.into_iter().find(|(key, _)| *key == "dbUrl").unwrap().1
         };
-        let url = find_url(connection_values(&connection("MySQL-8.4"), &f.project, &f.project, &install).unwrap());
+        let url =
+            find_url(connection_values(&connection("MySQL-8.4"), &f.project, &f.project, &install).unwrap());
         assert_eq!(url, "mysql://us%20er:p%40ss%3Aword@127.0.0.1:3307/app%20db");
-        let url = find_url(connection_values(&connection("PostgreSQL-17"), &f.project, &f.project, &install).unwrap());
+        let url = find_url(
+            connection_values(&connection("PostgreSQL-17"), &f.project, &f.project, &install).unwrap(),
+        );
         assert_eq!(url, "postgresql://us%20er:p%40ss%3Aword@127.0.0.1:3307/app%20db");
         let sqlite = crate::project_database::Connection {
             db: serde_json::from_str(r#"{"engine":"sqlite","name":"app_db"}"#).unwrap(),
@@ -1246,7 +1266,10 @@ mod tests {
             })
             .unwrap();
         assert_eq!(fs::read_to_string(f.project.join(".osp/menu.ini")).unwrap(), "custom menu");
-        assert_eq!(fs::read_to_string(f.project.join("public/readme.html")).unwrap(), "upstream documentation");
+        assert_eq!(
+            fs::read_to_string(f.project.join("public/readme.html")).unwrap(),
+            "upstream documentation"
+        );
         assert_eq!(state(&f.project, "wordpress").as_deref(), Some("installed"));
         assert_eq!(
             composer_installer::snapshot(&fs::canonicalize(&result.backup_path).unwrap()).unwrap(),
@@ -1278,10 +1301,7 @@ mod tests {
         let outside = make(&["wordpress/index.php", "other/index.php"]);
         assert_eq!(validate_zip(&outside, "wordpress", 1_000_000).unwrap_err().code, "err.installArchive");
         let oversized = make(&["wordpress/big.bin"]);
-        assert_eq!(
-            validate_zip(&oversized, "wordpress", 4).unwrap_err().code,
-            "err.installArchive"
-        );
+        assert_eq!(validate_zip(&oversized, "wordpress", 4).unwrap_err().code, "err.installArchive");
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1297,7 +1317,10 @@ mod tests {
     fn archive_server(
         responses: Vec<(&'static str, u16, &'static str, Vec<u8>)>,
     ) -> (String, std::thread::JoinHandle<Vec<String>>) {
-        use std::{io::{BufRead, BufReader}, net::TcpListener};
+        use std::{
+            io::{BufRead, BufReader},
+            net::TcpListener,
+        };
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
@@ -1316,7 +1339,12 @@ mod tests {
                     request.push_str(&line);
                 }
                 assert!(request.starts_with(&format!("GET {path} HTTP/1.1\r\n")), "{request}");
-                write!(stream, "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n", body.len()).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n",
+                    body.len()
+                )
+                .unwrap();
                 stream.write_all(&body).unwrap();
                 requests.push(request.to_ascii_lowercase());
             }
@@ -1356,7 +1384,9 @@ mod tests {
         assert_eq!(staged_smf(&f, &doc, "updated"), "third");
         assert_eq!(staged_smf(&f, &doc, "updated-cache"), "third");
         let requests = server.join().unwrap();
-        for (request, etag) in requests.iter().zip([None, Some("first"), Some("first"), None, Some("second"), Some("third")]) {
+        for (request, etag) in
+            requests.iter().zip([None, Some("first"), Some("first"), None, Some("second"), Some("third")])
+        {
             let validator = request.lines().find(|line| line.starts_with("if-none-match:"));
             let expected = etag.map(|etag| format!("if-none-match: \"{etag}\""));
             assert_eq!(validator, expected.as_deref());
@@ -1421,10 +1451,7 @@ mod tests {
         let escaped = vec![("dbName", crate::project_database::php_string("it's'))))"))];
         let randoms = vec![("authKey".to_string(), "a".repeat(64))];
         let text = render_config(template, &escaped, &randoms).unwrap();
-        assert!(
-            text.contains(r"define('DB_NAME', 'it\'s\'))))');"),
-            "{text}"
-        );
+        assert!(text.contains(r"define('DB_NAME', 'it\'s\'))))');"), "{text}");
         assert!(text.contains(&format!("define('AUTH_KEY', '{}');", "a".repeat(64))));
     }
 

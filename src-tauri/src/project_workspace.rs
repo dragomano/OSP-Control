@@ -240,9 +240,11 @@ fn application_files(dir: &Path) -> Result<BTreeSet<String>, CommandError> {
     Ok(configuration_directories(dir)?
         .into_iter()
         .flat_map(|directory| {
-            names.iter().map(move |file| {
-                if directory.is_empty() { file.clone() } else { format!("{directory}/{file}") }
-            })
+            names.iter().map(
+                move |file| {
+                    if directory.is_empty() { file.clone() } else { format!("{directory}/{file}") }
+                },
+            )
         })
         .collect())
 }

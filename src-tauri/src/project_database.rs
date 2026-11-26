@@ -225,7 +225,11 @@ fn ensure_database(
     }
     Ok(())
 }
-pub(crate) fn provision(root: &Path, project: &Path, stage: &Path) -> Result<Option<Connection>, CommandError> {
+pub(crate) fn provision(
+    root: &Path,
+    project: &Path,
+    stage: &Path,
+) -> Result<Option<Connection>, CommandError> {
     let Some(mut db) = read(project)? else { return Ok(None) };
     if db.engine == "none" {
         return Ok(None);
@@ -294,7 +298,11 @@ pub(crate) fn create_database(root: &Path, db: &Database) -> Result<(), CommandE
     }
     let endpoint = module_endpoint(root, db, &profile)?;
     // Client credentials never stay on disk: the stage is removed right after the run.
-    let stage = std::env::temp_dir().join(format!("osp-db-create-{}-{}", std::process::id(), crate::paths::unix_now()));
+    let stage = std::env::temp_dir().join(format!(
+        "osp-db-create-{}-{}",
+        std::process::id(),
+        crate::paths::unix_now()
+    ));
     fs::create_dir(&stage)?;
     let result = ensure_database(db, |sql| query(root, &stage, db, &endpoint.host, endpoint.port, sql));
     let _ = fs::remove_dir_all(&stage);

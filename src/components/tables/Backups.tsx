@@ -23,6 +23,7 @@ import {
 import { displayProjectDomain } from '../../projectDomain';
 import { formatSize, type Notify, type Service } from '../shared';
 import { Actions, Aura, Button, EmptyState, Field, FormRow, Panel, Select } from '../ui';
+import { BackupExclusions } from '../widgets/BackupExclusions';
 import { PageHeader } from '../widgets/PageHeader';
 import { PathText } from '../widgets/PathText';
 import '../widgets/formControls.css';
@@ -488,6 +489,7 @@ export function Backups({
           </div>
         </FormRow>
       </Panel>
+      <BackupExclusions />
       <Panel className="settings-card backup-history-card">
         <div className="backup-filter">
           <span>{t('backups.filter')}</span>

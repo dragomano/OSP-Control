@@ -134,7 +134,7 @@ describe('Backups list', () => {
     const savedBackup = await screen.findByText('Configurations', { selector: '.backup-kind' });
     const cards = container.querySelectorAll('.settings-card');
 
-    expect(cards).toHaveLength(2);
+    expect(cards).toHaveLength(3);
     for (const name of [
       'Create copy — Configuration backups',
       'Create copy — Menu backups',
@@ -147,9 +147,11 @@ describe('Backups list', () => {
     for (const name of ['Database backups', 'Project backups']) {
       expect(cards[0]).toContainElement(screen.getByRole('combobox', { name }));
     }
-    expect(cards[1]).toContainElement(screen.getByRole('combobox', { name: 'Backup type' }));
-    expect(cards[1]).toContainElement(savedBackup);
+    expect(cards[1]).toContainElement(screen.getByRole('heading', { name: 'Excluded folders' }));
+    expect(cards[2]).toContainElement(screen.getByRole('combobox', { name: 'Backup type' }));
+    expect(cards[2]).toContainElement(savedBackup);
     expect(cards[0].nextElementSibling).toBe(cards[1]);
+    expect(cards[1].nextElementSibling).toBe(cards[2]);
   });
 
   it('renders all four kinds with their subjects, date and size', async () => {

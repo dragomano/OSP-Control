@@ -335,10 +335,7 @@ mod tests {
             fs::read_to_string(root.join("starters/wordpress/starter.json")).unwrap(),
             "user-edited manifest"
         );
-        assert_eq!(
-            fs::read_to_string(root.join("starters/my-app/starter.json")).unwrap(),
-            "custom starter"
-        );
+        assert_eq!(fs::read_to_string(root.join("starters/my-app/starter.json")).unwrap(), "custom starter");
         assert!(!stage.join("previous-starters").exists());
         fs::remove_dir_all(root).unwrap();
 

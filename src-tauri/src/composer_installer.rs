@@ -54,7 +54,11 @@ fn kill_tree(child: &mut std::process::Child) {
     let _ = child.kill();
     let _ = child.wait();
 }
-pub(crate) fn run(codes: &Codes, command: &mut Command, channel: &Channel<Progress>) -> Result<(), CommandError> {
+pub(crate) fn run(
+    codes: &Codes,
+    command: &mut Command,
+    channel: &Channel<Progress>,
+) -> Result<(), CommandError> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -205,7 +209,15 @@ pub(crate) fn composer_command(
         .args(["-d", "output_buffering=0", "-c"])
         .arg(external_path(&ini))
         .arg(external_path(&composer))
-        .args(["create-project", package, "application", "--prefer-dist", "--no-interaction", "--no-progress", "--remove-vcs"]);
+        .args([
+            "create-project",
+            package,
+            "application",
+            "--prefer-dist",
+            "--no-interaction",
+            "--no-progress",
+            "--remove-vcs",
+        ]);
     // Flex recipes must run during a Symfony install; Laravel defers scripts to artisan.
     if !scripts {
         command.arg("--no-scripts");
@@ -314,8 +326,11 @@ pub(crate) fn application_url(
     let scheme = if tls { "https" } else { "http" };
     let default_port = if tls { "443" } else { "80" };
     let port = setting(if tls { "https_port" } else { "http_port" }, default_port);
-    let number: u16 =
-        port.parse().ok().filter(|p| *p > 0).ok_or_else(|| CommandError::new("err.projectWorkspaceInvalid"))?;
+    let number: u16 = port
+        .parse()
+        .ok()
+        .filter(|p| *p > 0)
+        .ok_or_else(|| CommandError::new("err.projectWorkspaceInvalid"))?;
     let suffix = if port == default_port { String::new() } else { format!(":{number}") };
     Ok(format!("{scheme}://{domain}{suffix}"))
 }
@@ -336,7 +351,9 @@ pub(crate) fn copy_configuration(
         }
         let target = child(
             &dir,
-            path.file_name().and_then(|name| name.to_str()).ok_or_else(|| CommandError::new("err.accessDenied"))?,
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .ok_or_else(|| CommandError::new("err.accessDenied"))?,
         )?;
         if let Some(content) = content {
             let mut file = fs::OpenOptions::new().write(true).create_new(true).open(target)?;
@@ -518,7 +535,11 @@ mod tests {
         for path in ["modules/PHP-8.3", "config/PHP-8.3", "data/PHP-8.3/custom/composer", "bin"] {
             fs::create_dir_all(root.join(path)).unwrap();
         }
-        for path in ["modules/PHP-8.3/php.exe", "modules/PHP-8.3/php.ini", "data/PHP-8.3/custom/composer/composer.phar"] {
+        for path in [
+            "modules/PHP-8.3/php.exe",
+            "modules/PHP-8.3/php.ini",
+            "data/PHP-8.3/custom/composer/composer.phar",
+        ] {
             fs::write(root.join(path), "fixture").unwrap();
         }
         fs::write(root.join("config/PHP-8.3/module.ini"), "[main]\nprofile = custom\nenabled = 1\n").unwrap();
@@ -544,8 +565,25 @@ mod tests {
         // A manifest may allow flex recipes: the scripts flag drops --no-scripts.
         let symfony = composer_command(&CODES, &root, "PHP-8.3", &root, "symfony/skeleton", true).unwrap();
         let args = symfony.get_args().map(|value| value.to_string_lossy().into_owned()).collect::<Vec<_>>();
-        assert_eq!(&args[6..], ["symfony/skeleton", "application", "--prefer-dist", "--no-interaction", "--no-progress", "--remove-vcs"]);
-        let require = composer_require(&CODES, &root, "PHP-8.3", &root.join("application"), &["require", "webapp", "--no-interaction"]).unwrap();
+        assert_eq!(
+            &args[6..],
+            [
+                "symfony/skeleton",
+                "application",
+                "--prefer-dist",
+                "--no-interaction",
+                "--no-progress",
+                "--remove-vcs"
+            ]
+        );
+        let require = composer_require(
+            &CODES,
+            &root,
+            "PHP-8.3",
+            &root.join("application"),
+            &["require", "webapp", "--no-interaction"],
+        )
+        .unwrap();
         let args = require.get_args().map(|value| value.to_string_lossy().into_owned()).collect::<Vec<_>>();
         assert_eq!(&args[5..], ["require", "webapp", "--no-interaction"]);
         assert_eq!(require.get_current_dir().unwrap(), external_path(&root.join("application")));

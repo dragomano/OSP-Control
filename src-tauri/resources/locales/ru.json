@@ -1,4 +1,13 @@
 {
+  "backups.exclusions.title": "Исключаемые папки",
+  "backups.exclusions.hint": "Папки с такими именами на любой глубине не попадут в архивы проектов. Общий список для всех проектов.",
+  "backups.exclusions.label": "Имя папки",
+  "backups.exclusions.placeholder": "Например, .git",
+  "backups.exclusions.add": "Добавить",
+  "backups.exclusions.remove": "Удалить {name}",
+  "backups.exclusions.empty": "Нет исключений — в архив войдут все папки проекта.",
+  "backups.exclusions.invalid": "Укажите одно имя папки без пути и специальных символов Windows.",
+  "backups.exclusions.duplicate": "Эта папка уже есть в списке.",
   "workspace.phpSettings": "Настройки PHP",
   "workspace.phpTitle": "Настройки PHP — .user.ini",
   "workspace.phpScope": "Действует для PHP-файлов в этом каталоге и его подкаталогах в пределах поиска конфигурации PHP. Вложенные .user.ini могут переопределять эти настройки.",

@@ -20,6 +20,7 @@ const keys = new Set([
   'ospanel.checkServiceUpdates',
   'ospanel.closeToTray',
   'ospanel.moduleUpdateSources',
+  'ospanel.backupExcludedFolders',
 ]);
 export const MENU_TREE_KEY = 'ospanel.menuTree';
 export const PROJECT_TAGS_KEY = 'ospanel.projectTags';

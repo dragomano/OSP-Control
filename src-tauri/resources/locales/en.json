@@ -1,4 +1,13 @@
 {
+  "backups.exclusions.title": "Excluded folders",
+  "backups.exclusions.hint": "Folders with these names at any depth will be excluded from project archives. One shared list for all projects.",
+  "backups.exclusions.label": "Folder name",
+  "backups.exclusions.placeholder": "For example, .git",
+  "backups.exclusions.add": "Add",
+  "backups.exclusions.remove": "Remove {name}",
+  "backups.exclusions.empty": "No exclusions — all project folders will be included in the archive.",
+  "backups.exclusions.invalid": "Enter one folder name without a path or special Windows characters.",
+  "backups.exclusions.duplicate": "This folder is already in the list.",
   "workspace.phpSettings": "PHP settings",
   "workspace.phpTitle": "PHP settings — .user.ini",
   "workspace.phpScope": "Applies to PHP files in this directory and its subdirectories, within PHP’s configuration search boundary. More specific .user.ini files can override these settings.",

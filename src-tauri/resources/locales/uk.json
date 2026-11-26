@@ -1,4 +1,13 @@
 {
+  "backups.exclusions.title": "Виключені папки",
+  "backups.exclusions.hint": "Папки з такими іменами на будь-якій глибині не потраплять до архівів проєктів. Спільний список для всіх проєктів.",
+  "backups.exclusions.label": "Ім’я папки",
+  "backups.exclusions.placeholder": "Наприклад, .git",
+  "backups.exclusions.add": "Додати",
+  "backups.exclusions.remove": "Видалити {name}",
+  "backups.exclusions.empty": "Немає виключень — до архіву ввійдуть усі папки проєкту.",
+  "backups.exclusions.invalid": "Укажіть одне ім’я папки без шляху та спеціальних символів Windows.",
+  "backups.exclusions.duplicate": "Ця папка вже є у списку.",
   "workspace.phpSettings": "Налаштування PHP",
   "workspace.phpTitle": "Налаштування PHP — .user.ini",
   "workspace.phpScope": "Діє для PHP-файлів у цьому каталозі та його підкаталогах у межах пошуку конфігурації PHP. Вкладені .user.ini можуть перевизначати ці налаштування.",

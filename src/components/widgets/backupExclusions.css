@@ -1,0 +1,77 @@
+.settings-card.backup-exclusions {
+  margin-top: 16px;
+  padding-top: 17px;
+  color: var(--text);
+  font-size: 12px;
+}
+.backup-exclusions h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.backup-exclusions p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.backup-exclusions ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  margin: 16px 0;
+  list-style: none;
+}
+.backup-exclusions li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 12px;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+}
+.backup-exclusions code {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.backup-exclusions .ui-button {
+  min-height: 36px;
+  flex-shrink: 0;
+}
+.backup-exclusions form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: 480px;
+}
+.backup-exclusions .ui-field {
+  display: grid;
+  gap: 8px;
+  flex: 1 1 200px;
+  min-width: 200px;
+}
+.backup-exclusions input {
+  width: 100%;
+  height: 36px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.backup-exclusions input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.backup-exclusions .backup-exclusions-empty {
+  margin: 16px 0;
+}
+.backup-exclusions [role="alert"] {
+  margin-top: 8px;
+  color: var(--ui-error-ink, var(--text));
+}

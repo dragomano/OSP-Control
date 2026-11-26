@@ -799,8 +799,6 @@ pub fn autostart_from_projects(custom_path: Option<String>) -> Result<AutostartR
     Ok(AutostartReport { required, started, already_running, unmatched })
 }
 
-
-
 // --- Creating a new project ---
 // Publishes a complete bundled scaffold under home/<domain>. The default template
 // keeps the original settings-only skeleton (BOM, alignment, CRLF).
@@ -945,10 +943,7 @@ fn create_project_with_modules(
         let mut db = db.clone();
         // A scaffold without its own installer creates the database right away: the module
         // must be running, otherwise creation fails before any project file is written.
-        let scaffold = template
-            .starter
-            .as_ref()
-            .is_none_or(|starter| starter.manifest.install.is_none());
+        let scaffold = template.starter.as_ref().is_none_or(|starter| starter.manifest.install.is_none());
         if scaffold && db.engine != "none" {
             if db.engine != "sqlite" {
                 crate::project_database::create_database(&root, &db)?;
@@ -1368,7 +1363,8 @@ mod tests {
                 custom.clone(),
             )
             .unwrap();
-            let backup = crate::backups::create_project_backup(domain.clone(), custom.clone()).unwrap();
+            let backup =
+                crate::backups::create_project_backup_at(domain.clone(), custom.clone(), &[]).unwrap();
             assert_eq!(serde_json::to_value(backup).unwrap()["subject"], domain);
 
             let old_log = format!("{domain}_access.log");

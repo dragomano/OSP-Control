@@ -1,4 +1,13 @@
 {
+  "backups.exclusions.title": "Carpetas excluidas",
+  "backups.exclusions.hint": "Las carpetas con estos nombres se excluirán a cualquier profundidad de los archivos de proyectos. Una lista común para todos los proyectos.",
+  "backups.exclusions.label": "Nombre de carpeta",
+  "backups.exclusions.placeholder": "Por ejemplo, .git",
+  "backups.exclusions.add": "Añadir",
+  "backups.exclusions.remove": "Eliminar {name}",
+  "backups.exclusions.empty": "Sin exclusiones: se incluirán todas las carpetas del proyecto.",
+  "backups.exclusions.invalid": "Introduce un nombre de carpeta sin ruta ni caracteres especiales de Windows.",
+  "backups.exclusions.duplicate": "Esta carpeta ya está en la lista.",
   "workspace.phpSettings": "Ajustes de PHP",
   "workspace.phpTitle": "Ajustes de PHP — .user.ini",
   "workspace.phpScope": "Se aplica a los archivos PHP de este directorio y sus subdirectorios, dentro del límite de búsqueda de configuración de PHP. Los archivos .user.ini anidados pueden sobrescribir estos ajustes.",

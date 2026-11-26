@@ -119,7 +119,8 @@ fn valid_scalar(key: &str, v: &str) -> bool {
         "ospanel.lang" => crate::paths::is_valid_lang(v),
         "ospanel.theme" => ["system", "dark", "light"].contains(&v),
         "ospanel.colorTheme" => {
-            !v.is_empty() && v.len() <= 64
+            !v.is_empty()
+                && v.len() <= 64
                 && v.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
         }
         "ospanel.accent" => ["orange", "blue", "green", "purple", "red", "pink"].contains(&v),
@@ -154,6 +155,11 @@ fn set_value(doc: &mut DocumentMut, key: &str, text: &str) -> Result<(), Command
         for (family, urls) in sources {
             put(&mut doc["update_sources"], &family, array(&urls));
         }
+    } else if key == crate::backups::EXCLUSIONS_KEY {
+        let folders: Vec<String> = serde_json::from_str(text).map_err(|_| invalid())?;
+        crate::backups::validate_exclusions(&folders)?;
+        section(doc, "backups")?;
+        put(&mut doc["backups"], "excluded_folders", array(&folders));
     } else if key == MENU_KEY {
         let collapsed: Vec<String> = serde_json::from_str(text).map_err(|_| invalid())?;
         section(doc, "menu")?;
@@ -294,6 +300,19 @@ fn values(doc: &DocumentMut) -> Result<Values, CommandError> {
             crate::update_sources::KEY.into(),
             serde_json::to_string(&sources).map_err(|_| invalid())?,
         );
+    }
+    if let Some(backups) = doc.get("backups") {
+        if !backups.is_table() {
+            return Err(invalid());
+        }
+        if let Some(item) = backups.get("excluded_folders") {
+            let folders = strings(item)?;
+            crate::backups::validate_exclusions(&folders)?;
+            result.insert(
+                crate::backups::EXCLUSIONS_KEY.into(),
+                serde_json::to_string(&folders).map_err(|_| invalid())?,
+            );
+        }
     }
     if let Some(menu) = doc.get("menu") {
         if !menu.is_table() {
@@ -566,6 +585,25 @@ mod tests {
             let _ = fs::remove_dir_all(&self.root);
         }
     }
+    #[test]
+    fn backup_exclusions_round_trip_and_keep_explicit_empty() {
+        let f = Fixture::new();
+        assert_eq!(crate::backups::saved_exclusions(&f.store).unwrap(), ["node_modules", "vendor"]);
+        f.save(crate::backups::EXCLUSIONS_KEY, "[\".git\",\"cache\"]");
+        assert!(f.text().contains("excluded_folders = [\".git\", \"cache\"]"));
+        assert_eq!(crate::backups::saved_exclusions(&f.store).unwrap(), [".git", "cache"]);
+        f.save(crate::backups::EXCLUSIONS_KEY, "[]");
+        assert!(crate::backups::saved_exclusions(&f.store).unwrap().is_empty());
+        assert_eq!(f.store.load().unwrap().values[crate::backups::EXCLUSIONS_KEY], "[]");
+        let before = f.text();
+        for text in ["null", "[1]", "[\"../cache\"]", "[\"NUL\"]", "[\"cache\",\"CACHE\"]"] {
+            assert!(
+                f.store.save([(crate::backups::EXCLUSIONS_KEY.into(), text.into())].into(), false).is_err()
+            );
+            assert_eq!(f.text(), before);
+        }
+    }
+
     #[test]
     fn color_theme_round_trips_and_rejects_unsafe_ids() {
         let f = Fixture::new();

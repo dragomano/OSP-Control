@@ -153,8 +153,44 @@ pub(crate) fn backup_target(
     Ok(target)
 }
 
-// Project folders excluded from the archive: package managers reinstall them.
+pub(crate) const EXCLUSIONS_KEY: &str = "ospanel.backupExcludedFolders";
 const PROJECT_BACKUP_EXCLUDES: &[&str] = &["node_modules", "vendor"];
+
+pub(crate) fn validate_exclusions(folders: &[String]) -> Result<(), CommandError> {
+    let mut seen = std::collections::BTreeSet::new();
+    for name in folders {
+        let stem = name.split('.').next().unwrap_or("").to_ascii_lowercase();
+        let reserved = ["con", "prn", "aux", "nul"].contains(&stem.as_str())
+            || ["com", "lpt"].iter().any(|prefix| {
+                stem.strip_prefix(prefix)
+                    .is_some_and(|n| n.len() == 1 && matches!(n.as_bytes()[0], b'1'..=b'9'))
+            });
+        if name.is_empty()
+            || name.trim() != name
+            || name.encode_utf16().count() > 255
+            || name.ends_with(['.', ' '])
+            || reserved
+            || name.chars().any(|c| c < '\u{20}' || "<>:\"/\\|?*".contains(c))
+            || !seen.insert(name.to_lowercase())
+        {
+            return Err(CommandError::new("err.settingsInvalid"));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn saved_exclusions(store: &crate::settings::SettingsStore) -> Result<Vec<String>, CommandError> {
+    let snapshot = store.load()?;
+    match snapshot.values.get(EXCLUSIONS_KEY) {
+        Some(text) => {
+            let folders: Vec<String> =
+                serde_json::from_str(text).map_err(|_| CommandError::new("err.settingsInvalid"))?;
+            validate_exclusions(&folders)?;
+            Ok(folders)
+        }
+        None => Ok(PROJECT_BACKUP_EXCLUDES.iter().map(|name| (*name).into()).collect()),
+    }
+}
 
 // Directory walk depth while archiving — protection against symlink/junction loops.
 const ZIP_MAX_DEPTH: usize = 64;
@@ -195,7 +231,7 @@ pub(crate) fn zip_add_dir(
         let name = entry.file_name().to_string_lossy().into_owned();
         let path = entry.path();
         if path.is_dir() {
-            if skip.iter().any(|excluded| excluded.eq_ignore_ascii_case(&name)) {
+            if skip.iter().any(|excluded| excluded.to_lowercase() == name.to_lowercase()) {
                 continue;
             }
             // A directory entry also preserves empty folders on restore.
@@ -305,7 +341,10 @@ pub fn list_backups(custom_path: Option<String>) -> Result<Vec<BackupEntry>, Com
                     BackupKind::Db(_) if extension == "sql" => None,
                     BackupKind::Menu if extension == "bak" => None,
                     BackupKind::Config | BackupKind::Project(_) | BackupKind::Module(_)
-                        if extension == "zip" => None,
+                        if extension == "zip" =>
+                    {
+                        None
+                    }
                     _ => continue,
                 };
                 file_entries.push(BackupEntry {
@@ -468,8 +507,19 @@ pub fn delete_backup(id: String, custom_path: Option<String>) -> Result<(), Comm
 
 #[tauri::command]
 pub fn create_project_backup(
+    store: tauri::State<'_, crate::settings::SettingsStore>,
     domain: String,
     custom_path: Option<String>,
+) -> Result<BackupEntry, CommandError> {
+    let folders = saved_exclusions(&store)?;
+    let skip: Vec<&str> = folders.iter().map(String::as_str).collect();
+    create_project_backup_at(domain, custom_path, &skip)
+}
+
+pub(crate) fn create_project_backup_at(
+    domain: String,
+    custom_path: Option<String>,
+    skip: &[&str],
 ) -> Result<BackupEntry, CommandError> {
     if !is_valid_domain(&domain) {
         return Err(CommandError::new("err.invalidDomain"));
@@ -488,8 +538,7 @@ pub fn create_project_backup(
     let backups = backups_root(custom_path.as_deref())?;
     let secs = unix_now();
     let id = format!("backup-{}-proj-{}", secs, domain);
-    let (size_bytes, files) =
-        zip_dir(&project, &domain, &backups.join(format!("{}.zip", id)), PROJECT_BACKUP_EXCLUDES)?;
+    let (size_bytes, files) = zip_dir(&project, &domain, &backups.join(format!("{}.zip", id)), skip)?;
     Ok(BackupEntry {
         id,
         created_at: secs,
@@ -502,7 +551,21 @@ pub fn create_project_backup(
 }
 
 #[tauri::command]
-pub fn restore_project_backup(id: String, custom_path: Option<String>) -> Result<(), CommandError> {
+pub fn restore_project_backup(
+    store: tauri::State<'_, crate::settings::SettingsStore>,
+    id: String,
+    custom_path: Option<String>,
+) -> Result<(), CommandError> {
+    let folders = saved_exclusions(&store)?;
+    let skip: Vec<&str> = folders.iter().map(String::as_str).collect();
+    restore_project_backup_at(id, custom_path, &skip)
+}
+
+fn restore_project_backup_at(
+    id: String,
+    custom_path: Option<String>,
+    skip: &[&str],
+) -> Result<(), CommandError> {
     let Some((_, _, kind)) = parse_backup_id(&id) else {
         return Err(CommandError::new("err.invalidBackupId"));
     };
@@ -516,12 +579,11 @@ pub fn restore_project_backup(id: String, custom_path: Option<String>) -> Result
     let backups_canonical = fs::canonicalize(&backups)?;
     let archive = backup_target(backups.join(format!("{}.zip", id)), &backups_canonical, &id)?;
 
-    // Before the restore the current project folder is archived automatically
-    // (with the same excludes — node_modules/vendor reinstall anyway).
+    // The automatic safety copy uses the same saved exclusions as a manual archive.
     let project = home.join(&domain);
     if project.is_dir() {
         let safety_id = format!("backup-{}-auto-proj-{}", unix_now(), domain);
-        zip_dir(&project, &domain, &backups.join(format!("{}.zip", safety_id)), PROJECT_BACKUP_EXCLUDES)?;
+        zip_dir(&project, &domain, &backups.join(format!("{}.zip", safety_id)), skip)?;
     }
 
     // Extract <domain>/... into home/, replacing matching files regardless of Git state.
@@ -622,6 +684,28 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    #[test]
+    fn custom_and_empty_exclusions_affect_only_matching_folders() {
+        let root = std::env::temp_dir().join(format!("osp-custom-exclusions-{}", std::process::id()));
+        let project = root.join("project");
+        for dir in ["nested/CACHE", "node_modules", "vendor"] {
+            fs::create_dir_all(project.join(dir)).unwrap();
+            fs::write(project.join(dir).join("data.txt"), "data").unwrap();
+        }
+        fs::write(project.join("cache"), "a file with the same name is kept").unwrap();
+        let archive = root.join("custom.zip");
+        let (_, files) = zip_dir(&project, "example.test", &archive, &["cache"]).unwrap();
+        assert_eq!(files, 3);
+        let restored = root.join("restored");
+        unzip_to(&archive, &restored, "example.test").unwrap();
+        assert!(!restored.join("example.test/nested/CACHE").exists());
+        assert!(restored.join("example.test/cache").is_file());
+        assert!(restored.join("example.test/node_modules/data.txt").is_file());
+        let (_, files) = zip_dir(&project, "example.test", &root.join("all.zip"), &[]).unwrap();
+        assert_eq!(files, 4);
+        fs::remove_dir_all(root).unwrap();
+    }
+
     // Full config backup cycle: a zip instead of a directory, an auto copy before
     // restore, the list with kind, deletion, unrelated files do not interfere.
     #[test]
@@ -693,14 +777,15 @@ mod tests {
         fs::write(project.join("app").join("index.php"), "<?php v1").unwrap();
         let custom = Some(root.to_string_lossy().into_owned());
 
-        let created = create_project_backup("example.test".into(), custom.clone()).unwrap();
+        let created =
+            create_project_backup_at("example.test".into(), custom.clone(), PROJECT_BACKUP_EXCLUDES).unwrap();
         assert_eq!(created.kind, "project");
         assert_eq!(created.subject.as_deref(), Some("example.test"));
         assert_eq!(created.files, 1);
         assert!(root.join("backups").join(format!("{}.zip", created.id)).is_file());
 
         fs::write(project.join("app").join("index.php"), "<?php v2").unwrap();
-        restore_project_backup(created.id.clone(), custom.clone()).unwrap();
+        restore_project_backup_at(created.id.clone(), custom.clone(), PROJECT_BACKUP_EXCLUDES).unwrap();
         assert_eq!(fs::read_to_string(project.join("app").join("index.php")).unwrap(), "<?php v1");
 
         let list = list_backups(custom.clone()).unwrap();
@@ -709,7 +794,7 @@ mod tests {
             list.iter().all(|item| item.kind == "project" && item.subject.as_deref() == Some("example.test"))
         );
 
-        let bad = create_project_backup("..\\evil".into(), custom.clone()).unwrap_err();
+        let bad = create_project_backup_at("..\\evil".into(), custom.clone(), &[]).unwrap_err();
         assert_eq!(bad.code, "err.invalidDomain");
 
         fs::remove_dir_all(&root).unwrap();

@@ -260,12 +260,11 @@ fn payload(dir: &Path, ver: &str) -> Result<PathBuf, CommandError> {
                         continue;
                     }
                     // ".htaccess" has no extension in Path terms — match the file name.
-                    let allowed = path
-                        .file_name()
-                        .is_some_and(|n| n == ".htaccess")
-                        || path
-                            .extension()
-                            .is_some_and(|e| ["json", "conf", "md", "html", "css", "php", "mjs", "ini"].contains(&e.to_string_lossy().as_ref()));
+                    let allowed = path.file_name().is_some_and(|n| n == ".htaccess")
+                        || path.extension().is_some_and(|e| {
+                            ["json", "conf", "md", "html", "css", "php", "mjs", "ini"]
+                                .contains(&e.to_string_lossy().as_ref())
+                        });
                     if !allowed {
                         return Err(CommandError::new("err.appUpdateArchive"));
                     }

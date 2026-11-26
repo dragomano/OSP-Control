@@ -60,11 +60,7 @@ pub fn overview_metrics(custom_path: Option<String>) -> Result<OverviewMetrics, 
         None => {
             // Offline: cheap disk aggregates, no process-table walk for the RAM sum.
             let services = crate::offline::scan_services(&root);
-            (
-                aggregate_scan_metrics(&services),
-                crate::offline::scan_projects(&root).len(),
-                0,
-            )
+            (aggregate_scan_metrics(&services), crate::offline::scan_projects(&root).len(), 0)
         }
     };
 
@@ -309,15 +305,15 @@ fn reconcile_module_archives(root: &Path, services: &mut Vec<Service>, online: b
     }
     // The panel can keep removed modules in its catalogue until the next restart.
     services.retain(|service| {
-        !is_valid_module_name(&service.name)
-            || !matches!(modules.join(&service.name).try_exists(), Ok(false))
+        !is_valid_module_name(&service.name) || !matches!(modules.join(&service.name).try_exists(), Ok(false))
     });
     let mut removed = Vec::new();
     for archive in latest_archives(root) {
         let path = modules.join(&archive.name);
         if matches!(path.try_exists(), Ok(false)) {
             removed.push(archive);
-        } else if online && !services.iter().any(|s| s.name.eq_ignore_ascii_case(&archive.name))
+        } else if online
+            && !services.iter().any(|s| s.name.eq_ignore_ascii_case(&archive.name))
             && let Some(scanned) = crate::offline::scan_module(root, &archive.name, &path)
         {
             // Wait for OSPanel to recognise a restored module before sending it CLI commands.
