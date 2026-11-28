@@ -211,7 +211,15 @@ export function ProjectDiagnostics({
                                   disabled={blocked}
                                   onClick={() => onNavigate(check.tab as DiagnosticTab)}
                                 >
-                                  {t('diag.configure', { section: t(`workspace.tab.${check.tab}`) })}
+                                  {t('diag.configure', {
+                                    section: t(
+                                      check.tab === 'configs'
+                                        ? 'nav.configs'
+                                        : check.tab === 'overview'
+                                          ? 'nav.overview'
+                                          : `workspace.tab.${check.tab}`,
+                                    ),
+                                  })}
                                   <ChevronRight size={13} />
                                 </Button>
                               )}
@@ -228,7 +236,7 @@ export function ProjectDiagnostics({
                                   }
                                 >
                                   <FileText size={13} />
-                                  {t('configs.open')}
+                                  {t('common.open')}
                                 </Button>
                               )}
                               {check.id === 'applied' && check.status === 'warning' && (

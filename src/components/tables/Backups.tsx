@@ -34,11 +34,11 @@ const usesProfileBackup = (name: string) => name === 'PocketBase' || /^MongoDB-\
 export type BackupFilter = BackupKind | 'all';
 const FILTER_KEYS = {
   all: 'settings.backupsAll',
-  config: 'backups.filterConfig',
-  db: 'backups.filterDb',
-  project: 'backups.filterProject',
+  config: 'nav.configs',
+  db: 'services.group.database',
+  project: 'nav.projects',
   menu: 'settings.backupsKindMenu',
-  module: 'backups.filterModule',
+  module: 'nav.services',
 } satisfies Record<BackupFilter, string>;
 
 // Per-kind wording and action of a restore.
@@ -217,7 +217,7 @@ export function Backups({
         ? t('settings.backupsKindProject', { domain: displayProjectDomain(item.subject ?? '') })
         : item.kind === 'menu'
           ? t('settings.backupsKindMenu')
-          : t('settings.backupsKindConfig');
+          : t('nav.configs');
   };
   // The timestamp shown in the list and in the restore/delete confirmations.
   const formatWhen = (item: BackupEntry) => new Date(item.createdAt * 1000).toLocaleString(localeTag(lang));
@@ -571,7 +571,7 @@ export function Backups({
                     disabled={disabled}
                     onClick={() => void openBackupFolder()}
                   >
-                    {t('settings.backupsOpenFolder')}
+                    {t('common.openFolder')}
                   </Button>
                   <Aura variant="dual" tone="error">
                     <Button
@@ -580,7 +580,7 @@ export function Backups({
                       disabled={disabled}
                       onClick={() => void deleteFromBackup(item)}
                     >
-                      {t('settings.backupsDelete')}
+                      {t('common.delete')}
                     </Button>
                   </Aura>
                 </Actions>

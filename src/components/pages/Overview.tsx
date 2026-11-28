@@ -65,7 +65,7 @@ const OVERVIEW_TIPS: OverviewTip[] = [
     titleKey: 'overview.tipProjectTitle',
     textKey: 'overview.tipProjectText',
     action: 'projects',
-    actionKey: 'overview.tipProjects',
+    actionKey: 'overview.heroProjects',
   },
   {
     titleKey: 'overview.tipModulesTitle',
@@ -91,7 +91,7 @@ const OVERVIEW_TIPS: OverviewTip[] = [
     titleKey: 'overview.tipTasksTitle',
     textKey: 'overview.tipTasksText',
     action: 'projects',
-    actionKey: 'overview.tipProjects',
+    actionKey: 'overview.heroProjects',
   },
   {
     titleKey: 'overview.tipDatabaseTitle',
@@ -111,7 +111,7 @@ const OVERVIEW_TIPS: OverviewTip[] = [
     titleKey: 'overview.tipLogsTitle',
     textKey: 'overview.tipLogsText',
     action: 'logs',
-    actionKey: 'overview.tipLogs',
+    actionKey: 'overview.activityOpenLogs',
   },
 ];
 
@@ -269,7 +269,7 @@ export function Overview({
         />
         <Metric
           icon={Globe2}
-          label={t('overview.metricsProjects')}
+          label={t('nav.projects')}
           value={metrics ? String(metrics.projectsTotal) : '—'}
           trend={t('overview.metricsProjectsTrend')}
           tone="blue"

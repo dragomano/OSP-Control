@@ -1116,7 +1116,7 @@ function App() {
     {
       id: 'project.create',
       titleKey: 'projects.new',
-      keywordsKey: 'projects.createTitle',
+      keywordsKey: 'projects.new',
       sectionKey: 'nav.projects',
       icon: Plus,
       run: () => openProjectShortcut('create'),

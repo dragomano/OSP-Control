@@ -241,7 +241,7 @@ export function Services({
                     );
                     if (onRemoveModule) {
                       entries.push({
-                        label: t('settings.backupsDelete'),
+                        label: t('common.delete'),
                         title: mustStop ? t('err.moduleRemoveRunning', { name: service.name }) : undefined,
                         icon: Trash2,
                         separatorBefore: true,

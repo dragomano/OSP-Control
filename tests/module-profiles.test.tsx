@@ -98,7 +98,7 @@ describe('module profiles window', () => {
   it('edits built-in settings without dropping unknown keys and keeps a conflicting draft', async () => {
     const { onBusyChange } = setup();
     const editor = await screen.findByRole('textbox', {
-      name: t('profiles.fileContent', { file: 'settings.ini' }),
+      name: t('workspace.fileContent', { file: 'settings.ini' }),
     });
     const draft = source.replace('yes', 'no');
     fireEvent.change(editor, { target: { value: draft } });
@@ -113,7 +113,7 @@ describe('module profiles window', () => {
   it('guards closing and switching files with unsaved changes', async () => {
     const { onClose } = setup();
     const editor = await screen.findByRole('textbox', {
-      name: t('profiles.fileContent', { file: 'settings.ini' }),
+      name: t('workspace.fileContent', { file: 'settings.ini' }),
     });
     fireEvent.change(editor, { target: { value: `${source}extra = yes\n` } });
     vi.mocked(panel.askConfirm).mockResolvedValue(false);
@@ -128,12 +128,12 @@ describe('module profiles window', () => {
 
   it('creates an inactive profile and prevents case-insensitive duplicate names', async () => {
     setup();
-    await screen.findByRole('textbox', { name: t('profiles.fileContent', { file: 'settings.ini' }) });
-    fireEvent.click(screen.getByRole('button', { name: t('profiles.create') }));
+    await screen.findByRole('textbox', { name: t('workspace.fileContent', { file: 'settings.ini' }) });
+    fireEvent.click(screen.getByRole('button', { name: t('common.create') }));
     const form = (await screen.findByRole('heading', { name: t('profiles.new') })).closest('form');
     if (!form) throw new Error('Creation form is missing');
     const name = within(form).getByRole('textbox');
-    const submit = within(form).getByRole('button', { name: t('profiles.create') });
+    const submit = within(form).getByRole('button', { name: t('common.create') });
     fireEvent.change(name, { target: { value: 'TESTING' } });
     expect(submit).toBeDisabled();
     fireEvent.change(name, { target: { value: 'new+profile' } });
@@ -160,16 +160,16 @@ describe('module profiles window', () => {
     });
     vi.mocked(panel.askConfirm).mockImplementation(panel.requestAppConfirm);
     const { onClose } = setup();
-    await screen.findByRole('textbox', { name: t('profiles.fileContent', { file: 'settings.ini' }) });
+    await screen.findByRole('textbox', { name: t('workspace.fileContent', { file: 'settings.ini' }) });
     const profiles = screen.getByRole('dialog', { name: t('profiles.title', { name: moduleName }) });
-    fireEvent.click(within(profiles).getByRole('button', { name: t('profiles.create') }));
+    fireEvent.click(within(profiles).getByRole('button', { name: t('common.create') }));
     await within(profiles).findByRole('heading', { name: t('profiles.new') });
     const name = within(profiles).getByRole('textbox');
     fireEvent.change(name, { target: { value: 'data-copy' } });
     fireEvent.change(within(profiles).getByRole('combobox', { name: new RegExp(t('profiles.data')) }), {
       target: { value: 'true' },
     });
-    const submit = within(profiles).getAllByRole('button', { name: t('profiles.create') })[1];
+    const submit = within(profiles).getAllByRole('button', { name: t('common.create') })[1];
     const confirmation = () => screen.findByRole('dialog', { name: t('common.confirmTitle') });
 
     submit.focus();
@@ -201,7 +201,7 @@ describe('module profiles window', () => {
 
   it('does not announce activation when restarting or verification fails', async () => {
     const { onActivate } = setup();
-    await screen.findByRole('textbox', { name: t('profiles.fileContent', { file: 'settings.ini' }) });
+    await screen.findByRole('textbox', { name: t('workspace.fileContent', { file: 'settings.ini' }) });
     fireEvent.click(screen.getByRole('button', { name: /^testing/ }));
     await waitFor(() => expect(panel.readModuleProfile).toHaveBeenCalledWith(moduleName, 'testing'));
     const activate = await screen.findByRole('button', { name: t('profiles.activate') });
@@ -215,7 +215,7 @@ describe('module profiles window', () => {
 
   it('uses a popover for profile actions and deletes a custom inactive profile', async () => {
     const { onClose } = setup();
-    await screen.findByRole('textbox', { name: t('profiles.fileContent', { file: 'settings.ini' }) });
+    await screen.findByRole('textbox', { name: t('workspace.fileContent', { file: 'settings.ini' }) });
     const actions = screen.getByRole('button', { name: t('common.actions') });
     const menu = () => screen.getByRole('menu', { hidden: true });
     const remove = () => within(menu()).getByText(t('profiles.delete'));
@@ -228,7 +228,7 @@ describe('module profiles window', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^testing/ }));
     await waitFor(() => expect(panel.readModuleProfile).toHaveBeenCalledWith(moduleName, 'testing'));
-    await screen.findByRole('textbox', { name: t('profiles.fileContent', { file: 'settings.ini' }) });
+    await screen.findByRole('textbox', { name: t('workspace.fileContent', { file: 'settings.ini' }) });
     fireEvent.click(actions);
     expect(menu()).toHaveAttribute('popover', 'manual');
     fireEvent.click(remove());

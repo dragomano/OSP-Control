@@ -102,7 +102,7 @@ export function RenameProjectDialog({
           </p>
           <DialogBody className="modal-body">
             <Field className="module-select">
-              <span>{t('projects.renameNewDomain')}</span>
+              <span>{t('workspace.newDomain')}</span>
               <Input
                 ref={inputRef}
                 type="text"

@@ -90,7 +90,7 @@ export function BackupExclusions() {
         </Field>
         <Button type="submit" disabled={!draft.trim()}>
           <Plus size={15} aria-hidden="true" />
-          {t('backups.exclusions.add')}
+          {t('common.add')}
         </Button>
       </form>
       {error && (

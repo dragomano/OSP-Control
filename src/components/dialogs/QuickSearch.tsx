@@ -389,7 +389,7 @@ export function QuickSearch({
               </Button>
             );
           })}
-          {results.length === 0 && <EmptyState className="empty-note">{t('search.empty')}</EmptyState>}
+          {results.length === 0 && <EmptyState className="empty-note">{t('common.empty')}</EmptyState>}
         </div>
         <div className="quick-search-hint">
           <span>

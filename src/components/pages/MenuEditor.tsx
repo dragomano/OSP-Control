@@ -801,7 +801,7 @@ export function MenuEditor({
                       ))}
                     </Select>
                   </Field>
-                  {field('command', 'menu.command', true)}
+                  {field('command', 'tasks.command', true)}
                   {!item.fields.command?.trim() && <p className="menu-warning">{t('menu.noCommand')}</p>}
                   {toggle('enabled', 'menu.visible', true)}
                   <div className="menu-item-actions">
@@ -884,7 +884,9 @@ export function MenuEditor({
                       {MENU_CONDITIONS.map((key) => (
                         <Field className="menu-field" key={key}>
                           <span>
-                            {t(`menu.condition.${key}`)}
+                            {t(
+                              `menu.condition.${key.replace(/_([a-z])/g, (_, char: string) => char.toUpperCase())}`,
+                            )}
                             <code>{key}</code>
                           </span>
                           <Select
@@ -984,7 +986,7 @@ export function MenuEditor({
               <GripVertical size={14} />
               {t('menu.dragHint')}
             </span>
-            <span role="status">{dirty ? t('menu.unsaved') : t('menu.upToDate')}</span>
+            <span role="status">{dirty ? t('common.unsaved') : t('common.noUnsaved')}</span>
           </div>
           <p className="menu-file-note">
             {!project && (
@@ -1116,7 +1118,7 @@ export function MenuEditor({
                 }
               >
                 <FolderPlus size={15} />
-                {t('menu.createCategory')}
+                {t('common.create')}
               </Button>
             </DialogFooter>
           </DialogForm>

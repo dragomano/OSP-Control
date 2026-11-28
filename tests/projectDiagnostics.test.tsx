@@ -39,7 +39,7 @@ const report: ProjectDiagnosticReport = {
       id: 'webRoot',
       group: 'files',
       status: 'error',
-      title: 'diag.title.webRoot',
+      title: 'workspace.webRoot',
       message: 'diag.webRoot.missing',
       hint: 'diag.hint.webRoot',
       params: {},

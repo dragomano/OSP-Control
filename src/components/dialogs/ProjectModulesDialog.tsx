@@ -167,7 +167,7 @@ export function ProjectModulesDialog({
         {options && draft ? (
           <DialogBody className="modal-body">
             <ModuleSelect
-              label={t('projects.modulesHttpEngine')}
+              label={t('workspace.httpEngine')}
               value={draft.httpEngine}
               options={options.httpEngines}
               autoLabel={defaultLabel(globalEngines?.httpEngine ?? '')}
@@ -175,7 +175,7 @@ export function ProjectModulesDialog({
               onChange={(value) => setDraft({ ...draft, httpEngine: value })}
             />
             <ModuleSelect
-              label={t('projects.modulesPhpEngine')}
+              label={t('workspace.phpEngine')}
               value={draft.phpEngine}
               options={options.phpEngines}
               autoLabel={defaultLabel(globalEngines?.phpEngine ?? '')}
@@ -183,7 +183,7 @@ export function ProjectModulesDialog({
               onChange={(value) => setDraft({ ...draft, phpEngine: value })}
             />
             <ModuleSelect
-              label={t('projects.modulesNodeEngine')}
+              label={t('workspace.nodeEngine')}
               value={draft.nodeEngine}
               options={options.nodeEngines}
               autoLabel={defaultLabel(globalEngines?.nodeEngine ?? '')}

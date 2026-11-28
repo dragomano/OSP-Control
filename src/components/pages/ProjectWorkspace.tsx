@@ -438,10 +438,13 @@ export function ProjectWorkspace({
       setLastTaskRun({ ...task, state: 'error', error });
     }
   };
+  // OSPanel parameter names remain snake_case; translation keys use camelCase.
+  const fieldLabel = (key: string) =>
+    t(`workspace.${key.replace(/_([a-z])/g, (_, char: string) => char.toUpperCase())}`);
   const field = (key: string, control: ReactNode) => (
     <FormRow className="workspace-setting" key={key}>
       <div>
-        <b>{t(`workspace.${key}`)}</b>
+        <b>{fieldLabel(key)}</b>
       </div>
       {control}
     </FormRow>
@@ -453,7 +456,7 @@ export function ProjectWorkspace({
         type={type}
         min={type === 'number' ? 1 : undefined}
         max={type === 'number' ? 65535 : undefined}
-        aria-label={t(`workspace.${key}`)}
+        aria-label={fieldLabel(key)}
         value={values[key] ?? ''}
         disabled={locked}
         placeholder={placeholder}
@@ -465,7 +468,7 @@ export function ProjectWorkspace({
     return field(
       key,
       <Select
-        aria-label={t(`workspace.${key}`)}
+        aria-label={fieldLabel(key)}
         value={current}
         disabled={locked || !options}
         onChange={(event) => change(key, event.target.value || null)}
@@ -570,7 +573,7 @@ export function ProjectWorkspace({
               onClick={() => void run(() => openInBrowser(projectOpeningUrl(domain, values, project.ssl)))}
             >
               <ArrowUpRight size={15} />
-              {t('projects.open')}
+              {t('common.open')}
             </Button>
             <Button
               type="button"
@@ -578,7 +581,7 @@ export function ProjectWorkspace({
               onClick={() => void run(() => openProjectFolder(project.path))}
             >
               <FolderOpen size={15} />
-              {t('projects.menuOpenFolder')}
+              {t('common.openFolder')}
             </Button>
           </Actions>
         }
@@ -619,7 +622,13 @@ export function ProjectWorkspace({
             }}
           >
             <Icon size={15} />
-            {t(`workspace.tab.${key}`)}
+            {t(
+              key === 'configs'
+                ? 'nav.configs'
+                : key === 'overview'
+                  ? 'nav.overview'
+                  : `workspace.tab.${key}`,
+            )}
           </UITab>
         ))}
       </Tabs>
@@ -648,9 +657,9 @@ export function ProjectWorkspace({
                 <p>{t('workspace.hint.diagnostics')}</p>
               </div>
               <Field className="workspace-domain-select">
-                {t('workspace.domain')}
+                {t('label.domain')}
                 <Select
-                  aria-label={t('workspace.domain')}
+                  aria-label={t('label.domain')}
                   value={domain}
                   disabled={locked}
                   onChange={(event) => setDomain(event.target.value)}
@@ -706,14 +715,22 @@ export function ProjectWorkspace({
                 <>
                   <SectionHeader className="workspace-section-head">
                     <div>
-                      <h2>{t(`workspace.tab.${tab}`)}</h2>
+                      <h2>
+                        {t(
+                          tab === 'configs'
+                            ? 'nav.configs'
+                            : tab === 'overview'
+                              ? 'nav.overview'
+                              : `workspace.tab.${tab}`,
+                        )}
+                      </h2>
                       <p>{t(`workspace.hint.${tab}`)}</p>
                     </div>
                     {!['overview', 'domains', 'menu'].includes(tab) && (
                       <Field className="workspace-domain-select">
-                        {t('workspace.domain')}
+                        {t('label.domain')}
                         <Select
-                          aria-label={t('workspace.domain')}
+                          aria-label={t('label.domain')}
                           value={domain}
                           disabled={locked}
                           onChange={(event) => setDomain(event.target.value)}
@@ -761,15 +778,15 @@ export function ProjectWorkspace({
                           </h3>
                           <dl>
                             <div>
-                              <dt>{t('workspace.http_engine')}</dt>
+                              <dt>{t('workspace.httpEngine')}</dt>
                               <dd>{inherited('http_engine', globals?.httpEngine)}</dd>
                             </div>
                             <div>
-                              <dt>{t('workspace.php_engine')}</dt>
+                              <dt>{t('workspace.phpEngine')}</dt>
                               <dd>{inherited('php_engine', globals?.phpEngine)}</dd>
                             </div>
                             <div>
-                              <dt>{t('workspace.node_engine')}</dt>
+                              <dt>{t('workspace.nodeEngine')}</dt>
                               <dd>{inherited('node_engine', globals?.nodeEngine)}</dd>
                             </div>
                           </dl>
@@ -790,11 +807,11 @@ export function ProjectWorkspace({
                           </h3>
                           <dl>
                             <div>
-                              <dt>{t('workspace.project_root')}</dt>
+                              <dt>{t('workspace.projectRoot')}</dt>
                               <dd>{values.project_root || '{base_dir}'}</dd>
                             </div>
                             <div>
-                              <dt>{t('workspace.web_root')}</dt>
+                              <dt>{t('workspace.webRoot')}</dt>
                               <dd>{values.web_root || '{base_dir}'}</dd>
                             </div>
                             <div>
@@ -1108,7 +1125,7 @@ export function ProjectWorkspace({
                               void run(() => openFileExternally(`${project.path}\\.osp\\tasks.ini`))
                             }
                           >
-                            {t('configs.open')}
+                            {t('common.open')}
                           </Button>
                         </div>
                         <ProjectTasksEditor
@@ -1170,7 +1187,7 @@ export function ProjectWorkspace({
               <div>
                 <span className={dirty ? 'unsaved' : ''} role="status">
                   {dirty
-                    ? t('workspace.unsaved')
+                    ? t('common.unsaved')
                     : restartNeeded
                       ? t('workspace.restartNeeded')
                       : t('workspace.unchanged')}
@@ -1190,7 +1207,7 @@ export function ProjectWorkspace({
                     className="text-button"
                     onClick={() => void run(() => openFileExternally(`${project.path}\\.osp\\project.ini`))}
                   >
-                    {t('configs.open')}
+                    {t('common.open')}
                   </Button>
                 </div>
               </div>

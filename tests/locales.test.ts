@@ -27,7 +27,7 @@ const dictFiles = readdirSync(LOCALES_DIR, { withFileTypes: true })
 // A dictionary file: plain keys with a string value and plural families with an
 // object of CLDR forms — the shape of RawDict in src/i18n.ts.
 
-// The CLDR plural categories, in the order the forms are listed inside a family.
+// The valid CLDR plural categories.
 const CLDR_FORMS = ['zero', 'one', 'two', 'few', 'many', 'other'];
 
 // Raw file texts back the duplicate-key scan; dicts holds the parsed dictionaries.
@@ -171,6 +171,44 @@ describe('dictionary parity across all locale files', () => {
     }
   });
 
+  it('translation key segments use camelCase', () => {
+    for (const [name, dict] of Object.entries(dicts)) {
+      const invalid = Object.keys(dict).filter((key) =>
+        key.split('.').some((segment) => !/^[a-z][a-zA-Z0-9]*$/.test(segment)),
+      );
+      expect(invalid, `${name}: translation keys must use camelCase segments`).toEqual([]);
+    }
+  });
+
+  it('shared labels have a single translation entry in every language', () => {
+    const shared = [
+      'nav.services',
+      'nav.projects',
+      'nav.configs',
+      'common.actions',
+      'common.cancel',
+      'common.add',
+      'common.openFolder',
+      'common.create',
+      'common.unsaved',
+      'workspace.httpEngine',
+      'workspace.phpEngine',
+      'workspace.nodeEngine',
+    ];
+    for (const [name, dict] of Object.entries(dicts)) {
+      for (const key of shared) {
+        const value = dict[key];
+        expect(typeof value, `${name}: ${key}`).toBe('string');
+        expect(
+          Object.entries(dict)
+            .filter(([, text]) => text === value)
+            .map(([entry]) => entry),
+          `${name}: reuse ${key} instead of duplicating its text`,
+        ).toEqual([key]);
+      }
+    }
+  });
+
   it('plural families match the base dictionary', () => {
     for (const [name, dict] of Object.entries(dicts)) {
       if (name === BASE_LANG) continue;
@@ -180,14 +218,11 @@ describe('dictionary parity across all locale files', () => {
     }
   });
 
-  // The dictionaries are edited by hand, so a new key usually lands at the end of
-  // the file instead of next to its neighbours. The order itself is irrelevant to the
-  // app, but a scattered order makes a side-by-side diff of two dictionaries unreadable
-  // — so every file follows the order of the base dictionary, key by key.
-  it('key order matches the base dictionary', () => {
+  // Use a deterministic alphabetical order in every dictionary, including the base.
+  it('translation keys are listed in alphabetical order', () => {
     for (const [name, dict] of Object.entries(dicts)) {
-      if (name === BASE_LANG) continue;
-      expect(Object.keys(dict), `key order of ${name}`).toEqual(Object.keys(base));
+      const keys = Object.keys(dict);
+      expect(keys, `key order of ${name}`).toEqual([...keys].sort());
     }
   });
 
@@ -243,14 +278,11 @@ describe('dictionary parity across all locale files', () => {
     }
   });
 
-  // The forms are listed in the CLDR order (zero, one, two, few, many, other) — the
-  // order the base dictionary uses, so two dictionaries can be compared line by line.
-  it('the forms of a family are listed in the CLDR order', () => {
+  it('the forms of a family are listed in alphabetical order', () => {
     for (const [name, dict] of Object.entries(dicts)) {
       for (const [family, forms] of Object.entries(families(dict))) {
         const listed = Object.keys(forms);
-        const ordered = [...listed].sort((a, b) => CLDR_FORMS.indexOf(a) - CLDR_FORMS.indexOf(b));
-        expect(listed, `${name}: form order of ${family}`).toEqual(ordered);
+        expect(listed, `${name}: form order of ${family}`).toEqual([...listed].sort());
       }
     }
   });

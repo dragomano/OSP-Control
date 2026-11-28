@@ -221,7 +221,7 @@ export function LogSourcePicker({
               return (
                 <fieldset className="log-source-section" aria-labelledby={groupId} key={groupId}>
                   <legend className="log-source-group">
-                    <span id={groupId}>{t(domain ? 'logs.sourceDomains' : 'logs.sourceSystem')}</span>
+                    <span id={groupId}>{t(domain ? 'workspace.tab.domains' : 'logs.sourceSystem')}</span>
                     <span>{group.length}</span>
                   </legend>
                   {group.map((source) => {

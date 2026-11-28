@@ -671,7 +671,7 @@ describe('project workspace drafts', () => {
     fireEvent.change(screen.getByRole('textbox', { name: t('menu.name') }), {
       target: { value: 'Project tools' },
     });
-    fireEvent.change(screen.getByRole('textbox', { name: t('menu.command') }), {
+    fireEvent.change(screen.getByRole('textbox', { name: t('tasks.command') }), {
       target: { value: 'echo {project_root}' },
     });
     fireEvent.click(screen.getByRole('tab', { name: 'Web server' }));

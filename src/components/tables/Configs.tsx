@@ -106,10 +106,10 @@ export function Configs({ notify }: { notify: Notify }) {
             <SearchField value={query} onChange={setQuery} placeholder={t('configs.searchPlaceholder')} />
             <MenuSelect
               value={service}
-              ariaLabel={t('configs.allModules')}
+              ariaLabel={t('overview.allServices')}
               onChange={setService}
               options={[
-                { value: 'all', label: t('configs.allModules') },
+                { value: 'all', label: t('overview.allServices') },
                 ...services.map((item) => ({ value: item, label: item })),
               ]}
             />
@@ -160,7 +160,7 @@ export function Configs({ notify }: { notify: Notify }) {
                     }
                   >
                     <ArrowUpRight size={13} />
-                    {t('configs.open')}
+                    {t('common.open')}
                   </Button>
                   <Button
                     variant="ghost"

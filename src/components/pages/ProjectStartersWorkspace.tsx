@@ -262,12 +262,18 @@ export function ProjectStartersWorkspace({
       </div>
     </div>
   );
+  const fieldKey = (key: string) =>
+    key === 'projectRoot'
+      ? 'workspace.projectRoot'
+      : key === 'webRoot'
+        ? 'workspace.webRoot'
+        : `starter.${key}`;
   const field = (key: string, value: string, onChange: (value: string) => void, disabled = false) => (
     <FormRow className="workspace-setting" key={key}>
-      <b>{t(`starter.${key}`)}</b>
+      <b>{t(fieldKey(key))}</b>
       <Input
         className="starter-input"
-        aria-label={t(`starter.${key}`)}
+        aria-label={t(fieldKey(key))}
         disabled={busy || disabled}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -642,7 +648,7 @@ export function ProjectStartersWorkspace({
               {installField('starter.envSource', install.envSource ?? '', (value) =>
                 changeInstall({ envSource: value || undefined }),
               )}
-              {installArea('starter.env', mapText(install.env), (value) =>
+              {installArea('workspace.variables', mapText(install.env), (value) =>
                 changeInstall({ env: parseMap(value) }),
               )}
               {installArea('starter.envSqlite', mapText(install.envSqlite), (value) =>
@@ -723,7 +729,7 @@ export function ProjectStartersWorkspace({
             key={item}
             onClick={() => setTab(item)}
           >
-            {t(`starter.tab.${item}`)}
+            {t(item === 'web' ? 'workspace.tab.web' : `starter.tab.${item}`)}
           </UITab>
         ))}
       </Tabs>
@@ -775,7 +781,7 @@ export function ProjectStartersWorkspace({
               </div>
             </FormRow>
             <FormRow className="workspace-setting">
-              <b>{t('starter.runtimes')}</b>
+              <b>{t('services.group.runtime')}</b>
               <div className="starter-chips">
                 {(['php', 'node'] as const).map((runtime) => (
                   <Button
@@ -820,7 +826,7 @@ export function ProjectStartersWorkspace({
         {tab === 'web' && (
           <>
             <SectionHeader className="workspace-section-head">
-              <h2>{t('starter.tab.web')}</h2>
+              <h2>{t('workspace.tab.web')}</h2>
               <p>{t('starter.webHint')}</p>
             </SectionHeader>
             <div className="workspace-file-tabs">
@@ -897,7 +903,7 @@ export function ProjectStartersWorkspace({
               <thead>
                 <tr>
                   <th>{t('starter.tokenVariable')}</th>
-                  <th>{t('starter.tokenDescription')}</th>
+                  <th>{t('starter.description')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1150,7 +1156,7 @@ export function ProjectStartersWorkspace({
                   }
                 >
                   <Trash2 size={15} />
-                  {t('starter.delete')}
+                  {t('common.delete')}
                 </Button>
                 <Button
                   variant="primary"
@@ -1172,7 +1178,7 @@ export function ProjectStartersWorkspace({
                   onClick={() => void run(openProjectStartersFolder)}
                 >
                   <FolderOpen size={15} />
-                  {t('starter.folder')}
+                  {t('common.openFolder')}
                 </Button>
                 <Button
                   variant="primary"

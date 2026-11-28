@@ -551,7 +551,7 @@ export function Settings({
                     value={font}
                     options={FONT_OPTIONS.map((item) => ({
                       value: item.id,
-                      label: t(`font.${item.id}`),
+                      label: t(item.id === 'dm-sans' ? 'font.dmSans' : `font.${item.id}`),
                       style: { fontFamily: item.stack },
                     }))}
                     onChange={onFontChange}

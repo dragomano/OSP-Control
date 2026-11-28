@@ -401,7 +401,7 @@ function ProjectsContent({
         <div className="project-ssl-filter">
           <FilterFacet
             icon={ShieldCheck}
-            label={t('projects.colTls')}
+            label={t('workspace.tlsEnabled')}
             allLabel={t('projects.filterAll')}
             value={sslFilter}
             options={[
@@ -416,7 +416,7 @@ function ProjectsContent({
           <div className="project-php-filter">
             <FilterFacet
               icon={Code2}
-              label={t('projects.filterPhp')}
+              label={t('workspace.phpEngine')}
               allLabel={t('projects.filterAll')}
               value={phpFilter}
               options={phpVersions.map((version) => ({
@@ -431,7 +431,7 @@ function ProjectsContent({
           <div className="project-http-filter">
             <FilterFacet
               icon={Network}
-              label={t('projects.modulesHttpEngine')}
+              label={t('workspace.httpEngine')}
               allLabel={t('projects.filterAll')}
               value={httpEngineFilter}
               options={httpEngines.map((engine) => ({
@@ -522,10 +522,10 @@ function ProjectsContent({
             onChange={(checked) => setSelected(checked ? new Set(visibleDomains) : new Set())}
           />
           <span>{t('projects.colName')}</span>
-          <span>{t('projects.tagsColumn')}</span>
-          <span>{t('projects.colEnv')}</span>
-          <span>{t('projects.colTls')}</span>
-          <span>{t('projects.colActions')}</span>
+          <span>{t('projects.tagsFilter')}</span>
+          <span>{t('workspace.tab.environment')}</span>
+          <span>{t('workspace.tlsEnabled')}</span>
+          <span>{t('common.actions')}</span>
         </div>
         {visibleProjects.length === 0 ? (
           <EmptyState className="empty-note">
@@ -647,14 +647,14 @@ function ProjectsContent({
                       </BadgeButton>
                     </div>
                     <Actions className="row-actions">
-                      <span className="project-actions-label">{t('projects.colActions')}</span>
+                      <span className="project-actions-label">{t('common.actions')}</span>
                       <Button
                         type="button"
                         className="secondary-button"
                         onClick={() => void openProject(project)}
                       >
                         <ArrowUpRight size={14} />
-                        {t('projects.open')}
+                        {t('common.open')}
                       </Button>
                       <RowMenu
                         onOpen={() => loadCustomEditors(project)}
@@ -670,18 +670,18 @@ function ProjectsContent({
                             onSelect: () => setEditingTags(project.domain),
                           },
                           {
-                            label: t('projects.menuOpenBrowser'),
+                            label: t('services.open.browser'),
                             separatorBefore: true,
                             icon: Globe2,
                             onSelect: () => void openProject(project),
                           },
                           {
-                            label: t('projects.menuOpenConsole'),
+                            label: t('services.open.console'),
                             icon: Terminal,
                             onSelect: () => void openConsole(project),
                           },
                           {
-                            label: t('projects.menuOpenFolder'),
+                            label: t('common.openFolder'),
                             icon: FolderOpen,
                             onSelect: () => void openProjectDir(project),
                           },

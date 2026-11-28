@@ -339,13 +339,13 @@ export function CreateProjectDialog({
         className="modal-window create-project-window"
         role="dialog"
         aria-modal="true"
-        aria-label={t('projects.createTitle')}
+        aria-label={t('projects.new')}
         ref={windowRef}
       >
         <DialogHeader className="modal-head">
           <div>
             <span className="eyebrow">{t('nav.projects')}</span>
-            <h3 className="modal-title">{t('projects.createTitle')}</h3>
+            <h3 className="modal-title">{t('projects.new')}</h3>
           </div>
           <Button
             variant="ghost"
@@ -426,11 +426,11 @@ export function CreateProjectDialog({
                   <>
                     <dl>
                       <div>
-                        <dt>{t('templates.projectRoot')}</dt>
+                        <dt>{t('workspace.projectRoot')}</dt>
                         <dd>{template.projectRoot}</dd>
                       </div>
                       <div>
-                        <dt>{t('templates.webRoot')}</dt>
+                        <dt>{t('workspace.webRoot')}</dt>
                         <dd>{template.webRoot}</dd>
                       </div>
                     </dl>
@@ -465,7 +465,7 @@ export function CreateProjectDialog({
                 className={`create-project-engines ${template.node && !options.nodeEngines.length ? 'without-node' : ''}`}
               >
                 <ModuleSelect
-                  label={t('projects.createHttpEngine')}
+                  label={t('workspace.httpEngine')}
                   value={httpEngine}
                   options={options.httpEngines}
                   optionLabel={moduleLabel}
@@ -475,7 +475,7 @@ export function CreateProjectDialog({
                   onChange={setHttpEngine}
                 />
                 <ModuleSelect
-                  label={t('projects.createPhpEngine')}
+                  label={t('workspace.phpEngine')}
                   value={phpEngine}
                   options={options.phpEngines}
                   optionLabel={moduleLabel}
@@ -487,7 +487,7 @@ export function CreateProjectDialog({
                 />
                 {(!template.node || options.nodeEngines.length > 0) && (
                   <ModuleSelect
-                    label={t('projects.createNodeEngine')}
+                    label={t('workspace.nodeEngine')}
                     value={nodeEngine}
                     options={options.nodeEngines}
                     optionLabel={(engine) =>
@@ -504,7 +504,7 @@ export function CreateProjectDialog({
               {template.node && !options.nodeEngines.length && (
                 <section
                   className="project-template-preview create-project-node-missing"
-                  aria-label={t('projects.createNodeEngine')}
+                  aria-label={t('workspace.nodeEngine')}
                 >
                   <p role="alert">
                     {t(

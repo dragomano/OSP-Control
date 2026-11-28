@@ -66,7 +66,7 @@ impl StarterLocale {
             values.push(("__STATIC_READY__", html(self.text("starters.static.ready")?)));
         }
         for (token, key) in [
-            ("__OVERVIEW__", "workspace.tab.overview"),
+            ("__OVERVIEW__", "nav.overview"),
             ("__TASKS__", "workspace.tab.tasks"),
             ("__CONFIGURE_LATER__", "projectDb.later"),
         ] {

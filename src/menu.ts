@@ -124,7 +124,14 @@ export function menuCaption(item: OsPanelMenuItem, t: Translator): string {
   if (!caption) return t(item.fields.need_alias === 'on' ? 'menu.aliasCaption' : 'menu.unnamed');
   return caption.replace(/\{(lang_\w+)\}/g, (match, name: string) => {
     const key = CAPTION_KEYS[name];
-    return key ? t(`menu.caption.${key}`) : match;
+    const shared: Record<string, string> = {
+      browser: 'services.open.browser',
+      console: 'services.open.console',
+      explorer: 'services.open.explorer',
+      restart: 'common.restart',
+      settings: 'nav.settings',
+    };
+    return key ? t(shared[key] ?? `menu.caption.${key}`) : match;
   });
 }
 

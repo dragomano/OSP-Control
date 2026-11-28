@@ -343,7 +343,7 @@ export function HostsEditor({ onClose, notify }: { onClose: () => void; notify: 
                         <th>{t('hosts.names')}</th>
                         <th>{t('hosts.source')}</th>
                         <th>
-                          <span className="sr-only">{t('projects.colActions')}</span>
+                          <span className="sr-only">{t('common.actions')}</span>
                         </th>
                       </tr>
                     </thead>
@@ -478,7 +478,7 @@ export function HostsEditor({ onClose, notify }: { onClose: () => void; notify: 
           </DialogFooter>
         ) : (
           <DialogFooter className="modal-foot">
-            <span className="modal-hint">{t(dirty ? 'hosts.unsaved' : 'hosts.clean')}</span>
+            <span className="modal-hint">{t(dirty ? 'common.unsaved' : 'common.noUnsaved')}</span>
             <Actions className="row-actions">
               <Button type="button" className="secondary-button" disabled={blocked} onClick={close}>
                 {t('common.close')}
@@ -687,7 +687,7 @@ function HostsEntrySheet({
             )}
             <Actions className="row-actions">
               <Button type="button" className="secondary-button" onClick={onClose}>
-                {t('hosts.cancel')}
+                {t('common.cancel')}
               </Button>
               <Button
                 variant="primary"

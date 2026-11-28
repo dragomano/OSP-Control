@@ -75,7 +75,7 @@ export function Addons({
 }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const openFolderLabel = t('projects.menuOpenFolder');
+  const openFolderLabel = t('common.openFolder');
   const [view, setView] = useState<(typeof views)[number]>('addons');
   const tabId = useId();
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -289,7 +289,7 @@ export function Addons({
                   <span>{t('addons.branch')}</span>
                   <span>{t('addons.installed')}</span>
                   <span>{t('addons.available')}</span>
-                  <span>{t('addons.actions')}</span>
+                  <span>{t('common.actions')}</span>
                 </div>
                 <ul className="node-versions" aria-label={t('addons.versions')}>
                   {rows.map(({ branch, channel, version, available }) => {

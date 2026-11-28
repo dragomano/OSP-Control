@@ -51,7 +51,11 @@ fn check(
         id: id.into(),
         group: group.into(),
         status: status.into(),
-        title: format!("diag.title.{kind}"),
+        title: match kind {
+            "projectRoot" => "workspace.projectRoot".into(),
+            "webRoot" => "workspace.webRoot".into(),
+            _ => format!("diag.title.{kind}"),
+        },
         message: format!("diag.{kind}.{outcome}"),
         hint: (status == "error" || status == "warning").then(|| format!("diag.hint.{kind}")),
         params: BTreeMap::new(),
@@ -860,16 +864,19 @@ fn inspect(
         ));
         checks.last_mut().unwrap().title = format!("diag.title.{id}");
     }
-    for key in ["tls_cert_file", "tls_key_file"] {
+    for (key, title) in [
+        ("tls_cert_file", "diag.title.tlsCertFile"),
+        ("tls_key_file", "diag.title.tlsKeyFile"),
+    ] {
         let path = value(key, "auto");
         if value("tls_enabled", "on") == "off" || ["", "auto", "acme"].contains(&path.as_str()) {
             let mut result = check(key, "files", "tlsFile", "skipped", "managed", "", Some("web"));
-            result.title = format!("diag.title.{key}");
+            result.title = title.into();
             checks.push(result);
         } else {
             let mut result = path_check(root, &dir, &domain, &expanded_root, &path, "tlsFile", false);
             result.id = key.into();
-            result.title = format!("diag.title.{key}");
+            result.title = title.into();
             checks.push(result);
         }
     }

@@ -107,7 +107,7 @@ export function ClearLogsDialog({
             disabled={busy}
             ref={cancelRef}
           >
-            {t('logs.cancel')}
+            {t('common.cancel')}
           </Button>
           <Button
             variant="danger"

@@ -344,7 +344,7 @@ export function ModuleProfilesDialog({
               onClick={() => void startCreate()}
             >
               <Plus size={14} />
-              {t('profiles.create')}
+              {t('common.create')}
             </Button>
             <Button
               variant="ghost"
@@ -434,7 +434,7 @@ export function ModuleProfilesDialog({
                       </pre>
                       <Textarea
                         code
-                        aria-label={t('profiles.fileContent', { file })}
+                        aria-label={t('workspace.fileContent', { file })}
                         value={draft}
                         disabled={busy || blocked}
                         spellCheck={false}
@@ -540,7 +540,7 @@ export function ModuleProfilesDialog({
                     disabled={locked || !nameValid}
                   >
                     <Plus size={14} />
-                    {t(mode === 'rename' ? 'profiles.rename' : 'profiles.create')}
+                    {t(mode === 'rename' ? 'profiles.rename' : 'common.create')}
                   </Button>
                   <Button
                     type="button"
