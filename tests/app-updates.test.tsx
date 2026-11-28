@@ -51,7 +51,7 @@ it('shows local recovery immediately without waiting for the release server', as
   mocks.appUpdateStartup.mockResolvedValue('rollback');
   setup();
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'The previous executable and locales directory were restored together.',
+    'The previous executable and bundled resources were restored.',
   );
   expect(mocks.checkAppUpdate).not.toHaveBeenCalled();
 });

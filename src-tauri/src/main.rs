@@ -9,6 +9,7 @@ mod composer_installer;
 mod database_update;
 mod db;
 mod db_profile_backup;
+mod documentation;
 mod error;
 mod hosts;
 mod locales;
@@ -180,6 +181,7 @@ fn main() {
             app::show_main_window(app);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .register_uri_scheme_protocol(documentation::SCHEME, documentation::serve)
         .setup(|app| {
             // The tray icon is needed right at startup if the setting was enabled.
             let store = SettingsStore::for_app(app.handle()).map_err(|e| std::io::Error::other(e.code))?;
@@ -250,6 +252,8 @@ fn main() {
                     if app.state::<TrayState>().close_to_tray.load(Ordering::SeqCst) {
                         api.prevent_close();
                         let _ = window.hide();
+                    } else if let Some(docs) = app.get_webview_window(documentation::WINDOW_LABEL) {
+                        let _ = docs.close();
                     }
                 }
                 // Remember manual resizes; the debounced background saver persists them.
@@ -259,7 +263,7 @@ fn main() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(documentation::guard_ipc(tauri::generate_handler![
             settings::load_settings,
             settings::save_settings,
             settings::migrate_settings,
@@ -327,6 +331,7 @@ fn main() {
             menu::create_menu_backup,
             menu::restore_menu_backup,
             shell::open_in_browser,
+            documentation::open_documentation,
             shell::open_folder,
             shell::open_panel_folder,
             backups::open_backups_folder,
@@ -351,7 +356,7 @@ fn main() {
             app::set_ui_zoom,
             app::set_close_to_tray,
             app::close_to_tray_enabled
-        ])
+        ]))
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

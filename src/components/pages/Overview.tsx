@@ -16,7 +16,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { localeTag, useI18n } from '../../i18n';
 import { ModuleUpdateToolbar } from '../../moduleUpdates';
-import type { OverviewMetrics } from '../../ospanel';
+import type { DocumentationTopic, OverviewMetrics } from '../../ospanel';
 import { formatRam, type Notify, type Page, type Service, type SettingsTab } from '../shared';
 import { buildActivityRows, logAliasesFromTranslator } from '../tables/Logs';
 import { Button, Panel } from '../ui';
@@ -30,7 +30,7 @@ type OverviewTip = {
   textKey: string;
   action: 'settings' | 'services' | 'projects' | 'logs' | 'documentation';
   actionKey: string;
-  documentationTopic?: string;
+  documentationTopic?: DocumentationTopic;
 };
 
 const OVERVIEW_TIPS: OverviewTip[] = [
@@ -141,7 +141,7 @@ export function Overview({
   onAction: (service: Service, action: 'start' | 'stop' | 'restart') => void;
   notify: Notify;
   onSync: () => Promise<boolean>;
-  onOpenDocumentation: (topic?: string) => void;
+  onOpenDocumentation: (topic?: DocumentationTopic) => void;
   panelRestarting?: boolean;
   pendingServices?: ReadonlySet<string>;
   // When the panel is stopped, module start/stop is disabled.

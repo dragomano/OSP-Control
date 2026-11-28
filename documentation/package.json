@@ -1,0 +1,23 @@
+{
+  "name": "ospanel-docs",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Open Server Panel documentation built with Rspress (en/ru, multi-version)",
+  "scripts": {
+    "generate": "node scripts/generate-docs.mjs",
+    "dev": "rspress dev",
+    "build": "pnpm generate && rspress build"
+  },
+  "dependencies": {
+    "@rspress/core": "^2.1.4",
+    "mermaid": "^12.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "rspress-plugin-file-tree": "^1.0.7"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "typescript": "^7.0.2"
+  }
+}

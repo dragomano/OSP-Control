@@ -8,6 +8,14 @@ import { flushSettings, settingsFailure, settingsStorage } from './settingsStora
 
 export type ServiceStatus = 'running' | 'stopped' | 'warning' | 'unknown';
 export type DocumentationLinks = { english: string | null; russian: string | null };
+export type DocumentationTopic =
+  | 'installation'
+  | 'sysprep'
+  | 'vpn'
+  | 'ssl'
+  | 'projectsCli'
+  | 'modules'
+  | 'xdebug';
 
 export type OsPanelService = {
   name: string;
@@ -480,6 +488,15 @@ export async function fetchOverviewMetrics(): Promise<OverviewMetrics> {
   }
 
   return invoke<OverviewMetrics>('overview_metrics', customPathArgs());
+}
+
+export function openDocumentation(
+  lang: string,
+  title: string,
+  version?: string | null,
+  topic?: DocumentationTopic,
+) {
+  return invoke<boolean>('open_documentation', { lang, title, version, topic });
 }
 
 export async function openInBrowser(url: string): Promise<void> {

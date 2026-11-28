@@ -11,7 +11,7 @@ OSP Control is an unofficial Windows desktop companion for OSPanel 6. It brings 
 ## Getting started
 
 1. Download the portable ZIP for your architecture from [Releases](https://github.com/dragomano/OSP-Control/releases).
-2. Extract the entire folder to a writable location and run `osp-control.exe`. Keep `locales/` and `starters/` alongside it.
+2. Extract the entire folder to a writable location and run `osp-control.exe`. Keep `locales/`, `starters/` and `docs/` alongside it.
 3. Select your OSPanel installation in the application settings. Start OSPanel to load current project and module states.
 
 The application requires Windows, OSPanel 6 and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). No installer is provided.
@@ -32,9 +32,11 @@ Preferences and project tags are stored in `settings.toml` next to the executabl
 
 English, Russian, Ukrainian, Belarusian and Spanish are included. You can edit the JSON files in `locales/` or add a language there using `en.json` as a template: set `lang.name` and `lang.code` to the language name and filename code. Changes are loaded when the window regains focus or when translations are reloaded in settings. Missing translations fall back to English.
 
-Use the update button in the sidebar to check for an application release. Installation requires confirmation and replaces the executable and the entire `locales/` folder. Custom translations are retained in the update backup, not merged into the new folder. Settings and starter packages are preserved. The updater verifies the release and creates a backup in `.osp-control-backups/`; GitHub's checksum is not an independent publisher signature.
+The help button, quick search and daily tips open the offline OSPanel guide in a separate window. The app selects an archive for the detected OSPanel version when applicable and opens `latest` when the version is unknown. The toolbar lets you search and switch the language or version. If the local guide is unavailable, the app opens the official wiki in your default browser. Module and add-on documentation shortcuts use the links in the `[docs]` section of their respective `module.ini` and `addon.ini` files.
 
-If a power loss interrupts an update, close the application and keep `.osp-control-update/` until recovery is complete. Restore the executable and translations from the same completed backup (marked `complete`): copy its executable under the original name and replace `locales/` with the backup folder. If the backup contains `no-locales`, remove the current `locales/` instead. The current backup path is recorded in `.osp-control-update/backup-path.txt`. Starter folders are not part of this backup.
+Use the update button in the sidebar to check for an application release. Installation requires confirmation and replaces the executable, `locales/` and the bundled `docs/`. Custom translations are retained in the update backup, and settings and starter packages are preserved. The updater verifies the release and creates a backup in `.osp-control-backups/`. GitHub's checksum is not an independent publisher signature. To move from a release that cannot install ZIPs containing `docs/`, download and extract the new ZIP manually.
+
+If an update is interrupted, close the application and keep `.osp-control-update/` until recovery is complete. The current backup path is recorded in `.osp-control-update/backup-path.txt`. From the same completed backup (marked `complete`), copy the executable under its original name and replace `locales/` and `docs/` with their saved copies. If the backup contains `no-locales` or `no-docs`, remove the corresponding installed folder. Older backups have no `docs/` entry.
 
 ## Development
 
@@ -48,10 +50,14 @@ pnpm build           # frontend typecheck and build
 pnpm test            # frontend tests
 pnpm coverage        # tests with coverage thresholds
 pnpm lint            # Biome checks
+pnpm docs:build      # check for wiki updates and build the docs
+pnpm docs:preview    # preview the built docs in a browser
 pnpm tauri:build     # portable distribution
 ```
 
 The demo's address is printed by Vite; open `/demo.html` for theme comparison or `/demo-app.html` for the full application. The portable build is written to `dist-portable/OSP_Control_<version>_<arch>/`; it does not produce an MSI or NSIS installer. See [AGENTS.md](AGENTS.md) for project conventions and required checks.
+
+Each `pnpm tauri:build` checks the current official OSPanel wiki revision with Git and builds the bilingual, versioned Rspress site into `docs/` in the portable distribution. It downloads the wiki only when the revision changes or the required source files are missing from `documentation/.sources/wiki/`. The build log shows the revision and its commit date. After `pnpm docs:build`, `pnpm tauri:dev` can also open the built site. The Rspress setup lives in `documentation/`, with the wiki cache and generated content kept out of version control.
 
 ## Code signing
 

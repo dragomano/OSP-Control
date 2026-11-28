@@ -35,6 +35,12 @@ const workspace = async (files: string[] = [exeName, 'locales/en.json', 'locales
   roots.push(root);
   const release = path.join(root, 'release');
   const out = path.join(root, 'dist-portable');
+  const site = path.join(root, 'site');
+  await mkdir(path.join(site, 'ru'), { recursive: true });
+  await mkdir(path.join(site, 'static'), { recursive: true });
+  await writeFile(path.join(site, 'index.html'), 'English docs');
+  await writeFile(path.join(site, 'ru/index.html'), 'Russian docs');
+  await writeFile(path.join(site, 'static/app.js'), '/* offline script */');
   for (const name of files) {
     const file = path.join(release, name);
     await mkdir(path.dirname(file), { recursive: true });
@@ -43,7 +49,8 @@ const workspace = async (files: string[] = [exeName, 'locales/en.json', 'locales
   return { root, release, out };
 };
 
-const makePortable = (args: string[]) => runScript(process.execPath, [script, ...args]);
+const makePortable = ([release, out, arch = '']: string[]) =>
+  runScript(process.execPath, [script, release, out, arch, path.join(path.dirname(release), 'site')]);
 
 // A failing run is expected in several fixtures: hand back its status and stderr.
 const failure = async (args: string[]) => {
@@ -90,15 +97,17 @@ const withHeldDirectory = async (
 };
 
 describe('make-portable.mjs', () => {
-  it('assembles the portable folder: the executable plus the editable dictionaries', async () => {
+  it('assembles the executable, dictionaries and generated documentation', async () => {
     const { release, out } = await workspace();
 
     const { stdout } = await makePortable([release, out, 'arm64']);
 
     const folder = path.join(out, `OSP_Control_${version}_arm64`);
-    expect((await readdir(folder)).sort()).toEqual(['locales', exeName].sort());
+    expect((await readdir(folder)).sort()).toEqual(['docs', 'locales', exeName].sort());
     expect(await readFile(path.join(folder, exeName), 'utf8')).toBe(`stub:${exeName}`);
     expect((await readdir(path.join(folder, 'locales'))).sort()).toEqual(['en.json', 'ru.json']);
+    expect(await readFile(path.join(folder, 'docs/ru/index.html'), 'utf8')).toBe('Russian docs');
+    expect(await readFile(path.join(folder, 'docs/static/app.js'), 'utf8')).toBe('/* offline script */');
     expect(stdout).toContain(`OSP_Control_${version}_arm64/${exeName}`);
     expect(stdout).toContain('portable: ready');
   });
@@ -125,13 +134,16 @@ describe('make-portable.mjs', () => {
     const { release, out } = await workspace();
     const stale = path.join(out, `OSP_Control_${version}_x64`);
     await mkdir(path.join(stale, 'locales'), { recursive: true });
+    await mkdir(path.join(stale, 'docs'), { recursive: true });
     await writeFile(path.join(stale, 'notes.txt'), 'stale');
     await writeFile(path.join(stale, 'locales', 'xx.json'), '{}');
+    await writeFile(path.join(stale, 'docs', 'old.html'), 'stale');
 
     await makePortable([release, out, 'x64']);
 
-    expect((await readdir(stale)).sort()).toEqual(['locales', exeName].sort());
+    expect((await readdir(stale)).sort()).toEqual(['docs', 'locales', exeName].sort());
     expect((await readdir(path.join(stale, 'locales'))).sort()).toEqual(['en.json', 'ru.json']);
+    expect(await exists(path.join(stale, 'docs', 'old.html'))).toBe(false);
   });
 
   it('warns about missing dictionaries but still assembles the folder', async () => {
@@ -140,7 +152,7 @@ describe('make-portable.mjs', () => {
     const { stdout, stderr } = await makePortable([release, out, 'x64']);
 
     const folder = path.join(out, `OSP_Control_${version}_x64`);
-    expect(await readdir(folder)).toEqual([exeName]);
+    expect((await readdir(folder)).sort()).toEqual(['docs', exeName].sort());
     expect(stderr).toContain('locales');
     expect(stdout).toContain('portable: ready');
   });
@@ -154,7 +166,7 @@ describe('make-portable.mjs', () => {
     ]);
     await makePortable([release, out, 'x64']);
     const folder = path.join(out, `OSP_Control_${version}_x64`);
-    expect((await readdir(folder)).sort()).toEqual(['locales', exeName].sort());
+    expect((await readdir(folder)).sort()).toEqual(['docs', 'locales', exeName].sort());
     await writeFile(path.join(folder, 'settings.toml'), '# user settings\n[interface]\ntheme="light"\n');
     await writeFile(path.join(folder, 'settings.toml.bak'), '# backup');
     await makePortable([release, out, 'x64']);
@@ -172,6 +184,16 @@ describe('make-portable.mjs', () => {
     expect(await exists(out)).toBe(false);
   });
 
+  it('rejects an incomplete documentation build before publishing', async () => {
+    const { root, release, out } = await workspace();
+    await rm(path.join(root, 'site', 'ru', 'index.html'));
+
+    const error = await failure([release, out, 'x64']);
+
+    expect(error.stderr).toContain('ru');
+    expect(await readdir(out)).toEqual([]);
+  });
+
   it('refuses an arch that would escape the output folder', async () => {
     const { root, release, out } = await workspace();
 
@@ -179,7 +201,7 @@ describe('make-portable.mjs', () => {
 
     expect(error.code).toBe(1);
     expect(error.stderr).toContain('unsupported arch');
-    expect(await readdir(root)).toEqual(['release']);
+    expect((await readdir(root)).sort()).toEqual(['release', 'site']);
   });
 
   for (const workingDirectory of ['', 'locales']) {

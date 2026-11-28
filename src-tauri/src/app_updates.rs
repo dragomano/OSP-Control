@@ -247,6 +247,26 @@ fn payload(dir: &Path, ver: &str) -> Result<PathBuf, CommandError> {
             }
             continue;
         }
+        if p.file_name().is_some_and(|n| n == "docs") && p.is_dir() {
+            fn static_site(dir: &Path) -> Result<(), CommandError> {
+                for entry in fs::read_dir(dir)? {
+                    let entry = entry?;
+                    let path = entry.path();
+                    let kind = entry.file_type()?;
+                    if kind.is_dir() {
+                        static_site(&path)?;
+                    } else if !kind.is_file() || crate::documentation::content_type(&path).is_none() {
+                        return Err(CommandError::new("err.appUpdateArchive"));
+                    }
+                }
+                Ok(())
+            }
+            if !p.join("index.html").is_file() || !p.join("ru/index.html").is_file() {
+                return Err(CommandError::new("err.appUpdateArchive"));
+            }
+            static_site(&p)?;
+            continue;
+        }
         // Starter packages are plain text and JSON: no binaries may hide inside them.
         if p.file_name().is_some_and(|n| n == "starters") && p.is_dir() {
             fn walk(dir: &Path) -> Result<(), CommandError> {
@@ -413,6 +433,15 @@ mod tests {
             .unwrap();
         }
         assert!(payload(&root, "0.3.0").is_ok());
+        fs::create_dir_all(root.join("docs/ru")).unwrap();
+        fs::write(root.join("docs/index.html"), "English docs").unwrap();
+        assert!(payload(&root, "0.3.0").is_err());
+        fs::write(root.join("docs/ru/index.html"), "Russian docs").unwrap();
+        fs::write(root.join("docs/ru/site.js"), "/* script */").unwrap();
+        assert!(payload(&root, "0.3.0").is_ok());
+        fs::write(root.join("docs/ru/unexpected.exe"), b"no").unwrap();
+        assert!(payload(&root, "0.3.0").is_err());
+        fs::remove_file(root.join("docs/ru/unexpected.exe")).unwrap();
         // The shipped shape since the plural-format change: flat keys beside nested families.
         fs::write(
             root.join("locales/ru.json"),

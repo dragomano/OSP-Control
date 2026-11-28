@@ -73,6 +73,7 @@ import {
   autostartFromProjects,
   type CreatedProject,
   clearLogs,
+  type DocumentationTopic,
   deleteProject,
   discoverOsPanel,
   fetchLogTail,
@@ -84,6 +85,7 @@ import {
   type OsPanelProject,
   type OsPanelSnapshot,
   type OverviewMetrics,
+  openDocumentation as openDocumentationWindow,
   openInBrowser,
   openPanelFolder,
   panelOnline,
@@ -122,7 +124,7 @@ const initialLang = (): string =>
 const REPOSITORY_URL = 'https://github.com/dragomano/OSP-Control';
 const DISCUSSIONS_URL = `${REPOSITORY_URL}/discussions`;
 
-const DOCUMENTATION_ANCHORS: Record<string, { localized: string; default: string }> = {
+const DOCUMENTATION_ANCHORS: Partial<Record<DocumentationTopic, { localized: string; default: string }>> = {
   installation: { localized: '#рекомендации-по-установке', default: '#installation-recommendations' },
   sysprep: { localized: '#установка', default: '#system-preparation-tool' },
   vpn: { localized: '#установка', default: '#vpnproxy-configuration' },
@@ -132,7 +134,7 @@ const DOCUMENTATION_ANCHORS: Record<string, { localized: string; default: string
   xdebug: { localized: '#как-включить-расширение-xdebug', default: '#how-to-enable-the-xdebug-extension' },
 };
 
-export function documentationUrlFor(lang: string, topic?: string): string {
+export function documentationUrlFor(lang: string, topic?: DocumentationTopic): string {
   const localized = ['ru', 'uk', 'be'].includes(lang.toLowerCase().split(/[-_]/)[0]);
   const base = `https://github.com/OSPanel/OpenServerPanel/wiki${localized ? '/Документация' : ''}`;
   const anchor = topic ? DOCUMENTATION_ANCHORS[topic]?.[localized ? 'localized' : 'default'] : undefined;
@@ -1090,14 +1092,20 @@ function App() {
     }
   };
 
-  const openDocumentation = (topic?: string) => {
+  const openDocumentation = (topic?: DocumentationTopic) => {
     const url = documentationUrlFor(lang, topic);
 
     if (!isDesktopApp()) {
       window.open(url, '_blank', 'noopener,noreferrer');
       return;
     }
-    void openInBrowser(url).catch((error) => notify(errorText(t, error, 'common.documentationOpenFailed')));
+    const version = snapshot?.detected ? snapshot.version : null;
+    void openDocumentationWindow(lang, t('common.documentation'), version, topic)
+      .catch(() => false)
+      .then((opened) => {
+        if (!opened) return openInBrowser(url);
+      })
+      .catch((error) => notify(errorText(t, error, 'common.documentationOpenFailed')));
   };
 
   const searchActions: SearchAction[] = [
@@ -1375,21 +1383,30 @@ function App() {
                   <b>{title}</b>
                 </div>
                 <div className="top-actions">
-                  <a
-                    className="icon-button"
-                    href={documentationUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={t('common.documentation')}
-                    title={t('common.documentation')}
-                    onClick={(event) => {
-                      if (!isDesktopApp()) return;
-                      event.preventDefault();
-                      openDocumentation();
-                    }}
-                  >
-                    <CircleHelp size={17} aria-hidden="true" />
-                  </a>
+                  {isDesktopApp() ? (
+                    <Button
+                      variant="ghost"
+                      square
+                      type="button"
+                      className="icon-button"
+                      aria-label={t('common.documentation')}
+                      title={t('common.documentation')}
+                      onClick={() => openDocumentation()}
+                    >
+                      <CircleHelp size={17} aria-hidden="true" />
+                    </Button>
+                  ) : (
+                    <a
+                      className="icon-button"
+                      href={documentationUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={t('common.documentation')}
+                      title={t('common.documentation')}
+                    >
+                      <CircleHelp size={17} aria-hidden="true" />
+                    </a>
+                  )}
                   <Button
                     variant="ghost"
                     square

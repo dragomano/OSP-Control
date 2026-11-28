@@ -13,6 +13,8 @@
     "preview:demo": "vite preview --config vite.demo.config.ts --host 127.0.0.1 --port 1421",
     "build": "node scripts/generate-menu-icons.mjs && tsc -b tsconfig.json tsconfig.node.json && vite build",
     "preview": "vite preview",
+    "docs:build": "pnpm --dir documentation --ignore-workspace install --frozen-lockfile && pnpm --dir documentation build",
+    "docs:preview": "vite preview documentation --host 127.0.0.1",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build && node scripts/make-portable.mjs",
     "test": "vitest run",

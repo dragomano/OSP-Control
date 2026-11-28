@@ -2,17 +2,18 @@
 //
 // The project ships no installers: bundling is switched off in
 // src-tauri/tauri.conf.json, so `tauri build` only produces the executable (tauri-build
-// still copies bundle.resources — the locales — next to it). What we hand out is a
-// folder with the executable and the editable dictionaries beside it:
+// still copies bundle.resources next to it). The portable folder adds the built Rspress site:
 //
 //   dist-portable/OSP_Control_<version>_<arch>/
 //     osp-control.exe
 //     locales/*.json
+//     starters/
+//     docs/
 //
 // There is no zip here: the CI zips the folder for the release asset, and locally the
 // folder is what a user copies to a USB stick.
 //
-// Usage: node scripts/make-portable.mjs [releaseDir] [outRoot] [arch]
+// Usage: node scripts/make-portable.mjs [releaseDir] [outRoot] [arch] [docsSource]
 import { cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -40,7 +41,8 @@ const fail = (message) => {
 
 const releaseDir = path.resolve(arg(0) ?? path.join(repoRoot, 'src-tauri', 'target', 'release'));
 const outRoot = path.resolve(arg(1) ?? path.join(repoRoot, 'dist-portable'));
-const arch = arg(2) ?? archTokens[process.arch] ?? process.arch;
+const arch = arg(2) || (archTokens[process.arch] ?? process.arch);
+const docsSource = path.resolve(arg(3) ?? path.join(repoRoot, 'documentation', 'dist'));
 
 const tauriConfig = JSON.parse(await readFile(path.join(repoRoot, 'src-tauri', 'tauri.conf.json'), 'utf8'));
 
@@ -139,15 +141,28 @@ try {
   canonicalOutRoot = await realpath(outRoot);
   target = path.join(canonicalOutRoot, folderName);
   const canonicalRelease = await realpath(releaseDir);
+  const canonicalDocs = await realpath(docsSource).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+    throw new Error('documentation is missing — run `pnpm docs:build` first');
+  });
   if (
     path.relative(canonicalRelease, target) === '' ||
     inside(target, canonicalRelease) ||
-    inside(target, await realpath(exeSource))
+    inside(target, await realpath(exeSource)) ||
+    inside(canonicalDocs, target) ||
+    inside(target, canonicalDocs) ||
+    path.relative(canonicalDocs, target) === ''
   ) {
     throw new Error(`release directory overlaps portable output: ${releaseDir}`);
   }
+  for (const index of ['index.html', 'ru/index.html']) {
+    if (!(await stat(path.join(canonicalDocs, index))).isFile()) {
+      throw new Error(`documentation is missing ${index}`);
+    }
+  }
   staging = await mkdtemp(path.join(canonicalOutRoot, `.${folderName}.staging-`));
   await cp(exeSource, path.join(staging, exeName));
+  await cp(canonicalDocs, path.join(staging, 'docs'), { recursive: true });
   let hasLocales = true;
   try {
     dictionaries = (await readdir(localesSource)).filter((name) => name.toLowerCase().endsWith('.json'));
@@ -182,6 +197,7 @@ try {
 const { size } = await stat(path.join(target, exeName));
 const relative = (from) => path.relative(repoRoot, from).replaceAll('\\', '/');
 console.log(`portable: ${relative(path.join(target, exeName))} (${(size / 1024 / 1024).toFixed(1)} MB)`);
+console.log('portable: docs/ — offline OSPanel documentation');
 if (starters) console.log(`portable: starters/ — editable starter packages shipped beside the exe`);
 else
   console.warn(

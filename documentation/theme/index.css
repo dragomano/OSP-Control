@@ -1,0 +1,20 @@
+/*
+ * Zebra striping for tables: the first row after the header (odd rows) gets a
+ * muted background. Hovering any row applies a dedicated hover shade
+ * (--table-row-hover) that is clearly distinct from BOTH the page background
+ * and the stripe — so hovering a striped row never blends in with its
+ * neighbors. Both variables switch with the light/dark theme automatically.
+ */
+:root {
+  --table-row-hover: #ececf1;
+}
+.dark {
+  --table-row-hover: #3a4250;
+}
+
+.rp-doc :not(:where(.rp-not-doc, .rp-not-doc *)):is(table tbody tr:nth-child(odd)) {
+  background: var(--rp-c-bg-soft);
+}
+.rp-doc :not(:where(.rp-not-doc, .rp-not-doc *)):is(table tbody tr:hover) {
+  background: var(--table-row-hover);
+}

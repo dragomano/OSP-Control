@@ -42,13 +42,6 @@ fn rename_retry(from: &Path, to: &Path) -> Result<(), CommandError> {
 /// A verified snapshot is retained independently of staging and never rotated automatically.
 fn snapshot(target: &Path, stage: &Path) -> Result<(), CommandError> {
     let parent = target.parent().ok_or_else(invalid)?;
-    let locales = parent.join("locales");
-    if locales.exists() {
-        update_files::safe_tree(&locales)?;
-        if !locales.is_dir() {
-            return Err(invalid());
-        }
-    }
     let backups = parent.join(".osp-control-backups");
     if !backups.exists() {
         fs::create_dir(&backups)?;
@@ -61,14 +54,24 @@ fn snapshot(target: &Path, stage: &Path) -> Result<(), CommandError> {
     let result = (|| {
         // Copy and verify the complete backup before moving any installed file.
         fs::copy(target, backup.join("osp-control.exe"))?;
-        if locales.exists() {
-            fs::create_dir(backup.join("locales"))?;
-            update_files::overlay(&locales, &backup.join("locales"))?;
-            if update_files::manifest(&locales)? != update_files::manifest(&backup.join("locales"))? {
-                return Err(invalid());
+        for name in ["locales", "docs"] {
+            let source = parent.join(name);
+            match fs::symlink_metadata(&source) {
+                Ok(_) => {
+                    let source = update_files::child_dir(parent, name)?;
+                    update_files::safe_tree(&source)?;
+                    let copy = backup.join(name);
+                    fs::create_dir(&copy)?;
+                    update_files::overlay(&source, &copy)?;
+                    if update_files::manifest(&source)? != update_files::manifest(&copy)? {
+                        return Err(invalid());
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    fs::write(backup.join(format!("no-{name}")), b"Directory was absent before the update.")?;
+                }
+                Err(error) => return Err(error.into()),
             }
-        } else {
-            fs::write(backup.join("no-locales"), b"The previous installation had no locales directory.")?;
         }
         use sha2::{Digest, Sha256};
         if Sha256::digest(fs::read(target)?) != Sha256::digest(fs::read(backup.join("osp-control.exe"))?) {
@@ -89,9 +92,14 @@ struct Replacement<'a> {
     stage: &'a Path,
     payload: &'a Path,
     old_exe: bool,
-    old_locales: bool,
     new_exe: bool,
-    new_locales: bool,
+    resources: [ResourceReplacement; 2],
+}
+
+struct ResourceReplacement {
+    name: &'static str,
+    moved_previous: bool,
+    installed: bool,
 }
 impl<'a> Replacement<'a> {
     fn new(target: &'a Path, stage: &'a Path, payload: &'a Path) -> Self {
@@ -100,9 +108,12 @@ impl<'a> Replacement<'a> {
             stage,
             payload,
             old_exe: false,
-            old_locales: false,
             new_exe: false,
-            new_locales: false,
+            resources: ["locales", "docs"].map(|name| ResourceReplacement {
+                name,
+                moved_previous: false,
+                installed: false,
+            }),
         }
     }
 
@@ -111,17 +122,25 @@ impl<'a> Replacement<'a> {
         mut move_file: impl FnMut(&Path, &Path) -> Result<(), CommandError>,
     ) -> Result<(), CommandError> {
         let parent = self.target.parent().ok_or_else(invalid)?;
-        let locales = parent.join("locales");
         move_file(self.target, &self.stage.join("previous.exe"))?;
         self.old_exe = true;
-        if locales.exists() {
-            move_file(&locales, &self.stage.join("previous-locales"))?;
-            self.old_locales = true;
-        }
         move_file(&self.payload.join("osp-control.exe"), self.target)?;
         self.new_exe = true;
-        move_file(&self.payload.join("locales"), &locales)?;
-        self.new_locales = true;
+        for resource in &mut self.resources {
+            let name = resource.name;
+            let shipped = self.payload.join(name);
+            // Older archives only ship locales, so they leave an existing docs folder in place.
+            if name == "docs" && !shipped.exists() {
+                continue;
+            }
+            let installed = parent.join(name);
+            if installed.exists() {
+                move_file(&installed, &self.stage.join(format!("previous-{name}")))?;
+                resource.moved_previous = true;
+            }
+            move_file(&shipped, &installed)?;
+            resource.installed = true;
+        }
         // Starter folders belong to the user: deletions, edits and custom packages
         // survive updates. A fresh installation without the folder gets the shipped
         // set; new versions of shipped starters are applied per starter through
@@ -142,18 +161,22 @@ impl<'a> Replacement<'a> {
         mut move_file: impl FnMut(&Path, &Path) -> Result<(), CommandError>,
     ) -> Result<(), CommandError> {
         let parent = self.target.parent().ok_or_else(invalid)?;
-        let locales = parent.join("locales");
-        let restore_resources = (|| {
-            if self.new_locales {
-                move_file(&locales, &self.stage.join("failed-locales"))?;
-            }
-            if self.old_locales {
-                move_file(&self.stage.join("previous-locales"), &locales)?;
-            }
-            Ok(())
-        })();
-        // An inaccessible dictionary must not prevent recovery of the executable.
-        // Neither failure permits a restart or a successful-rollback marker.
+        let mut restore_resources = Ok(());
+        for resource in &self.resources {
+            let name = resource.name;
+            let installed = parent.join(name);
+            let restored = (|| {
+                if resource.installed {
+                    move_file(&installed, &self.stage.join(format!("failed-{name}")))?;
+                }
+                if resource.moved_previous {
+                    move_file(&self.stage.join(format!("previous-{name}")), &installed)?;
+                }
+                Ok(())
+            })();
+            restore_resources = restore_resources.and(restored);
+        }
+        // Recovery of each directory and the executable is independent.
         let restore_exe = (|| {
             if self.new_exe {
                 move_file(self.target, &self.stage.join("failed.exe"))?;
@@ -352,14 +375,21 @@ mod tests {
     }
 
     #[test]
-    fn every_failed_move_and_failed_startup_restore_the_original_pair() {
+    fn every_failed_move_and_failed_startup_restore_the_original_installation() {
         for had_locales in [false, true] {
-            // exe out, locales out (when present), exe in, locales in, starters seed.
-            let count = if had_locales { 5 } else { 4 };
+            // Exe, locales and docs are replaced, then the starter folder is seeded.
+            let count = if had_locales { 7 } else { 5 };
             // The last iteration represents a fully installed release that failed startup.
             for fail_at in 0..=count {
                 let (root, target, stage, payload) = fixture("rollback", had_locales);
+                fs::create_dir(payload.join("docs")).unwrap();
+                fs::write(payload.join("docs/index.html"), "new site").unwrap();
+                if had_locales {
+                    fs::create_dir(root.join("docs")).unwrap();
+                    fs::write(root.join("docs/index.html"), "old site").unwrap();
+                }
                 snapshot(&target, &stage).unwrap();
+                let backup = PathBuf::from(fs::read_to_string(stage.join("backup-path.txt")).unwrap());
                 let mut transaction = Replacement::new(&target, &stage, &payload);
                 let mut step = 0;
                 let result = transaction.install(|a, b| {
@@ -371,12 +401,20 @@ mod tests {
                     fs::rename(a, b).map_err(Into::into)
                 });
                 assert_eq!(result.is_ok(), fail_at == count);
+                if result.is_ok() {
+                    assert_eq!(fs::read(root.join("docs/index.html")).unwrap(), b"new site");
+                }
                 transaction.rollback().unwrap();
                 assert_eq!(fs::read(&target).unwrap(), b"old exe");
                 assert_eq!(root.join("locales").exists(), had_locales);
                 if had_locales {
                     assert_eq!(fs::read(root.join("locales/ru.json")).unwrap(), b"custom translation");
                     assert_eq!(fs::read(root.join("locales/de.json")).unwrap(), b"custom language");
+                    assert_eq!(fs::read(root.join("docs/index.html")).unwrap(), b"old site");
+                    assert_eq!(fs::read(backup.join("docs/index.html")).unwrap(), b"old site");
+                } else {
+                    assert!(!root.join("docs").exists());
+                    assert!(backup.join("no-docs").is_file());
                 }
                 assert_eq!(fs::read(root.join("settings.ini")).unwrap(), b"user settings");
                 fs::remove_dir_all(root).unwrap();

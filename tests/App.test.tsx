@@ -4,6 +4,7 @@ import App, { documentationUrlFor } from '../src/App';
 import { APP_NAME } from '../src/brand';
 import { embeddedDict } from '../src/i18n';
 import type { OsPanelSnapshot } from '../src/ospanel';
+import * as ospanel from '../src/ospanel';
 import { selectOption } from './selectOption';
 
 // discoverOsPanel is mocked file-wide but delegates to the real adapter: the browser
@@ -13,6 +14,8 @@ const ospanelMocks = vi.hoisted(() => {
   return {
     state,
     renameProject: vi.fn(),
+    isDesktopApp: vi.fn(() => false),
+    openDocumentation: vi.fn().mockResolvedValue(true),
     discoverOsPanel: vi.fn((): Promise<OsPanelSnapshot> => {
       const real = state.real;
       if (!real) return Promise.reject(new Error('ospanel adapter is not loaded yet'));
@@ -27,8 +30,79 @@ vi.mock('../src/ospanel', async (importOriginal) => {
   return {
     ...actual,
     discoverOsPanel: ospanelMocks.discoverOsPanel,
+    isDesktopApp: ospanelMocks.isDesktopApp,
+    openDocumentation: ospanelMocks.openDocumentation,
     renameProject: ospanelMocks.renameProject,
   };
+});
+
+describe('desktop documentation', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem('ospanel.lang', 'en');
+    localStorage.setItem('ospanel.path', 'C:\\Example\\OSPanel');
+    ospanelMocks.isDesktopApp.mockReturnValue(true);
+    vi.spyOn(Math, 'random').mockReturnValue(0.85);
+  });
+
+  afterEach(() => {
+    cleanup();
+    ospanelMocks.isDesktopApp.mockReturnValue(false);
+    vi.restoreAllMocks();
+  });
+
+  it.each(['6.4.6', null])('passes the detected version %s from help and the daily tip', async (version) => {
+    const discovery = await ospanelMocks.state.real?.();
+    if (!discovery) throw new Error('Demo snapshot unavailable');
+    ospanelMocks.discoverOsPanel.mockResolvedValueOnce({ ...discovery, version });
+    render(<App />);
+    await screen.findByText(version ?? 'Version unknown');
+
+    fireEvent.click(screen.getByRole('button', { name: 'OSPanel documentation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open documentation' }));
+
+    expect(ospanelMocks.openDocumentation).toHaveBeenNthCalledWith(
+      1,
+      'en',
+      'OSPanel documentation',
+      version,
+      undefined,
+    );
+    expect(ospanelMocks.openDocumentation).toHaveBeenNthCalledWith(
+      2,
+      'en',
+      'OSPanel documentation',
+      version,
+      'xdebug',
+    );
+  });
+
+  it('opens module and add-on documentation using their configured URLs', async () => {
+    const openInBrowser = vi.spyOn(ospanel, 'openInBrowser').mockResolvedValue(undefined);
+    const addonUrl = 'https://addon.example/help/';
+    vi.spyOn(ospanel, 'getAddons').mockResolvedValue({
+      addons: [{ name: 'Example add-on', version: '1.0', docs: { english: addonUrl, russian: null } }],
+      nvmAvailable: false,
+      installed: [],
+      primary: null,
+    });
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Modules' }));
+    const php = await screen.findByRole('heading', { name: 'PHP' });
+    const moduleRow = php.closest<HTMLElement>('.service-row');
+    if (!moduleRow) throw new Error('Expected a PHP module row');
+    fireEvent.click(within(moduleRow).getByRole('button', { name: 'Actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Documentation' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add-ons' }));
+    await screen.findByText('Example add-on');
+    fireEvent.click(screen.getByRole('button', { name: 'Documentation' }));
+
+    expect(openInBrowser).toHaveBeenNthCalledWith(1, 'https://php.example/manual/en/');
+    expect(openInBrowser).toHaveBeenNthCalledWith(2, addonUrl);
+    expect(ospanelMocks.openDocumentation).not.toHaveBeenCalled();
+  });
 });
 
 describe('documentation URLs', () => {

@@ -6,6 +6,8 @@ coverage/
 src-tauri/target/
 src-tauri/gen/
 dist-portable/
+/documentation/docs/
+/documentation/.sources/
 /demo/
 .sharrowkin/
 .vscode/
