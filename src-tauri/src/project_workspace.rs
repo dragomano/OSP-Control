@@ -199,19 +199,26 @@ fn php_files(dir: &Path) -> Result<BTreeSet<String>, CommandError> {
         .filter(|directory| {
             directory.is_empty() || application_path(dir, directory).is_ok_and(|path| path.is_dir())
         })
-        .map(
-            |directory| {
-                if directory.is_empty() { ".user.ini".into() } else { format!("{directory}/.user.ini") }
-            },
-        )
+        .map(|directory| configuration_file(&directory, ".user.ini"))
         .collect())
 }
 
-// App-level configuration basenames: the conventional .env plus the names each
-// starter declares in its manifest, so new starters need no engine changes.
+fn configuration_file(directory: &str, file: &str) -> String {
+    if directory.is_empty() { file.into() } else { format!("{directory}/{file}") }
+}
+
+fn is_environment_file(filename: &str) -> bool {
+    filename == ".env"
+        || filename.strip_prefix(".env.").is_some_and(|suffix| {
+            let environment = suffix.strip_suffix(".local").unwrap_or(suffix);
+            !environment.is_empty()
+                && environment.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-'))
+        })
+}
+
+// Include the conventional environment files and any paths declared by a starter.
 fn application_basenames() -> BTreeSet<String> {
-    let mut names = BTreeSet::new();
-    names.insert(".env".into());
+    let mut names = BTreeSet::from([".env".into(), ".env.example".into()]);
     for entry in crate::project_starters::list().unwrap_or_default() {
         if let Some(doc) = entry.document {
             names.extend(doc.manifest.application_files.iter().cloned());
@@ -235,22 +242,51 @@ fn readme_candidates() -> BTreeSet<String> {
     candidates
 }
 
-fn application_files(dir: &Path) -> Result<BTreeSet<String>, CommandError> {
+fn application_paths(directories: &BTreeSet<String>) -> BTreeSet<String> {
     let names = application_basenames();
-    Ok(configuration_directories(dir)?
+    directories
+        .iter()
+        .flat_map(|directory| names.iter().map(move |file| configuration_file(directory, file)))
+        .collect()
+}
+
+fn application_file_order(file: &str) -> (&str, u8, &str) {
+    let (directory, filename) = file.rsplit_once('/').unwrap_or(("", file));
+    let priority = match filename {
+        ".env" => 0,
+        ".env.example" => 1,
+        ".env.local" => 2,
+        _ => 3,
+    };
+    (directory, priority, filename)
+}
+
+fn existing_application_files(dir: &Path, directories: &BTreeSet<String>) -> Vec<String> {
+    let mut candidates = application_paths(directories);
+    for directory in directories {
+        let Ok(path) = application_path(dir, directory) else { continue };
+        let Ok(entries) = fs::read_dir(path) else { continue };
+        candidates.extend(entries.flatten().filter_map(|entry| {
+            let filename = entry.file_name().into_string().ok()?;
+            is_environment_file(&filename).then(|| configuration_file(directory, &filename))
+        }));
+    }
+    let mut files: Vec<_> = candidates
         .into_iter()
-        .flat_map(|directory| {
-            names.iter().map(
-                move |file| {
-                    if directory.is_empty() { file.clone() } else { format!("{directory}/{file}") }
-                },
-            )
+        .filter(|file| {
+            file.rsplit('/').next() != Some(".htaccess")
+                && application_path(dir, file).is_ok_and(|path| path.is_file())
         })
-        .collect())
+        .collect();
+    files.sort_unstable_by(|a, b| application_file_order(a).cmp(&application_file_order(b)));
+    files
 }
 
 fn application_path(dir: &Path, file: &str) -> Result<PathBuf, CommandError> {
     let mut path = dir.to_path_buf();
+    if file.is_empty() {
+        return Ok(path);
+    }
     for part in file.split('/') {
         path = child(&path, part)?;
     }
@@ -258,17 +294,30 @@ fn application_path(dir: &Path, file: &str) -> Result<PathBuf, CommandError> {
 }
 
 fn file_path(dir: &Path, domain: &str, file: &str, create: bool) -> Result<PathBuf, CommandError> {
-    if file.rsplit('/').next() == Some(".user.ini") {
+    let (directory, filename) = file.rsplit_once('/').unwrap_or(("", file));
+    if filename == ".user.ini" {
         if !php_files(dir)?.contains(file) {
             return Err(CommandError::new("err.accessDenied"));
         }
         return application_path(dir, file);
     }
-    if application_files(dir)?.contains(file) {
+    let directories = configuration_directories(dir)?;
+    let managed_directory = !file.starts_with('/') && directories.contains(directory);
+    if filename == ".htaccess" {
+        if !managed_directory {
+            return Err(CommandError::new("err.accessDenied"));
+        }
         let path = application_path(dir, file)?;
-        // Application configuration is editable only when it already exists.
-        if create && !path.is_file() {
-            return Err(conflict());
+        return if path.is_file() { Ok(path) } else { Err(conflict()) };
+    }
+    let environment_file = is_environment_file(filename);
+    if (environment_file && managed_directory) || application_paths(&directories).contains(file) {
+        let path = application_path(dir, file)?;
+        if (create || (environment_file && filename != ".env")) && !path.is_file() {
+            // A missing .env can be created next to its template. Other files must exist.
+            if filename != ".env" || !child(path.parent().ok_or_else(invalid)?, ".env.example")?.is_file() {
+                return Err(conflict());
+            }
         }
         return Ok(path);
     }
@@ -307,18 +356,20 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
     }
     let mut files = vec!["project.ini".into(), "env.ini".into(), "menu.ini".into(), "tasks.ini".into()];
     files.extend(php_files(&dir)?);
+    let directories = configuration_directories(&dir)?;
+    files.extend(
+        directories
+            .iter()
+            .map(|directory| configuration_file(directory, ".htaccess"))
+            .filter(|file| application_path(&dir, file).is_ok_and(|path| path.is_file())),
+    );
     for domain in domains {
         for engine in ["nginx", "apache", "caddy"] {
             files.push(format!("{engine}/{domain}.conf"));
         }
     }
-    let mut application = Vec::new();
-    for file in application_files(&dir)? {
-        if application_path(&dir, &file).is_ok_and(|path| path.is_file()) {
-            files.push(file.clone());
-            application.push(file);
-        }
-    }
+    let application = existing_application_files(&dir, &directories);
+    files.extend(application.iter().cloned());
     // Installers are declared by starter packages; markers hold their readiness.
     let installers = crate::project_starters::list()
         .unwrap_or_default()
@@ -478,6 +529,39 @@ fn ensure_dir(parent: &Path, name: &str) -> Result<PathBuf, CommandError> {
     Ok(path)
 }
 
+// The destination can be created by another process after the last revision check.
+fn publish_new_file(source: &Path, target: &Path) -> Result<(), CommandError> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::{
+            Win32::{
+                Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS},
+                Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW},
+            },
+            core::{HRESULT, PCWSTR},
+        };
+        let source: Vec<_> = source.as_os_str().encode_wide().chain(Some(0)).collect();
+        let target: Vec<_> = target.as_os_str().encode_wide().chain(Some(0)).collect();
+        unsafe { MoveFileExW(PCWSTR(source.as_ptr()), PCWSTR(target.as_ptr()), MOVEFILE_WRITE_THROUGH) }
+            .map_err(|error| {
+                if [ERROR_FILE_EXISTS, ERROR_ALREADY_EXISTS]
+                    .iter()
+                    .any(|code| error.code() == HRESULT::from_win32(code.0))
+                {
+                    conflict()
+                } else {
+                    CommandError::new("err.ioFailed").with("detail", error.to_string())
+                }
+            })?;
+    }
+    #[cfg(not(windows))]
+    fs::hard_link(source, target).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists { conflict() } else { error.into() }
+    })?;
+    Ok(())
+}
+
 fn save(
     root: &Path,
     domain: &str,
@@ -487,6 +571,11 @@ fn save(
     content: &str,
 ) -> Result<ProjectFileSave, CommandError> {
     let _lock = SAVE_LOCK.lock().map_err(|_| conflict())?;
+    let filename = file.rsplit('/').next().unwrap_or(file);
+    if filename == ".env.example" {
+        return Err(CommandError::new("err.accessDenied"));
+    }
+    let creating_env = filename == ".env" && original.is_none();
     if content.len() as u64 > MAX_FILE || content.contains('\0') {
         return Err(invalid());
     }
@@ -498,7 +587,7 @@ fn save(
     if original == Some(content) {
         return Ok(ProjectFileSave { content: content.into(), backup_path: None });
     }
-    let mut next = content.replace("\r\n", "\n");
+    let mut next = if creating_env { content.into() } else { content.replace("\r\n", "\n") };
     if original.is_some_and(|s| s.contains("\r\n")) {
         next = next.replace('\n', "\r\n");
     }
@@ -517,6 +606,7 @@ fn save(
     if original == Some(next.as_str()) {
         return Ok(ProjectFileSave { content: next, backup_path: None });
     }
+    let path = file_path(&dir, domain, file, true)?;
     let stamp = format!(
         "{}-{}",
         std::process::id(),
@@ -533,7 +623,6 @@ fn save(
         None
     };
     fs::write(backups.join("source.txt"), format!("{}\n{file}\n", external_path(&dir).display()))?;
-    let path = file_path(&dir, domain, file, true)?;
     let temporary = path.parent().ok_or_else(invalid)?.join(format!(".project-settings-{stamp}.tmp"));
     let result = (|| -> Result<(), CommandError> {
         let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
@@ -546,10 +635,14 @@ fn save(
         {
             return Err(conflict());
         }
-        fs::rename(&temporary, &path)?;
+        if creating_env {
+            publish_new_file(&temporary, &path)?;
+        } else {
+            fs::rename(&temporary, &path)?;
+        }
         Ok(())
     })();
-    if result.is_err() {
+    if result.is_err() || (creating_env && cfg!(not(windows))) {
         let _ = fs::remove_file(&temporary);
     }
     result?;
@@ -775,6 +868,119 @@ mod tests {
         assert!(doc.files.contains(&"application/www/wp-config.php".into()));
         fs::write(dir.join(".osp/project.ini"), "[shop.test]\nweb_root = {base_dir}\\..\\outside\n").unwrap();
         assert!(file_path(&dir, "shop.test", "../outside/wp-config.php", false).is_err());
+    }
+
+    #[test]
+    fn environment_variants_are_discovered_and_saved_in_configured_directories() {
+        let f = Fixture::new();
+        let dir = PathBuf::from(f.dir());
+        fs::create_dir(dir.join("api")).unwrap();
+        fs::create_dir(dir.join("other")).unwrap();
+        fs::create_dir(dir.join(".env.prod")).unwrap();
+        let managed = [
+            ".env",
+            ".env.example",
+            ".env.local",
+            ".env.dev",
+            ".env.dev.local",
+            ".env.preview_2",
+            "api/.env.staging",
+            "api/.env.staging.local",
+        ];
+        let unmanaged = [".env.local.php", ".env.dev.bak", "other/.env.dev"];
+        for file in managed.iter().chain(&unmanaged) {
+            fs::write(dir.join(file), "APP_DEBUG=0\n").unwrap();
+        }
+        let doc = workspace(&f.0, "shop.test", &f.dir()).unwrap();
+        assert_eq!(doc.application_files, managed);
+        for file in doc.application_files {
+            let path = file_path(&dir, "shop.test", &file, false).unwrap();
+            assert_eq!(read(&path).unwrap().as_deref(), Some("APP_DEBUG=0\n"));
+        }
+        for file in unmanaged.into_iter().chain(["/.env.dev", "api/../.env.dev", "api/.env.staging:stream"]) {
+            assert!(file_path(&dir, "shop.test", file, false).is_err());
+        }
+        let edited = save(
+            &f.0,
+            "shop.test",
+            &f.dir(),
+            "api/.env.staging.local",
+            Some("APP_DEBUG=0\n"),
+            "APP_DEBUG=1\n",
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(dir.join("api/.env.staging.local")).unwrap(), edited.content);
+        assert_eq!(fs::read_to_string(edited.backup_path.unwrap()).unwrap(), "APP_DEBUG=0\n");
+        assert!(save(&f.0, "shop.test", &f.dir(), ".env.test", None, "APP_DEBUG=1\n").is_err());
+    }
+
+    #[test]
+    fn environment_example_is_read_only_and_allows_creating_only_its_sibling() {
+        let f = Fixture::new();
+        let dir = PathBuf::from(f.dir());
+        fs::create_dir(dir.join("api")).unwrap();
+        let template = "\u{feff}APP_ENV=local\r\n";
+        fs::write(dir.join("api/.env.example"), template).unwrap();
+        let doc = workspace(&f.0, "shop.test", &f.dir()).unwrap();
+        assert_eq!(doc.application_files, ["api/.env.example"]);
+        let example = file_path(&dir, "shop.test", "api/.env.example", false).unwrap();
+        assert_eq!(read(&example).unwrap().as_deref(), Some(template));
+        assert!(file_path(&dir, "shop.test", "../api/.env.example", false).is_err());
+        assert!(save(&f.0, "shop.test", &f.dir(), "api/.env.example", Some(template), "").is_err());
+        assert!(save(&f.0, "shop.test", &f.dir(), ".env", None, template).is_err());
+        let created = save(&f.0, "shop.test", &f.dir(), "api/.env", None, template).unwrap();
+        assert!(created.backup_path.is_none());
+        assert_eq!(fs::read_to_string(dir.join("api/.env")).unwrap(), template);
+        assert_eq!(
+            workspace(&f.0, "shop.test", &f.dir()).unwrap().application_files,
+            ["api/.env", "api/.env.example"]
+        );
+        assert_eq!(
+            save(&f.0, "shop.test", &f.dir(), "api/.env", None, "APP_ENV=other\n").unwrap_err().code,
+            "err.projectWorkspaceConflict"
+        );
+        let temporary = dir.join("api/.env.tmp");
+        fs::write(&temporary, "APP_ENV=other\n").unwrap();
+        assert_eq!(
+            publish_new_file(&temporary, &dir.join("api/.env")).unwrap_err().code,
+            "err.projectWorkspaceConflict"
+        );
+        assert_eq!(fs::read_to_string(dir.join("api/.env")).unwrap(), template);
+    }
+
+    #[test]
+    fn htaccess_is_discovered_in_project_directories_and_requires_an_existing_file() {
+        let f = Fixture::new();
+        let dir = PathBuf::from(f.dir());
+        for directory in ["public", "api", "other"] {
+            fs::create_dir(dir.join(directory)).unwrap();
+        }
+        for file in [".htaccess", "public/.htaccess", "other/.htaccess"] {
+            fs::write(dir.join(file), "DirectoryIndex index.html\n").unwrap();
+        }
+        let doc = workspace(&f.0, "shop.test", &f.dir()).unwrap();
+        assert!(doc.files.contains(&".htaccess".into()));
+        assert!(doc.files.contains(&"public/.htaccess".into()));
+        assert!(doc.application_files.is_empty());
+        assert!(!doc.files.contains(&"api/.htaccess".into()));
+        assert!(!doc.files.contains(&"other/.htaccess".into()));
+        for invalid in ["/.htaccess", "public/../.htaccess", "other/.htaccess"] {
+            assert!(file_path(&dir, "shop.test", invalid, false).is_err());
+        }
+        assert!(
+            save(&f.0, "shop.test", &f.dir(), "api/.htaccess", None, "DirectoryIndex index.php\n").is_err()
+        );
+        let saved = save(
+            &f.0,
+            "shop.test",
+            &f.dir(),
+            "public/.htaccess",
+            Some("DirectoryIndex index.html\n"),
+            "DirectoryIndex index.php\n",
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(dir.join("public/.htaccess")).unwrap(), saved.content);
+        assert_eq!(fs::read_to_string(saved.backup_path.unwrap()).unwrap(), "DirectoryIndex index.html\n");
     }
 
     #[test]

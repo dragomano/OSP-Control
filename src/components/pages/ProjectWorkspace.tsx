@@ -94,8 +94,11 @@ const TABS = [
   ['diagnostics', Stethoscope],
 ] as const;
 type Tab = (typeof TABS)[number][0];
-type FileDraft = { original: string | null; draft: string };
+type FileDraft = { original: string | null; draft: string; create?: true };
 const emptyIni = (domain: string) => `\uFEFF[${domain}]\r\n`;
+const isPhpFile = (path: string) => /(?:^|\/)\.user\.ini$/.test(path);
+const isHtaccess = (path: string) => /(?:^|\/)\.htaccess$/.test(path);
+const fileDirty = (file: FileDraft) => file.create || file.draft !== (file.original ?? '');
 
 export function ProjectWorkspace({
   project,
@@ -125,6 +128,7 @@ export function ProjectWorkspace({
   const [tasks, setTasks] = useState<ProjectTask[] | null>(null);
   const [lastTaskRun, setLastTaskRun] = useState<TaskRun | null>(null);
   const [engine, setEngine] = useState('nginx');
+  const [apacheFile, setApacheFile] = useState('');
   const [applicationFile, setApplicationFile] = useState('.env');
   const [phpFile, setPhpFile] = useState('.user.ini');
   const [loadingFiles, setLoadingFiles] = useState<ReadonlySet<string>>(() => new Set());
@@ -173,14 +177,14 @@ export function ProjectWorkspace({
     [files['tasks.ini']?.draft],
   );
   const tasksDirty = tasks !== null && JSON.stringify(tasks) !== JSON.stringify(tasksDocument.tasks);
-  const dirty =
-    iniDirty ||
-    menuState.dirty ||
-    tasksDirty ||
-    Object.values(files).some((file) => file.draft !== (file.original ?? ''));
+  const dirty = iniDirty || menuState.dirty || tasksDirty || Object.values(files).some(fileDirty);
   const locked = busy || installingApplication || blocked || menuState.busy;
   const applicationFiles = doc?.applicationFiles ?? [];
-  const phpFiles = doc?.files.filter((path) => /(?:^|\/)\.user\.ini$/.test(path)) ?? [];
+  const phpFiles = doc?.files.filter(isPhpFile) ?? [];
+  const htaccessFiles = doc?.files.filter(isHtaccess) ?? [];
+  const apacheConfig = `apache/${domain}.conf`;
+  const selectedApacheFile = htaccessFiles.includes(apacheFile) ? apacheFile : apacheConfig;
+  const isRootFile = (path: string) => isPhpFile(path) || isHtaccess(path) || applicationFiles.includes(path);
   const selectedPhpFile = phpFiles.includes(phpFile) ? phpFile : (phpFiles[0] ?? '.user.ini');
   const tabs = TABS.filter(([key]) => key !== 'application' || applicationFiles.length > 0);
   const selectedApplicationFile = applicationFiles.includes(applicationFile)
@@ -196,10 +200,13 @@ export function ProjectWorkspace({
           ? (selectedApplicationFile ?? '.env')
           : engine === 'php'
             ? selectedPhpFile
-            : `${engine}/${domain}.conf`;
+            : engine === 'apache'
+              ? selectedApacheFile
+              : `${engine}/${domain}.conf`;
   selectedFileRef.current = file;
-  const isPhpFile = /(?:^|\/)\.user\.ini$/.test(file);
   const fileState = file === 'project.ini' ? { original: doc?.content ?? null, draft: ini } : files[file];
+  const envExample = tab === 'application' && /(?:^|\/)\.env\.example$/.test(file);
+  const envFile = envExample ? file.slice(0, -'.example'.length) : '';
   const editingFile = advanced || ['configs', 'tasks', 'environment', 'application'].includes(tab);
   const selectedDomain = displayProjectDomain(domain);
   const inherited = (key: string, global?: string) =>
@@ -319,6 +326,17 @@ export function ProjectWorkspace({
       return next;
     });
   };
+  const createEnvDraft = (example: string) => {
+    setFiles((current) => ({ ...current, [envFile]: { original: null, draft: example, create: true } }));
+    setDoc(
+      (current) =>
+        current && {
+          ...current,
+          applicationFiles: applicationFiles.flatMap((path) => (path === file ? [envFile, path] : [path])),
+        },
+    );
+    setApplicationFile(envFile);
+  };
   const save = async () => {
     if (!doc || !dirty || pending.current || locked) return;
     if (tasksDirty && tasks) {
@@ -343,9 +361,9 @@ export function ProjectWorkspace({
         setTab('menu');
         return;
       }
-      // Save PHP drafts before project.ini can remove their authorized roots.
+      // Save project-root files before project.ini can change their authorized directories.
       for (const [name, draft] of Object.entries(files)) {
-        if (!name.endsWith('.user.ini') || draft.draft === (draft.original ?? '')) continue;
+        if (!isRootFile(name) || !fileDirty(draft)) continue;
         const result = await saveProjectFile(project, name, draft.original, draft.draft);
         setFiles((current) => ({ ...current, [name]: { original: result.content, draft: result.content } }));
         setDiagnosticsRevision((value) => value + 1);
@@ -357,10 +375,14 @@ export function ProjectWorkspace({
         setDiagnosticsRevision((value) => value + 1);
         setRestartNeeded(true);
         const refreshed = await readProjectWorkspace(project);
-        setDoc((current) => current && { ...current, files: refreshed.files });
+        setDoc(
+          (current) =>
+            current && { ...current, files: refreshed.files, applicationFiles: refreshed.applicationFiles },
+        );
+        if (tab === 'application' && !refreshed.applicationFiles?.length) setTab('overview');
       }
       for (const [name, draft] of Object.entries(files)) {
-        if (name.endsWith('.user.ini')) continue;
+        if (isRootFile(name)) continue;
         const content =
           name === 'tasks.ini' && tasksDirty && tasks ? renderProjectTasks(draft.draft, tasks) : draft.draft;
         if (content === (draft.original ?? '')) continue;
@@ -368,20 +390,15 @@ export function ProjectWorkspace({
         setFiles((current) => ({ ...current, [name]: { original: result.content, draft: result.content } }));
         if (name === 'tasks.ini') setTasks(parseProjectTasks(result.content).tasks);
         setDiagnosticsRevision((value) => value + 1);
-        if (!applicationFiles.includes(name) && !name.endsWith('.user.ini')) setRestartNeeded(true);
+        setRestartNeeded(true);
       }
       const panelChanged =
         iniDirty ||
         menuState.dirty ||
         tasksDirty ||
-        Object.entries(files).some(
-          ([name, draft]) =>
-            !applicationFiles.includes(name) &&
-            !name.endsWith('.user.ini') &&
-            draft.draft !== (draft.original ?? ''),
-        );
+        Object.entries(files).some(([name, draft]) => !isRootFile(name) && fileDirty(draft));
       notify(
-        t('workspace.saved'),
+        t(panelChanged ? 'workspace.saved' : 'workspace.savedFiles'),
         panelChanged ? { label: t('projects.restartPanel'), run: onRestartPanel } : undefined,
       );
     } catch (error) {
@@ -476,7 +493,7 @@ export function ProjectWorkspace({
         <div>
           <FileCode2 size={15} />
           <b>
-            {isPhpFile
+            {isPhpFile(file) || isHtaccess(file)
               ? `${doc?.baseDir}\\${file.replace(/\//g, '\\')}`
               : applicationFiles.includes(file)
                 ? file
@@ -484,6 +501,17 @@ export function ProjectWorkspace({
           </b>
         </div>
         <span>{projectFileLanguage(file)}</span>
+        {envExample && fileState?.original != null && !applicationFiles.includes(envFile) && (
+          <Button
+            type="button"
+            className="secondary-button"
+            disabled={locked}
+            onClick={() => createEnvDraft(fileState.draft)}
+          >
+            <Plus size={15} />
+            {t('workspace.createEnvFromExample')}
+          </Button>
+        )}
       </div>
       {fileState ? (
         <ConfigEditor
@@ -491,10 +519,14 @@ export function ProjectWorkspace({
           value={fileState.draft}
           disabled={locked}
           label={t('workspace.fileContent', { file })}
-          onChange={(draft) => {
-            if (file === 'project.ini') setIni(draft);
-            else setFiles((current) => ({ ...current, [file]: { ...current[file], draft } }));
-          }}
+          onChange={
+            envExample
+              ? undefined
+              : (draft) => {
+                  if (file === 'project.ini') setIni(draft);
+                  else setFiles((current) => ({ ...current, [file]: { ...current[file], draft } }));
+                }
+          }
         />
       ) : loadingFiles.has(file) ? (
         <div className="workspace-editor-placeholder" role="status" aria-busy="true">
@@ -986,6 +1018,24 @@ export function ProjectWorkspace({
                           </Button>
                         ))}
                       </div>
+                      {engine === 'apache' && htaccessFiles.length > 0 && (
+                        <div className="workspace-file-tabs">
+                          {[apacheConfig, ...htaccessFiles].map((path) => (
+                            <Button
+                              selected={selectedApacheFile === path}
+                              variant="ghost"
+                              type="button"
+                              className={selectedApacheFile === path ? 'selected' : ''}
+                              aria-pressed={selectedApacheFile === path}
+                              key={path}
+                              disabled={locked}
+                              onClick={() => setApacheFile(path)}
+                            >
+                              {path === apacheConfig ? `.osp/${path}` : path}
+                            </Button>
+                          ))}
+                        </div>
+                      )}
                       {engine === 'php' && (
                         <>
                           <div className="workspace-file-tabs workspace-php-files">
@@ -1021,12 +1071,14 @@ export function ProjectWorkspace({
                         </>
                       )}
                       {codeEditor}
-                      <p className="workspace-hint">
-                        <Info size={14} />
-                        <PathText
-                          text={t(engine === 'php' ? 'workspace.phpHint' : 'workspace.localConfigs')}
-                        />
-                      </p>
+                      {!isHtaccess(file) && (
+                        <p className="workspace-hint">
+                          <Info size={14} />
+                          <PathText
+                            text={t(engine === 'php' ? 'workspace.phpHint' : 'workspace.localConfigs')}
+                          />
+                        </p>
+                      )}
                     </>
                   )}
                   {tab === 'tasks' &&

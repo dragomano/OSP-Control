@@ -127,7 +127,7 @@ describe('project workspace drafts', () => {
       'memory_limit=256M\n',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(notify).toHaveBeenCalledWith(t('workspace.saved'), undefined));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(t('workspace.savedFiles'), undefined));
     expect(mocks.saveProjectFile).toHaveBeenCalledWith(project, '.user.ini', null, 'memory_limit=256M\n');
     expect(mocks.saveProjectFile).toHaveBeenCalledWith(project, 'api/.user.ini', null, 'memory_limit=128M\n');
     expect(screen.queryByText(t('workspace.createFile'))).not.toBeInTheDocument();
@@ -249,20 +249,22 @@ describe('project workspace drafts', () => {
         run: expect.any(Function),
       });
     } else {
-      expect(notify).toHaveBeenCalledWith(t('workspace.saved'), undefined);
+      expect(notify).toHaveBeenCalledWith(t('workspace.savedFiles'), undefined);
     }
   });
 
   it('edits existing application configuration and retains drafts across files without a panel restart', async () => {
+    const applicationFiles = ['.env', '.env.local', '.env.dev', '.env.dev.local', 'public/wp-config.php'];
     mocks.readProjectWorkspace.mockResolvedValue({
       baseDir: project.path,
       content,
-      files: ['.env', 'public/wp-config.php'],
-      applicationFiles: ['.env', 'public/wp-config.php'],
+      files: applicationFiles,
+      applicationFiles,
     });
-    mocks.readProjectFile.mockImplementation(async (_project, file) =>
-      file === '.env' ? 'APP_ENV=local\n' : '<?php\n',
-    );
+    mocks.readProjectFile.mockImplementation(async (_project, file) => {
+      if (file === '.env') return 'APP_ENV=dev\n';
+      return file.startsWith('.env.') ? 'APP_DEBUG=0\n' : '<?php\n';
+    });
     const { notify } = setup();
     fireEvent.click(await screen.findByRole('tab', { name: 'Application files' }));
     const env = await screen.findByRole('textbox', { name: 'Contents of .env' });
@@ -271,6 +273,12 @@ describe('project workspace drafts', () => {
       screen.queryByRole('combobox', { name: 'Application configuration file' }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '.env' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '.env.local' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '.env.dev.local' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '.env.dev' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Contents of .env.dev' }), {
+      target: { value: 'APP_DEBUG=1\n' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'public/wp-config.php' }));
     expect(screen.getByRole('button', { name: 'public/wp-config.php' })).toHaveAttribute(
       'aria-pressed',
@@ -284,20 +292,16 @@ describe('project workspace drafts', () => {
     fireEvent.click(screen.getByRole('button', { name: '.env' }));
     expect(await screen.findByRole('textbox', { name: 'Contents of .env' })).toHaveValue('APP_ENV=testing\n');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(mocks.saveProjectFile).toHaveBeenCalledTimes(2));
-    expect(mocks.saveProjectFile).toHaveBeenCalledWith(
-      project,
-      '.env',
-      'APP_ENV=local\n',
-      'APP_ENV=testing\n',
-    );
+    await waitFor(() => expect(mocks.saveProjectFile).toHaveBeenCalledTimes(3));
+    expect(mocks.saveProjectFile).toHaveBeenCalledWith(project, '.env', 'APP_ENV=dev\n', 'APP_ENV=testing\n');
+    expect(mocks.saveProjectFile).toHaveBeenCalledWith(project, '.env.dev', 'APP_DEBUG=0\n', 'APP_DEBUG=1\n');
     expect(mocks.saveProjectFile).toHaveBeenCalledWith(
       project,
       'public/wp-config.php',
       '<?php\n',
       '<?php\n// Project configuration\n',
     );
-    await waitFor(() => expect(notify).toHaveBeenCalledWith(t('workspace.saved'), undefined));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(t('workspace.savedFiles'), undefined));
     expect(screen.queryByText(t('workspace.restartNeeded'))).not.toBeInTheDocument();
   });
 
@@ -316,13 +320,98 @@ describe('project workspace drafts', () => {
     expect(box).toHaveValue("<?php\n$db_server = 'localhost';\n");
     fireEvent.change(box, { target: { value: "<?php\n$db_server = '127.0.0.1';\n" } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(notify).toHaveBeenCalledWith(t('workspace.saved'), undefined));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(t('workspace.savedFiles'), undefined));
     expect(mocks.saveProjectFile).toHaveBeenCalledWith(
       project,
       'public/Settings.php',
       "<?php\n$db_server = 'localhost';\n",
       "<?php\n$db_server = '127.0.0.1';\n",
     );
+  });
+
+  it('shows the example beside an existing .env without offering to replace it', async () => {
+    mocks.readProjectWorkspace.mockResolvedValue({
+      baseDir: project.path,
+      content,
+      files: ['.env', '.env.example'],
+      applicationFiles: ['.env', '.env.example'],
+    });
+    mocks.readProjectFile.mockImplementation(async (_project, file) =>
+      file === '.env' ? 'APP_ENV=local\n' : 'APP_ENV=example\n',
+    );
+    setup();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Application files' }));
+    expect(await screen.findByRole('textbox', { name: 'Contents of .env' })).toHaveValue('APP_ENV=local\n');
+    fireEvent.click(screen.getByRole('button', { name: '.env.example' }));
+    const example = await screen.findByRole('textbox', { name: 'Contents of .env.example' });
+    expect(example).toHaveValue('APP_ENV=example\n');
+    expect(example).toHaveAttribute('readonly');
+    expect(
+      screen.queryByRole('button', { name: t('workspace.createEnvFromExample') }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it.each(['APP_ENV=example\n', ''])(
+    'creates a sibling .env only on save from example %j',
+    async (example) => {
+      mocks.readProjectWorkspace.mockResolvedValue({
+        baseDir: project.path,
+        content,
+        files: ['api/.env.example'],
+        applicationFiles: ['api/.env.example'],
+      });
+      mocks.readProjectFile.mockResolvedValue(example);
+      const { notify } = setup();
+      fireEvent.click(await screen.findByRole('tab', { name: 'Application files' }));
+      expect(await screen.findByRole('textbox', { name: 'Contents of api/.env.example' })).toHaveValue(
+        example,
+      );
+      fireEvent.click(screen.getByRole('button', { name: t('workspace.createEnvFromExample') }));
+      const draft = screen.getByRole('textbox', { name: 'Contents of api/.env' });
+      expect(draft).toHaveValue(example);
+      expect(draft).not.toHaveAttribute('readonly');
+      expect(mocks.saveProjectFile).not.toHaveBeenCalled();
+      const updated = example ? 'APP_ENV=local\n' : '';
+      if (example) fireEvent.change(draft, { target: { value: updated } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(notify).toHaveBeenCalledWith(t('workspace.savedFiles'), undefined));
+      expect(mocks.saveProjectFile).toHaveBeenCalledExactlyOnceWith(project, 'api/.env', null, updated);
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    },
+  );
+
+  it('edits .htaccess in Apache configurations without requesting a panel restart', async () => {
+    mocks.readProjectWorkspace.mockResolvedValue({
+      baseDir: project.path,
+      content,
+      files: ['public/.htaccess'],
+    });
+    mocks.readProjectFile.mockImplementation(async (_project, file) =>
+      file === 'public/.htaccess' ? 'DirectoryIndex index.html\n' : null,
+    );
+    const { notify } = setup();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Configurations' }));
+    expect(screen.queryByRole('tab', { name: 'Application files' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Apache' }));
+    expect(screen.getByRole('button', { name: '.osp/apache/shop.test.conf' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'public/.htaccess' }));
+    const editor = await screen.findByRole('textbox', { name: 'Contents of public/.htaccess' });
+    expect(editor).toHaveValue('DirectoryIndex index.html\n');
+    expect(screen.getByText(`${project.path}\\public\\.htaccess`)).toBeInTheDocument();
+    fireEvent.change(editor, { target: { value: 'DirectoryIndex index.php\n' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith(t('workspace.savedFiles'), undefined));
+    expect(mocks.saveProjectFile).toHaveBeenCalledExactlyOnceWith(
+      project,
+      'public/.htaccess',
+      'DirectoryIndex index.html\n',
+      'DirectoryIndex index.php\n',
+    );
+    expect(screen.queryByText(t('workspace.restartNeeded'))).not.toBeInTheDocument();
   });
 
   it('keeps Laravel installation visible, blocks navigation while running and reloads its successful state', async () => {

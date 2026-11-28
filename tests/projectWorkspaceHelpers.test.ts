@@ -57,7 +57,7 @@ describe('project settings INI editing', () => {
   });
 });
 
-describe('web server syntax selection', () => {
+describe('configuration syntax selection', () => {
   it('uses the selected scheme port and configured opening URL', () => {
     expect(
       projectOpeningUrl('shop.test', { tls_enabled: 'off', http_port: '8080', https_port: '8443' }, true),
@@ -78,6 +78,17 @@ describe('web server syntax selection', () => {
       highlightConfig('nginx/shop.test.conf', code),
     );
     expect(projectFileLanguage('nginx/shop.test.conf')).toBe('Nginx');
+  });
+
+  it('highlights dotenv variants consistently in any configured directory', () => {
+    const code = 'APP_DEBUG=1\n';
+    const highlighted = highlightConfig('.env', code);
+    expect(highlighted).toContain('hljs-attr');
+    for (const file of ['.env.local', '.env.dev', '.env.dev.local', 'nginx/.env.staging']) {
+      expect(projectFileLanguage(file)).toBe('INI');
+      expect(highlightConfig(file, code)).toBe(highlighted);
+    }
+    expect(projectFileLanguage('.env.local.php')).toBe('PHP');
   });
 
   it('highlights Apache and Caddy separately, escaping source markup', () => {

@@ -3,7 +3,7 @@ import type { OsPanelMenuDocument, OsPanelMenuItem, OsPanelMenuSaveResult } from
 import type { ModuleProfiles, ProfileDocument, ProfileSave } from './moduleProfiles';
 import { normalizeProjectDomain } from './projectDomain';
 import { matchesProjectSearch, type ProjectTags, tagsForProject } from './projectTags';
-import type { ProjectFileSave, ProjectWorkspace } from './projectWorkspace';
+import { isProjectEnvironmentFile, type ProjectFileSave, type ProjectWorkspace } from './projectWorkspace';
 import { flushSettings, settingsFailure, settingsStorage } from './settingsStorage';
 
 export type ServiceStatus = 'running' | 'stopped' | 'warning' | 'unknown';
@@ -1177,14 +1177,32 @@ export async function diagnoseProject(
 
 export async function readProjectWorkspace(project: OsPanelProject): Promise<ProjectWorkspace> {
   if (isTauri()) return invoke<ProjectWorkspace>('read_project_workspace', projectFileArgs(project));
-  const key = `${project.path}/project.ini`;
+  const prefix = `${project.path}/`;
+  const key = `${prefix}project.ini`;
   if (!demoProjectFiles.has(key)) {
     const settings = await getProjectSettings(project.domain);
     demoProjectFiles.set(
       key,
       `[${project.domain}]\nhttp_engine = ${settings.httpEngine}\nphp_engine = ${settings.phpEngine}\nnode_engine = ${settings.nodeEngine}\ntls_enabled = ${settings.tlsEnabled}\nweb_root = {base_dir}\\public\n`,
     );
+    if (project.domain === 'my-shop.test') {
+      demoProjectFiles.set(`${project.path}/.env.example`, 'APP_ENV=local\nAPP_URL=http://my-shop.test\n');
+      demoProjectFiles.set(`${project.path}/public/.htaccess`, 'DirectoryIndex index.php\n');
+    }
+    if (project.domain === 'api.test') {
+      demoProjectFiles.set(`${prefix}.env`, 'APP_ENV=dev\nAPP_URL=http://api.test\n');
+      demoProjectFiles.set(`${prefix}.env.local`, 'APP_URL=https://api.test\n');
+      demoProjectFiles.set(`${prefix}.env.dev`, 'APP_DEBUG=1\n');
+      demoProjectFiles.set(`${prefix}.env.dev.local`, 'APP_DEBUG=0\n');
+    }
   }
+  const applicationFiles = Array.from(demoProjectFiles.keys())
+    .filter((path) => path.startsWith(prefix))
+    .map((path) => path.slice(prefix.length))
+    .filter(isProjectEnvironmentFile);
+  const htaccessFiles = ['public/.htaccess'].filter((file) =>
+    demoProjectFiles.has(`${project.path}/${file}`),
+  );
   return {
     baseDir: project.path,
     content: demoProjectFiles.get(key) ?? null,
@@ -1194,7 +1212,7 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
         demoProjectFiles.has(`${project.path}/${doc.manifest.id}.json`) ? 'pending' : null,
       ]),
     ),
-    applicationFiles: ['.env'],
+    applicationFiles,
     files: [
       'project.ini',
       'env.ini',
@@ -1202,6 +1220,8 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
       'tasks.ini',
       '.user.ini',
       'public/.user.ini',
+      ...applicationFiles,
+      ...htaccessFiles,
       ...['nginx', 'apache', 'caddy'].map((engine) => `${engine}/${project.domain}.conf`),
     ],
   };

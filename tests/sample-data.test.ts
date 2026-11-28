@@ -47,11 +47,12 @@ const files = [
   join(root, 'src-tauri/build.rs'),
 ];
 
-function locations(pattern: RegExp): string[] {
+function locations(pattern: RegExp, fileNames?: RegExp): string[] {
   return files.flatMap((path) => {
     const content = readFileSync(path, 'utf8');
+    const scanned = fileNames ? content.replace(fileNames, (name) => ' '.repeat(name.length)) : content;
     // Report locations without repeating potentially personal values in CI output.
-    return [...content.matchAll(pattern)].map(
+    return [...scanned.matchAll(pattern)].map(
       (match) => `${relative(root, path)}:${content.slice(0, match.index).split('\n').length}`,
     );
   });
@@ -61,7 +62,9 @@ describe('sample data privacy', () => {
   it('uses reserved namespaces for development domains in source, fixtures and documentation', () => {
     // Match hostnames and domain log names, while excluding identifiers such as local_addr.
     const developmentDomain = /\b(?:[a-z0-9_-]+\.)+(?:local|loc)\.?(?=$|[^a-z0-9_.-]|_[a-z0-9-]+\.log)/gi;
-    expect(locations(developmentDomain)).toEqual([]);
+    // Hidden dotenv filenames share the .local suffix with development hostnames.
+    const dotenvLocalFile = /(?<![\p{L}\p{N}_.-])\.env(?:\.[\p{L}\p{N}_-]+)?\.local(?![\p{L}\p{N}_.-])/giu;
+    expect(locations(developmentDomain, dotenvLocalFile)).toEqual([]);
   });
 
   it('does not embed concrete Windows user-profile directories', () => {

@@ -6,8 +6,7 @@ export type ProjectWorkspace = {
   baseDir: string;
   content: string | null;
   files: string[];
-  // Editable application configuration files (from the starter manifest), e.g.
-  // ["public/wp-config.php"] — shown in the "Application files" tab.
+  // Environment files and starter configuration shown in the "Application files" tab.
   applicationFiles?: string[];
   readme?: string | null;
   // Installer marker states by starter kind ("laravel", "wordpress", "symfony").
@@ -99,8 +98,14 @@ export function appendProjectDomain(content: string | null, current: string, inp
   return `${content ?? `[${current}]${newline}`}${newline}[${domain}]${newline}primary_domain    = off${newline}`;
 }
 
+export function isProjectEnvironmentFile(file: string): boolean {
+  return /(?:^|[/\\])\.env(?:\.[\p{L}\p{N}_-]+(?:\.local)?)?$/u.test(file);
+}
+
 export function projectFileLanguage(file: string): string {
+  if (isProjectEnvironmentFile(file)) return 'INI';
   const path = file.replace(/\\/g, '/').toLowerCase();
+  if (path === '.htaccess' || path.endsWith('/.htaccess')) return 'Apache';
   if (path.startsWith('nginx/')) return 'Nginx';
   if (path.startsWith('apache/')) return 'Apache';
   if (path.startsWith('caddy/')) return 'Caddyfile';

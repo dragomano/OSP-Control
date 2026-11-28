@@ -7,6 +7,7 @@ import php from 'highlight.js/lib/languages/php';
 import properties from 'highlight.js/lib/languages/properties';
 import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
+import { isProjectEnvironmentFile } from './projectWorkspace';
 
 hljs.registerLanguage('ini', ini);
 hljs.registerLanguage('apache', apache);
@@ -59,6 +60,7 @@ function highlightText(content: string, language?: string): string {
 }
 
 export function highlightConfig(fileName: string, content: string, service = ''): string {
+  if (isProjectEnvironmentFile(fileName)) return highlightText(content, 'ini');
   const path = `${service}/${fileName}`.replace(/\\/g, '/').toLowerCase();
   const ext = fileName.slice(fileName.lastIndexOf('.') + 1).toLowerCase();
   const engine =

@@ -14,7 +14,7 @@ export function ConfigEditor({
   value: string;
   label: string;
   disabled: boolean;
-  onChange: (value: string) => void;
+  onChange?: (value: string) => void;
 }) {
   const code = useRef<HTMLPreElement>(null);
   const highlighted = useMemo(() => highlightConfig(file, value), [file, value]);
@@ -32,9 +32,10 @@ export function ConfigEditor({
         aria-label={label}
         value={value}
         disabled={disabled}
+        readOnly={!onChange}
         spellCheck={false}
         wrap="off"
-        onChange={(event) => onChange(event.target.value)}
+        onChange={onChange && ((event) => onChange(event.target.value))}
         onScroll={(event) => {
           if (code.current) {
             code.current.scrollTop = event.currentTarget.scrollTop;
