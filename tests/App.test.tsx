@@ -398,23 +398,22 @@ describe('App (browser mode: adapter serves mocks)', () => {
     });
   });
 
-  // Regression: each notify() used to start its own timeout, so the previous toast's
-  // timer hid the next toast before its own 2600 ms had elapsed.
-  describe('toast timer race', () => {
+  describe('toast lifetime', () => {
     afterEach(() => {
       vi.useRealTimers();
       cleanup();
     });
 
     const toggleService = async (name: string) => {
-      const row = screen.getByText(name).closest<HTMLElement>('.service-row');
+      const row = screen.getByRole('heading', { name }).closest<HTMLElement>('.service-row');
       if (!row) throw new Error(`service row not found: ${name}`);
       fireEvent.click(within(row).getByRole('button', { name: 'Остановить' }));
       // The toast appears after the (mock) action promise resolves.
       await act(async () => {});
     };
 
-    it('gives the second toast its full duration when toasts follow quickly', async () => {
+    // A timer from the previous toast used to hide the next toast early.
+    it('gives the second toast its full eight seconds when toasts follow quickly', async () => {
       render(<App />);
       fireEvent.click(screen.getByRole('button', { name: 'Модули' }));
       await screen.findByText('Apache');
@@ -423,24 +422,75 @@ describe('App (browser mode: adapter serves mocks)', () => {
       await toggleService('Apache');
       expect(screen.getByText('Apache: остановлен')).toBeInTheDocument();
 
-      // 2000 ms into the first toast's lifetime, 600 ms are still left on its timer.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-      });
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
       await toggleService('PHP');
       expect(screen.getByText('PHP: остановлен')).toBeInTheDocument();
 
-      // The stale first timer would hide the second toast right here.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(600);
-      });
+      await act(() => vi.advanceTimersByTimeAsync(7_999));
       expect(screen.getByText('PHP: остановлен')).toBeInTheDocument();
 
-      // The second toast lives its own full 2600 ms from the moment it appeared.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-      });
+      await act(() => vi.advanceTimersByTimeAsync(1));
       expect(screen.queryByText('PHP: остановлен')).not.toBeInTheDocument();
+    });
+
+    it('keeps the toast visible during hover or keyboard focus', async () => {
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'Модули' }));
+      await screen.findByText('Apache');
+
+      vi.useFakeTimers();
+      await toggleService('Apache');
+      const message = screen.getByText('Apache: остановлен');
+      const toast = message.closest<HTMLElement>('.toast');
+      if (!toast) throw new Error('Service toast not found');
+      const close = within(toast).getByRole('button', { name: 'Закрыть' });
+
+      await act(() => vi.advanceTimersByTimeAsync(7_900));
+      fireEvent.mouseEnter(toast);
+      await act(() => vi.advanceTimersByTimeAsync(8_000));
+      expect(message).toBeInTheDocument();
+
+      act(() => close.focus());
+      fireEvent.mouseLeave(toast);
+      await act(() => vi.advanceTimersByTimeAsync(8_000));
+      expect(message).toBeInTheDocument();
+
+      act(() => close.blur());
+      await act(() => vi.advanceTimersByTimeAsync(7_999));
+      expect(message).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(message).not.toBeInTheDocument();
+    });
+
+    it('keeps the restart action after creating a project from a starter', async () => {
+      const confirm = confirmYes();
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'Проекты' }));
+      fireEvent.click(await screen.findByRole('button', { name: /Новый проект/ }));
+
+      fireEvent.change(await screen.findByLabelText('Имя домена'), { target: { value: 'new-site.test' } });
+      selectOption(screen.getByRole('combobox', { name: 'Шаблон проекта' }), 'PHP-приложение');
+      fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }));
+
+      const message = await screen.findByText(/Заготовка для new-site\.test создана/);
+      expect(await screen.findByText('new-site.test')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Модули' }));
+      await screen.findByRole('heading', { name: 'Apache' });
+      vi.useFakeTimers();
+      await toggleService('Apache');
+      expect(screen.getByText('Apache: остановлен')).toBeInTheDocument();
+      expect(message).toBeInTheDocument();
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(screen.queryByText('Apache: остановлен')).not.toBeInTheDocument();
+      expect(message).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Перезапустить панель' }));
+      await act(async () => {});
+      expect(message).not.toBeInTheDocument();
+      expect(screen.getByText('Действие доступно только в десктопном приложении')).toBeInTheDocument();
+      expect(confirm).toHaveBeenCalledWith('Перезапустить OSPanel? Все запущенные модули будут остановлены.');
     });
   });
 
@@ -521,23 +571,6 @@ describe('App (browser mode: adapter serves mocks)', () => {
       await waitFor(() =>
         expect(within(row).getByRole('button', { name: 'TLS выключен' })).toBeInTheDocument(),
       );
-    });
-
-    it('adds a created project to the list and restarts the panel from the toast', async () => {
-      const confirm = confirmYes();
-      render(<App />);
-      fireEvent.click(screen.getByRole('button', { name: 'Проекты' }));
-      fireEvent.click(await screen.findByRole('button', { name: /Новый проект/ }));
-
-      fireEvent.change(await screen.findByLabelText('Имя домена'), { target: { value: 'new-site.test' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }));
-
-      expect(await screen.findByText('Проект new-site.test создан')).toBeInTheDocument();
-      expect(await screen.findByText('new-site.test')).toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole('button', { name: 'Перезапустить панель' }));
-      expect(await screen.findByText('Действие доступно только в десктопном приложении')).toBeInTheDocument();
-      expect(confirm).toHaveBeenCalledWith('Перезапустить OSPanel? Все запущенные модули будут остановлены.');
     });
 
     it('opens quick search with Ctrl+K and navigates to a settings tab', async () => {

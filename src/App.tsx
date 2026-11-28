@@ -18,9 +18,7 @@ import {
   Plus,
   Search,
   Settings2,
-  ShieldCheck,
   Sun,
-  X,
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppUpdateButton, AppUpdatesProvider } from './appUpdates';
@@ -48,6 +46,7 @@ import { buildActivityRows, Logs, logAliasesFromTranslator } from './components/
 import { Badge, Button, ButtonLink, EmptyState, NavItem, Notice, Select } from './components/ui';
 import { CornerNotice } from './components/widgets/CornerNotice';
 import { SettingsStorageError } from './components/widgets/SettingsStorageError';
+import { Toast, type ToastNotification } from './components/widgets/Toast';
 import {
   BASE_LANG,
   type Dict,
@@ -198,7 +197,8 @@ function App() {
   const [projects, setProjects] = useState<OsPanelProject[]>([]);
   const [snapshot, setSnapshot] = useState<OsPanelSnapshot | null>(null);
   const [query, setQuery] = useState('');
-  const [toast, setToast] = useState<{ message: string; action?: ToastAction } | null>(null);
+  const [toast, setToast] = useState<ToastNotification | null>(null);
+  const [actionToast, setActionToast] = useState<ToastNotification | null>(null);
   const [githubStarVisible, setGithubStarVisible] = useState(false);
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
     const stored = settingsStorage.getItem('ospanel.theme');
@@ -288,9 +288,6 @@ function App() {
   const [pendingServices, setPendingServices] = useState<ReadonlySet<string>>(() => new Set());
   const [changingModule, setChangingModule] = useState(false);
   const [panelRestarting, setPanelRestarting] = useState(false);
-  // Handle of the active toast timeout: a new toast cancels the previous timer,
-  // otherwise the old one hides the fresh toast before its own 2600 ms elapse.
-  const toastTimerRef = useRef<number | null>(null);
   // Locale loads share one ordering per kind of resource: the request that started
   // last wins, so a slow response for a previous language (a rapid switch) or an
   // extra focus reload cannot overwrite the dictionary/list of the current choice.
@@ -307,12 +304,14 @@ function App() {
   );
   const notify = useCallback((message: string, action?: ToastAction) => {
     if (settingsStorage.getItem('ospanel.notify') === '0') return;
-    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    setToast({ message, action });
-    toastTimerRef.current = window.setTimeout(() => {
-      toastTimerRef.current = null;
-      setToast(null);
-    }, 2600);
+    const showToast = action ? setActionToast : setToast;
+    showToast({ message, action });
+  }, []);
+  const dismissToast = useCallback((notification: ToastNotification) => {
+    setToast((current) => (current === notification ? null : current));
+  }, []);
+  const dismissActionToast = useCallback((notification: ToastNotification) => {
+    setActionToast((current) => (current === notification ? null : current));
   }, []);
   const showGithubStar = () => {
     if (
@@ -326,14 +325,6 @@ function App() {
     settingsStorage.setItem(GITHUB_STAR_DISMISSED_KEY, '1');
     setGithubStarVisible(false);
   };
-
-  // Clear the toast timer on unmount, including in tests with fake timers.
-  useEffect(
-    () => () => {
-      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    },
-    [],
-  );
 
   // Pluralization: picks the <key>.one/.few/.many/.other form by language and count.
   // The dictionary is passed as the third argument — forms come from it, not from the base language.
@@ -1010,8 +1001,6 @@ function App() {
       panelStartingRef.current = false;
       if (pathMissing) {
         // Setup guidance stays visible until dismissed, including when routine notifications are off.
-        if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-        toastTimerRef.current = null;
         setToast({
           message: t('startup.pathRequired'),
           action: {
@@ -1158,9 +1147,6 @@ function App() {
     },
   ];
 
-  // Hoisted out of the JSX so the narrowing survives inside the onClick closure.
-  const toastAction = toast?.action;
-
   return (
     <I18nContext.Provider value={i18n}>
       <ModuleUpdatesProvider
@@ -1203,33 +1189,8 @@ function App() {
                     onClose={dismissGithubStar}
                   />
                 )}
-                {toast && (
-                  <div className="toast">
-                    <ShieldCheck size={17} />
-                    <span>{toast.message}</span>
-                    {toastAction && (
-                      <Button
-                        variant="ghost"
-                        type="button"
-                        className="toast-action"
-                        onClick={() => {
-                          setToast(null);
-                          toastAction.run();
-                        }}
-                      >
-                        {toastAction.label}
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      onClick={() => setToast(null)}
-                      aria-label={t('common.close')}
-                    >
-                      <X size={14} />
-                    </Button>
-                  </div>
-                )}
+                {toast && <Toast notification={toast} onDismiss={dismissToast} />}
+                {actionToast && <Toast notification={actionToast} onDismiss={dismissActionToast} />}
               </>
             }
           >
