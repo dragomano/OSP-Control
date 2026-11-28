@@ -11,6 +11,7 @@ import {
 } from '../../ospanel';
 import { projectDatabaseEngines, suggestedDatabaseName, validDatabaseName } from '../../projectDatabase';
 import { displayProjectDomain, normalizeProjectDomain } from '../../projectDomain';
+import { modulesNeedingStart, preferRunningModules } from '../../projectModuleStatus';
 import { listProjectStarters } from '../../projectStarters';
 import {
   BUILTIN_TEMPLATES,
@@ -23,7 +24,7 @@ import {
   starterTemplate,
   starterText,
 } from '../../projectTemplates';
-import { copyText, type Notify, useDismiss } from '../shared';
+import { copyText, type Notify, statusLabel, useDismiss } from '../shared';
 import {
   Actions,
   Button,
@@ -35,6 +36,7 @@ import {
   EmptyState,
   Field,
   Input,
+  NoticeText,
 } from '../ui';
 import { MenuSelect } from '../widgets/MenuSelect';
 import { PathText } from '../widgets/PathText';
@@ -120,6 +122,7 @@ export function CreateProjectDialog({
   const [phpEngine, setPhpEngine] = useState('auto');
   const [nodeEngine, setNodeEngine] = useState('auto');
   const [busy, setBusy] = useState(false);
+  const [createError, setCreateError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const windowRef = useRef<HTMLDivElement>(null);
   const domainRef = useRef<HTMLInputElement>(null);
@@ -128,16 +131,21 @@ export function CreateProjectDialog({
   const dbName = databaseName ?? suggestedDatabaseName(normalizedDomain ?? '');
   const dbEngines = projectDatabaseEngines(template, options?.databaseEngines ?? []);
   const supportsSqlite = template.starter?.manifest.database.engines.includes('sqlite') ?? false;
+  const statuses = options?.moduleStatuses;
+  const moduleLabel = useCallback(
+    (engine: string) => (statuses ? `${engine} · ${statusLabel(statuses[engine] ?? 'unknown', t)}` : engine),
+    [statuses, t],
+  );
   const databaseOptions = useMemo(
     () => [
       ...(supportsSqlite ? [{ value: 'sqlite', label: t('projectDb.sqlite') }] : []),
       ...dbEngines.map((engine) => ({
         value: engine,
-        label: engine,
+        label: moduleLabel(engine),
       })),
       { value: 'none', label: t('projectDb.later') },
     ],
-    [supportsSqlite, dbEngines, t],
+    [supportsSqlite, dbEngines, moduleLabel, t],
   );
   const changeDatabaseEngine = useCallback((engine: string) => {
     setDatabaseEngine(engine);
@@ -165,6 +173,13 @@ export function CreateProjectDialog({
       : false;
   const validPort =
     !template.node || (/^\d+$/.test(backendPort) && +backendPort >= 1 && +backendPort <= 65535);
+  const hasInstaller = !!template.starter?.manifest.install;
+  const modulesToStart = modulesNeedingStart(statuses, [
+    httpEngine,
+    phpEngine,
+    ...(hasDatabase ? [databaseEngine] : []),
+  ]);
+  const startOnCreate = templateId !== 'empty' && !hasInstaller && modulesToStart.length > 0;
 
   // Focus after mounting — otherwise the browser returns it to the previous element.
   const loaded = options !== null;
@@ -212,8 +227,12 @@ export function CreateProjectDialog({
   useDismiss(windowRef, onClose, !busy);
   const selectTemplate = (id: ProjectTemplateId) => {
     setTemplateId(id);
+    setCreateError('');
     const next = templates.find((item) => item.id === id) ?? projectTemplate(id);
-    const engines = projectDatabaseEngines(next, options?.databaseEngines ?? []);
+    const engines = preferRunningModules(
+      projectDatabaseEngines(next, options?.databaseEngines ?? []),
+      statuses,
+    );
     const engine =
       id === 'empty'
         ? 'none'
@@ -226,13 +245,20 @@ export function CreateProjectDialog({
     setHttpEngine(
       id === 'empty'
         ? 'auto'
-        : preferredTemplateHttpEngine(next, options.httpEngines, globalEngines?.httpEngine),
+        : preferredTemplateHttpEngine(
+            next,
+            preferRunningModules(options.httpEngines, statuses),
+            globalEngines?.httpEngine,
+          ),
     );
     setPhpEngine(
       id === 'empty'
         ? 'auto'
         : next.php
-          ? preferredTemplateEngine(options.phpEngines, globalEngines?.phpEngine)
+          ? preferredTemplateEngine(
+              preferRunningModules(options.phpEngines, statuses),
+              globalEngines?.phpEngine,
+            )
           : '',
     );
     setNodeEngine(
@@ -252,6 +278,7 @@ export function CreateProjectDialog({
     }
 
     setBusy(true);
+    setCreateError('');
 
     try {
       const created = await createProject({
@@ -270,6 +297,9 @@ export function CreateProjectDialog({
             }
           : {}),
         nodeEngine: nodeEngine === 'auto' ? undefined : nodeEngine,
+        ...(templateId !== 'empty' && !hasInstaller && statuses
+          ? { approvedModuleStarts: modulesToStart }
+          : {}),
         ...(templateId === 'empty'
           ? {}
           : { template: templateId, ...(template.node ? { backendPort: +backendPort } : {}) }),
@@ -289,7 +319,14 @@ export function CreateProjectDialog({
       });
       onClose();
     } catch (error) {
-      notify(errorText(t, error, 'projects.toastCreateFailed'));
+      const message = errorText(t, error, 'projects.toastCreateFailed');
+      if (templateId === 'empty') notify(message);
+      else {
+        setCreateError(message);
+        await getProjectModuleOptions()
+          .then(setOptions)
+          .catch(() => {});
+      }
     } finally {
       setBusy(false);
     }
@@ -431,6 +468,7 @@ export function CreateProjectDialog({
                   label={t('projects.createHttpEngine')}
                   value={httpEngine}
                   options={options.httpEngines}
+                  optionLabel={moduleLabel}
                   autoLabel={defaultLabel(globalEngines?.httpEngine ?? '')}
                   includeAuto={templateId === 'empty'}
                   globalHint={null}
@@ -440,6 +478,7 @@ export function CreateProjectDialog({
                   label={t('projects.createPhpEngine')}
                   value={phpEngine}
                   options={options.phpEngines}
+                  optionLabel={moduleLabel}
                   autoLabel={defaultLabel(globalEngines?.phpEngine ?? '')}
                   includeAuto={templateId === 'empty'}
                   globalHint={null}
@@ -451,6 +490,9 @@ export function CreateProjectDialog({
                     label={t('projects.createNodeEngine')}
                     value={nodeEngine}
                     options={options.nodeEngines}
+                    optionLabel={(engine) =>
+                      statuses ? `${engine} · ${t('projectModules.installed')}` : engine
+                    }
                     autoLabel={defaultLabel(globalEngines?.nodeEngine ?? '')}
                     includeAuto={templateId === 'empty'}
                     globalHint={null}
@@ -592,6 +634,14 @@ export function CreateProjectDialog({
                   {t('templates.invalidPort')}
                 </p>
               )}
+              {templateId !== 'empty' && modulesToStart.length > 0 && (
+                <p className="modal-hint">
+                  {t(hasInstaller ? 'projectModules.startBeforeInstall' : 'projectModules.toStart', {
+                    modules: modulesToStart.join(', '),
+                  })}
+                </p>
+              )}
+              {createError && <NoticeText role="alert">{createError}</NoticeText>}
             </fieldset>
           </DialogBody>
         ) : (
@@ -631,7 +681,13 @@ export function CreateProjectDialog({
               }
               onClick={() => void create()}
             >
-              {t('projects.create')}
+              {t(
+                startOnCreate
+                  ? busy
+                    ? 'projectModules.starting'
+                    : 'projectModules.startAndCreate'
+                  : 'projects.create',
+              )}
             </Button>
           </Actions>
         </DialogFooter>

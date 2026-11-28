@@ -513,6 +513,58 @@ describe('CreateProjectDialog', () => {
     expect(screen.getByRole('button', { name: 'Create project' })).toBeEnabled();
   });
 
+  it('prefers running compatible modules while keeping stopped modules selectable', async () => {
+    mocks.getProjectModuleOptions.mockResolvedValue({
+      httpEngines: ['Apache', 'Nginx'],
+      phpEngines: ['PHP-8.3', 'PHP-8.4'],
+      nodeEngines: [],
+      databaseEngines: ['MySQL-8.4', 'MariaDB-11.8', 'PostgreSQL-17'],
+      moduleStatuses: {
+        Apache: 'stopped',
+        Nginx: 'running',
+        'PHP-8.3': 'running',
+        'PHP-8.4': 'stopped',
+        'MySQL-8.4': 'stopped',
+        'MariaDB-11.8': 'running',
+        'PostgreSQL-17': 'running',
+      },
+    });
+    mocks.createProject.mockResolvedValue(createdProject);
+    renderDialog();
+    fireEvent.change(await screen.findByLabelText('Domain name'), { target: { value: 'site.test' } });
+    pickMenu('Project template', 'WordPress — preparation');
+    expect(screen.getByRole('combobox', { name: 'HTTP engine' })).toHaveValue('Nginx');
+    expect(screen.getByRole('combobox', { name: 'PHP version' })).toHaveValue('PHP-8.3');
+    expect(screen.getByRole('combobox', { name: 'Database engine' })).toHaveValue('MariaDB-11.8');
+    expect(screen.queryByRole('option', { name: /PostgreSQL/ })).not.toBeInTheDocument();
+    pickMenu('PHP version', 'PHP-8.4 · Stopped');
+    expect(screen.getByText('Modules to start before installation: PHP-8.4.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    expect(mocks.createProject).toHaveBeenCalledWith(expect.objectContaining({ phpEngine: 'PHP-8.4' }));
+    expect(mocks.createProject.mock.calls[0][0]).not.toHaveProperty('approvedModuleStarts');
+  });
+
+  it('keeps the scaffold form after module startup fails', async () => {
+    mocks.getProjectModuleOptions.mockResolvedValue({
+      ...moduleOptions,
+      moduleStatuses: { 'Apache_2.4': 'stopped' },
+    });
+    mocks.createProject.mockRejectedValue(
+      Object.assign(new Error('err.projectModuleStart'), { params: { module: 'Apache_2.4' } }),
+    );
+    const { onClose } = renderDialog();
+    const domain = await screen.findByLabelText('Domain name');
+    fireEvent.change(domain, { target: { value: 'site.test' } });
+    pickMenu('Project template', 'Static site');
+    fireEvent.click(screen.getByRole('button', { name: 'Start and create' }));
+    expect(mocks.createProject).toHaveBeenCalledWith(
+      expect.objectContaining({ approvedModuleStarts: ['Apache_2.4'] }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not start Apache_2.4');
+    expect(domain).toHaveValue('site.test');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('defaults SMF to its declared MySQL database family instead of the highest version', async () => {
     mocks.getProjectModuleOptions.mockResolvedValue({
       ...moduleOptions,

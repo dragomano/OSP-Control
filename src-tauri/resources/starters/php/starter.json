@@ -17,11 +17,11 @@
     "es": "Una página PHP mínima en public/. Las dependencias y los archivos privados pueden quedar fuera del directorio público."
   },
   "nextStep": {
-    "en": "Restart OSPanel and enable the selected HTTP and PHP modules. The start page will confirm that PHP is working.",
-    "ru": "Перезапустите OSPanel и включите выбранные HTTP- и PHP-модули. Стартовая страница подтвердит работу PHP.",
-    "uk": "Перезапустіть OSPanel і ввімкніть вибрані HTTP- та PHP-модулі. Початкова сторінка підтвердить роботу PHP.",
-    "be": "Перазапусціце OSPanel і ўключыце выбраныя HTTP- і PHP-модулі. Пачатковая старонка пацвердзіць працу PHP.",
-    "es": "Reinicia OSPanel y activa los módulos HTTP y PHP seleccionados. La página inicial confirmará que PHP funciona."
+    "en": "Restart OSPanel and open the site. The start page will confirm that PHP is working.",
+    "ru": "Перезапустите OSPanel и откройте сайт. Стартовая страница подтвердит работу PHP.",
+    "uk": "Перезапустіть OSPanel і відкрийте сайт. Початкова сторінка підтвердить роботу PHP.",
+    "be": "Перазапусціце OSPanel і адкрыйце сайт. Пачатковая старонка пацвердзіць працу PHP.",
+    "es": "Reinicia OSPanel y abre el sitio. La página inicial confirmará que PHP funciona."
   },
   "messages": {
     "PHP_READY": {

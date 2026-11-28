@@ -7,6 +7,7 @@ import { isProjectEnvironmentFile, type ProjectFileSave, type ProjectWorkspace }
 import { flushSettings, settingsFailure, settingsStorage } from './settingsStorage';
 
 export type ServiceStatus = 'running' | 'stopped' | 'warning' | 'unknown';
+export type ProjectModuleStatuses = Record<string, ServiceStatus>;
 export type DocumentationLinks = { english: string | null; russian: string | null };
 export type DocumentationTopic =
   | 'installation'
@@ -951,6 +952,7 @@ export type ProjectModuleOptions = {
   nodeEngines: string[];
   nvmAvailable?: boolean;
   databaseEngines?: string[];
+  moduleStatuses?: ProjectModuleStatuses;
 };
 
 // Per-project module version override; 'auto' — as in the global OSPanel settings.
@@ -978,7 +980,24 @@ const mockModuleOptions: ProjectModuleOptions = {
 export async function getProjectModuleOptions(): Promise<ProjectModuleOptions> {
   if (isTauri()) return invoke<ProjectModuleOptions>('project_module_options', customPathArgs());
 
-  return mockModuleOptions;
+  const engines = [
+    ...mockModuleOptions.httpEngines,
+    ...mockModuleOptions.phpEngines,
+    ...(mockModuleOptions.databaseEngines ?? []),
+  ];
+  return { ...mockModuleOptions, moduleStatuses: browserModuleStatuses(engines) };
+}
+
+function browserModuleStatuses(engines: string[]): ProjectModuleStatuses {
+  return Object.fromEntries(
+    engines.map((engine) => {
+      const demoService = engine === 'PHP-8.3' ? 'PHP' : engine === 'MySQL-8.4' ? 'MySQL' : engine;
+      return [
+        engine,
+        mockSnapshot.services.find((service) => service.name === demoService)?.status ?? 'stopped',
+      ];
+    }),
+  );
 }
 
 export async function getProjectSettings(domain: string): Promise<ProjectSettings> {
@@ -1059,7 +1078,7 @@ import { DEFAULT_STARTERS } from './projectTemplates';
 
 const demoProjectFiles = new Map<string, string>();
 const demoProjectMenus = new Map<string, OsPanelMenuDocument>();
-const projectFileArgs = (project: OsPanelProject) => ({
+const projectFileArgs = (project: Pick<OsPanelProject, 'domain' | 'path'>) => ({
   domain: project.domain,
   baseDir: project.path,
   ...customPathArgs(),
@@ -1311,6 +1330,7 @@ export type CreateProjectParams = {
   template?: import('./projectTemplates').ProjectTemplateId;
   backendPort?: number;
   database?: { engine: string; name: string; username: string; password: string };
+  approvedModuleStarts?: string[];
 };
 
 // Data of the created project: the path and engines are needed to show the project
@@ -1347,6 +1367,9 @@ export async function createProject(params: CreateProjectParams): Promise<Create
       project_root: template.projectRoot,
       web_root: template.webRoot ?? '',
       ...template.settings,
+      ...(params.database && !['none', 'sqlite'].includes(params.database.engine)
+        ? { environment: params.database.engine }
+        : {}),
     };
     demoProjectFiles.set(
       `C:\\OSPanel\\home\\${domain}/project.ini`,
@@ -1374,6 +1397,7 @@ export type RenamedProject = Pick<OsPanelProject, 'domain' | 'path'>;
 export type LaravelInstallProgress = {
   phase:
     | 'preparing'
+    | 'startingModules'
     | 'installing'
     | 'downloading'
     | 'extracting'
@@ -1385,18 +1409,33 @@ export type LaravelInstallProgress = {
   total?: number | null;
 };
 export type LaravelInstalled = { backupPath: string };
-// One-click install of a starter package; texts and commands live in the
-// starter manifest, the adapter only names the starter.
+
+export async function getProjectStarterModuleStatuses(
+  project: Pick<OsPanelProject, 'domain' | 'path'>,
+  starterId: string,
+): Promise<ProjectModuleStatuses> {
+  if (isTauri()) return invoke('project_starter_module_statuses', { starterId, ...projectFileArgs(project) });
+  const ini = demoProjectFiles.get(`${project.path}/project.ini`) ?? '';
+  const engines = Array.from(ini.matchAll(/^(?:http_engine|php_engine|environment) = (\S+)$/gm), (m) => m[1]);
+  return browserModuleStatuses(engines.filter((engine) => engine !== 'auto'));
+}
+
 export async function installProjectStarter(
   project: OsPanelProject,
   starterId: string,
   onProgress: (progress: LaravelInstallProgress) => void,
+  approvedModuleStarts?: string[],
 ): Promise<LaravelInstalled> {
   if (!isTauri()) throw new Error('err.desktopOnly');
   const { Channel } = await import('@tauri-apps/api/core');
   const channel = new Channel<LaravelInstallProgress>();
   channel.onmessage = onProgress;
-  return invoke('install_project_starter', { starterId, ...projectFileArgs(project), onProgress: channel });
+  return invoke('install_project_starter', {
+    starterId,
+    ...projectFileArgs(project),
+    onProgress: channel,
+    ...(approvedModuleStarts?.length ? { approvedModuleStarts } : {}),
+  });
 }
 
 export async function renameProject(project: OsPanelProject, newDomain: string): Promise<RenamedProject> {

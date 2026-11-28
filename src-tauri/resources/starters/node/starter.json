@@ -17,11 +17,11 @@
     "es": "Un servidor con módulos integrados de Node.js, configuración del proxy HTTP y una tarea de inicio único desactivada. Sin dependencias npm."
   },
   "nextStep": {
-    "en": "Choose a free port. After restarting OSPanel and enabling the HTTP module, start the app with osp project <domain> start. Instructions are in README.md.",
-    "ru": "Выберите свободный порт. После перезапуска OSPanel и включения HTTP-модуля запустите приложение: osp project <domain> start. Инструкция — в README.md.",
-    "uk": "Виберіть вільний порт. Після перезапуску OSPanel і ввімкнення HTTP-модуля запустіть застосунок: osp project <domain> start. Інструкція — у README.md.",
-    "be": "Выберыце свабодны порт. Пасля перазапуску OSPanel і ўключэння HTTP-модуля запусціце праграму: osp project <domain> start. Інструкцыя — у README.md.",
-    "es": "Elige un puerto libre. Tras reiniciar OSPanel y activar el módulo HTTP, inicia la aplicación: osp project <domain> start. Consulta README.md."
+    "en": "Choose a free port. After restarting OSPanel, start the app with osp project <domain> start. Instructions are in README.md.",
+    "ru": "Выберите свободный порт. После перезапуска OSPanel запустите приложение командой osp project <domain> start. Инструкция — в README.md.",
+    "uk": "Виберіть вільний порт. Після перезапуску OSPanel запустіть застосунок командою osp project <domain> start. Інструкція — у README.md.",
+    "be": "Выберыце свабодны порт. Пасля перазапуску OSPanel запусціце праграму камандай osp project <domain> start. Інструкцыя — у README.md.",
+    "es": "Elige un puerto libre. Tras reiniciar OSPanel, inicia la aplicación con osp project <domain> start. Consulta README.md."
   },
   "messages": {
     "NODE_READY_JSON": {

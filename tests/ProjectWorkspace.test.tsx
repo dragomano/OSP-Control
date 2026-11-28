@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   readMenu: vi.fn(),
   writeMenu: vi.fn(),
   diagnoseProject: vi.fn(),
+  getProjectStarterModuleStatuses: vi.fn(),
   installProjectStarter: vi.fn(),
   openFileExternally: vi.fn(),
 }));
@@ -47,6 +48,7 @@ const setup = () => {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.readProjectWorkspace.mockResolvedValue({ baseDir: project.path, content, files: [] });
+  mocks.getProjectStarterModuleStatuses.mockResolvedValue({});
   mocks.getProjectModuleOptions.mockResolvedValue({
     httpEngines: ['Nginx', 'Apache'],
     phpEngines: ['PHP-8.3', 'PHP-8.4'],
@@ -432,6 +434,7 @@ describe('project workspace drafts', () => {
     });
     const { onClose } = setup();
     const install = await screen.findByRole('button', { name: 'Install Laravel' });
+    await waitFor(() => expect(install).toBeEnabled());
     fireEvent.click(install);
     expect(await screen.findByText('Installing Laravel with Composer…')).toHaveAttribute('role', 'status');
     expect(screen.getByText('Installing dependencies')).toBeInTheDocument();

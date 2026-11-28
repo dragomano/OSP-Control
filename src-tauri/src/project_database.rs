@@ -85,7 +85,7 @@ pub(crate) fn files(db: &Database) -> Result<Vec<(String, String)>, CommandError
         (".osp/.gitignore".into(), "/database.json\n/database-created.json\n".into()),
     ])
 }
-fn read(project: &Path) -> Result<Option<Database>, CommandError> {
+pub(crate) fn read(project: &Path) -> Result<Option<Database>, CommandError> {
     let path = child(&child(project, ".osp")?, "database.json")?;
     if !path.exists() {
         return Ok(None);
@@ -264,7 +264,11 @@ pub(crate) fn provision(
     Ok(Some(Connection { db, host: endpoint.host, port: endpoint.port }))
 }
 // Resolves the listening endpoint of a running database module from its own config.
-fn module_endpoint(root: &Path, db: &Database, profile: &str) -> Result<crate::db::DbEndpoint, CommandError> {
+pub(crate) fn module_endpoint(
+    root: &Path,
+    db: &Database,
+    profile: &str,
+) -> Result<crate::db::DbEndpoint, CommandError> {
     let pg = db.engine.starts_with("PostgreSQL-");
     let config = if pg {
         let profile = if is_valid_module_name(profile) { profile } else { "default" };

@@ -38,6 +38,7 @@ pub(crate) struct ProjectModuleOptions {
     node_engines: Vec<String>,
     nvm_available: bool,
     database_engines: Vec<String>,
+    module_statuses: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -163,6 +164,7 @@ fn scan_module_options(root: &Path) -> ProjectModuleOptions {
         node_engines,
         nvm_available,
         database_engines: crate::project_database::engines(root),
+        module_statuses: BTreeMap::new(),
     }
 }
 
@@ -308,10 +310,25 @@ fn ini_set_value(
     (result, true)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_module_options(custom_path: Option<String>) -> Result<ProjectModuleOptions, CommandError> {
     let root = resolve_installation(custom_path.as_deref())?;
-    Ok(scan_module_options(&root))
+    let mut options = scan_module_options(&root);
+    let engines: Vec<&str> = options
+        .http_engines
+        .iter()
+        .chain(&options.php_engines)
+        .chain(&options.database_engines)
+        .map(String::as_str)
+        .collect();
+    options.module_statuses = crate::project_modules::statuses(&root, &engines);
+    Ok(options)
+}
+
+pub(crate) fn validate_starter_engines(root: &Path, http: &str, php: &str) -> Result<(), CommandError> {
+    let options = scan_module_options(root);
+    validate_engine_value(&options, "http_engine", http)?;
+    validate_engine_value(&options, "php_engine", php)
 }
 
 #[tauri::command]
@@ -646,7 +663,7 @@ pub async fn rename_project(
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GlobalProjectEngines {
-    http_engine: String,
+    pub(crate) http_engine: String,
     php_engine: String,
     pub(crate) node_engine: String,
 }
@@ -814,6 +831,7 @@ pub(crate) struct CreateProjectParams {
     backend_port: Option<u16>,
     language: Option<String>,
     database: Option<crate::project_database::Database>,
+    approved_module_starts: Option<Vec<String>>,
 }
 
 // The path is returned so the frontend can show the created project right away:
@@ -830,7 +848,16 @@ pub(crate) struct CreatedProject {
 }
 
 #[tauri::command]
-pub fn create_project(
+pub async fn create_project(
+    params: CreateProjectParams,
+    custom_path: Option<String>,
+) -> Result<CreatedProject, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || create_project_on_disk(params, custom_path))
+        .await
+        .map_err(|_| CommandError::new("err.projectWorkspaceInvalid"))?
+}
+
+fn create_project_on_disk(
     params: CreateProjectParams,
     custom_path: Option<String>,
 ) -> Result<CreatedProject, CommandError> {
@@ -846,6 +873,10 @@ fn create_project_with_modules(
     let domain = normalize_project_domain(&params.domain)?;
     let template = crate::project_templates::template(params.template.as_deref().unwrap_or("empty"))?;
     let options = scan_module_options(&root);
+    let scaffold = template.starter.as_ref().is_none_or(|starter| starter.manifest.install.is_none());
+    let approved_module_starts =
+        params.approved_module_starts.as_deref().filter(|_| template.id != "empty" && scaffold);
+    let _guard = approved_module_starts.map(|_| crate::module_updates::mutation()).transpose()?;
     let globals = global_project_engines(Some(root.to_string_lossy().into_owned())).ok();
     let choose = |input: Option<String>,
                   available: &[String],
@@ -940,10 +971,20 @@ fn create_project_with_modules(
             .unwrap_or_default();
         let references: Vec<&str> = families.iter().map(String::as_str).collect();
         crate::project_database::validate(db, &references, &options.database_engines)?;
+    }
+    if let Some(approved) = approved_module_starts {
+        let home = crate::project_workspace::child(&root, "home")?;
+        if fs::symlink_metadata(home.join(&domain)).is_ok() {
+            return Err(CommandError::new("err.projectExists").with("domain", &domain));
+        }
+        let db = params.database.as_ref();
+        let engines = crate::project_modules::required(&http, &php, db);
+        crate::project_modules::ensure_ready(&root, &engines, db, approved)?;
+    }
+    if let Some(db) = &params.database {
         let mut db = db.clone();
         // A scaffold without its own installer creates the database right away: the module
         // must be running, otherwise creation fails before any project file is written.
-        let scaffold = template.starter.as_ref().is_none_or(|starter| starter.manifest.install.is_none());
         if scaffold && db.engine != "none" {
             if db.engine != "sqlite" {
                 crate::project_database::create_database(&root, &db)?;
@@ -1264,7 +1305,7 @@ mod tests {
             let fixture = RenameFixture::empty();
             let custom = Some(fixture.0.to_string_lossy().into_owned());
             let create = |name: &str| {
-                create_project(
+                create_project_on_disk(
                     CreateProjectParams {
                         domain: name.into(),
                         http_engine: None,
@@ -1294,7 +1335,7 @@ mod tests {
     fn creating_invalid_idns_leaves_no_project_files() {
         let fixture = RenameFixture::empty();
         for invalid in ["xn--.test", "café/escape.test", "caf\té.test"] {
-            let error = create_project(
+            let error = create_project_on_disk(
                 CreateProjectParams {
                     domain: invalid.into(),
                     http_engine: None,
@@ -1340,7 +1381,7 @@ mod tests {
             let new_domain = format!("renamed-{sequence}-{index}.{new_suffix}");
             fs::create_dir_all(fixture.0.join("modules/Apache")).unwrap();
 
-            let created = create_project(
+            let created = create_project_on_disk(
                 CreateProjectParams {
                     domain: domain.clone(),
                     http_engine: Some("Apache".into()),
@@ -1843,7 +1884,7 @@ mod tests {
         }
         let custom = Some(root.to_string_lossy().into_owned());
 
-        let created = create_project(
+        let created = create_project_on_disk(
             CreateProjectParams {
                 domain: "new.test".into(),
                 http_engine: Some("Apache".into()),
@@ -1867,7 +1908,7 @@ mod tests {
         assert!(content.contains("node_engine       = auto\r\n"));
 
         // A duplicate is an err.projectExists error.
-        let duplicate = create_project(
+        let duplicate = create_project_on_disk(
             CreateProjectParams {
                 domain: "new.test".into(),
                 http_engine: None,
@@ -1882,7 +1923,7 @@ mod tests {
 
         // An invalid engine errors before directories are created (no garbage in home/).
         let bad_domain = "rejected.test";
-        let bad_engine = create_project(
+        let bad_engine = create_project_on_disk(
             CreateProjectParams {
                 domain: bad_domain.into(),
                 http_engine: None,

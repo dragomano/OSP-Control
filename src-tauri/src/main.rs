@@ -29,6 +29,7 @@ mod project_activity;
 mod project_database;
 mod project_diagnostics;
 mod project_editors;
+mod project_modules;
 mod project_starter_locale;
 mod project_starters;
 mod project_tasks;
@@ -312,6 +313,7 @@ fn main() {
             project_starters::delete_project_starter,
             project_starters::restore_default_project_starters,
             project_starters::open_project_starters_folder,
+            starter_install::project_starter_module_statuses,
             starter_install::install_project_starter,
             projects::delete_project,
             projects::rename_project,

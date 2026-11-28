@@ -1,10 +1,10 @@
-//! Manifest-driven one-click installers. Every text and command lives in the
-//! starter package's install section; the application core only knows that a
-//! starter with an install section offers a button — never the wording.
+//! Manifest-driven one-click installers and their OSPanel prerequisites.
 use crate::{
     composer_installer::{self, Codes, Installed, Progress, Snapshot},
     error::CommandError,
     paths::{external_path, hidden_command, is_valid_module_name, resolve_installation},
+    project_database::Database,
+    project_modules,
     project_starters::{self, Document, InstallArchive, InstallConfig},
     project_workspace::{base, child, parse},
 };
@@ -42,6 +42,41 @@ fn error(code: &str) -> CommandError {
 
 fn install_of(doc: &Document) -> Result<&InstallConfig, CommandError> {
     doc.manifest.install.as_ref().ok_or_else(|| error("err.installNotPrepared"))
+}
+
+fn starter_modules(
+    root: &Path,
+    domain: &str,
+    base_dir: &str,
+    starter_id: &str,
+) -> Result<(String, String, Option<Database>), CommandError> {
+    let domain = crate::paths::normalize_project_domain(domain)?;
+    let dir = base(root, &domain, base_dir)?;
+    if state(&dir, starter_id).as_deref() != Some("pending") {
+        return Err(error("err.installNotPrepared"));
+    }
+    let mut sections = crate::project_workspace::sections_at(&dir)?;
+    let mut values = sections.remove(&domain).ok_or_else(|| error("err.installNotPrepared"))?;
+    let http = match values.remove("http_engine").as_deref() {
+        None | Some("" | "auto") => crate::projects::read_global_project_engines(root)?.http_engine,
+        Some(engine) => engine.into(),
+    };
+    let php = values.remove("php_engine").unwrap_or_default();
+    crate::projects::validate_starter_engines(root, &http, &php)?;
+    Ok((http, php, crate::project_database::read(&dir)?))
+}
+
+#[tauri::command(async)]
+pub(crate) fn project_starter_module_statuses(
+    starter_id: String,
+    domain: String,
+    base_dir: String,
+    custom_path: Option<String>,
+) -> Result<BTreeMap<String, String>, CommandError> {
+    let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+    install_of(&project_starters::load(&starter_id)?)?;
+    let (http, php, db) = starter_modules(&root, &domain, &base_dir, &starter_id)?;
+    Ok(project_modules::statuses(&root, &project_modules::required(&http, &php, db.as_ref())))
 }
 
 // A preparation may only contain the configuration, the starter directories, the
@@ -897,6 +932,7 @@ pub(crate) async fn install_project_starter(
     base_dir: String,
     custom_path: Option<String>,
     on_progress: Channel<Progress>,
+    approved_module_starts: Option<Vec<String>>,
 ) -> Result<Installed, CommandError> {
     let cache_root = app.path().app_cache_dir().ok();
     tauri::async_runtime::spawn_blocking(move || {
@@ -914,6 +950,21 @@ pub(crate) async fn install_project_starter(
             |root, domain, base_dir| prepared(root, domain, base_dir, &doc),
             |stage| payload(stage, &doc),
             |stage, php| {
+                let (http, selected_php, db) = starter_modules(&root, &domain, &base_dir, &doc.manifest.id)?;
+                if php != selected_php {
+                    return Err(error("err.installConflict"));
+                }
+                let approved = approved_module_starts.as_deref().unwrap_or_default();
+                if !approved.is_empty() {
+                    composer_installer::progress(&on_progress, "startingModules", String::new());
+                }
+                project_modules::ensure_ready(
+                    &root,
+                    &project_modules::required(&http, php, db.as_ref()),
+                    db.as_ref(),
+                    approved,
+                )?;
+                composer_installer::progress(&on_progress, "preparing", String::new());
                 if doc.manifest.install.as_ref().is_some_and(|install| install.archive.is_some()) {
                     run_archive(stage, &doc, &https_client()?, cache_root.as_deref(), &on_progress)
                 } else {

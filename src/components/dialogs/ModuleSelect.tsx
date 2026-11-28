@@ -11,6 +11,7 @@ export function ModuleSelect({
   label,
   value,
   options,
+  optionLabel = (option) => option,
   autoLabel,
   globalHint,
   noneLabel,
@@ -20,6 +21,7 @@ export function ModuleSelect({
   label: string;
   value: string;
   options: string[];
+  optionLabel?: (option: string) => string;
   autoLabel: string;
   // Hint about the global engine value (built in the dialog; clearer —
   // "Currently global: …" or "Not set globally"). null — do not show.
@@ -41,7 +43,7 @@ export function ModuleSelect({
           ...(noneLabel ? [{ value: '', label: noneLabel }] : []),
           ...options
             .filter((option) => option !== 'auto' && option !== '')
-            .map((option) => ({ value: option, label: option })),
+            .map((option) => ({ value: option, label: optionLabel(option) })),
         ]}
         onChange={onChange}
       />
