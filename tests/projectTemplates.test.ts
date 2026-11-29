@@ -2,10 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  compatibleStarterPhpEngines,
   PROJECT_TEMPLATES,
   preferredTemplateEngine,
   projectTemplate,
   starterFilePaths,
+  starterText,
 } from '../src/projectTemplates';
 
 describe('project template catalog', () => {
@@ -17,6 +19,12 @@ describe('project template catalog', () => {
     expect(versions).toEqual(['PHP-8.9', 'PHP-8.10', 'PHP-8.3']);
   });
 
+  it('offers only the PHP modules with a matching Flarum archive', () => {
+    const installed = ['PHP-8.2', 'PHP-8.3', 'PHP-8.5', 'PHP-8.6'];
+    expect(compatibleStarterPhpEngines(projectTemplate('flarum'), installed)).toEqual(['PHP-8.3', 'PHP-8.5']);
+    expect(compatibleStarterPhpEngines(projectTemplate('smf'), installed)).toEqual(installed);
+  });
+
   it('keeps built-in templates minimal and external starters complete', () => {
     expect(PROJECT_TEMPLATES.map((template) => template.id)).toEqual([
       'empty',
@@ -26,6 +34,7 @@ describe('project template catalog', () => {
       'wordpress',
       'smf',
       'symfony',
+      'flarum',
       'bitrix',
       'node',
       'vitepress',
@@ -49,7 +58,7 @@ describe('project template catalog', () => {
     expect(starterFilePaths(template, 'es')).not.toContain('docs/ru/index.md');
   });
 
-  it.each(['php', 'node', 'laravel', 'wordpress', 'vitepress'])(
+  it.each(['php', 'node', 'laravel', 'wordpress', 'flarum', 'vitepress'])(
     'keeps commands and substitutions consistent in every %s document translation',
     (kind) => {
       const source = readFileSync(`src-tauri/resources/starters/${kind}/docs/en.md`, 'utf8');
@@ -82,14 +91,18 @@ describe('project template catalog', () => {
   it.each(['en', 'ru', 'uk', 'be', 'es'])(
     'generates syntactically valid Node.js in %s without installing dependencies',
     (language) => {
-      const dictionary = JSON.parse(readFileSync(`src-tauri/resources/locales/${language}.json`, 'utf8'));
+      const messages = projectTemplate('node').starter?.manifest.messages;
+      const ready = starterText(messages?.NODE_READY_JSON, language);
+      const listening = starterText(messages?.NODE_LISTENING_JSON, language);
+      expect(ready).toBeTruthy();
+      expect(listening).toContain('{url}');
       const source = readFileSync('src-tauri/resources/starters/node/files/server.mjs', 'utf8').replace(
         /__PORT__/g,
         '4321',
       );
       const localized = source
-        .replace('__NODE_READY_JSON__', JSON.stringify(dictionary['starters.node.ready']))
-        .replace('__NODE_LISTENING_JSON__', JSON.stringify(dictionary['starters.node.listening']));
+        .replace('__NODE_READY_JSON__', JSON.stringify(ready))
+        .replace('__NODE_LISTENING_JSON__', JSON.stringify(listening));
       expect(localized).not.toMatch(/__[A-Z_]+__/);
       expect(localized).toContain("Number('4321')");
       expect(() =>

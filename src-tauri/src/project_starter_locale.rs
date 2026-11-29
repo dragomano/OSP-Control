@@ -38,8 +38,7 @@ impl StarterLocale {
             .ok_or_else(invalid)
     }
     pub(crate) fn document(&self, kind: &str) -> Result<&'static str, CommandError> {
-        // Only the built-in static template still reads its readme from the locale table;
-        // starter packages carry their own docs/<lang>.md files.
+        // Built-in documents are bundled separately from editable starter packages.
         macro_rules! documents {
             ($lang:literal) => {
                 [include_str!(concat!("../resources/builtin-starters/static/docs/", $lang, ".md"))]
@@ -57,14 +56,12 @@ impl StarterLocale {
         }
         Err(invalid())
     }
-    pub(crate) fn render(&self, source: &str) -> Result<String, CommandError> {
-        // Only built-in and application-owned strings live in the dictionaries.
-        // Starter-specific page texts come from each package's starter.json
-        // (substituted before this renderer runs) — see starter_files().
-        let mut values = vec![("__LANGUAGE__", self.language.to_string())];
-        if source.contains("__STATIC_READY__") {
-            values.push(("__STATIC_READY__", html(self.text("starters.static.ready")?)));
-        }
+    pub(crate) fn render(
+        &self,
+        source: &str,
+        mut values: Vec<(&str, String)>,
+    ) -> Result<String, CommandError> {
+        values.push(("__LANGUAGE__", self.language.to_string()));
         for (token, key) in [
             ("__OVERVIEW__", "nav.overview"),
             ("__TASKS__", "workspace.tab.tasks"),
@@ -107,7 +104,7 @@ impl StarterLocale {
         .map_err(|_| invalid())
     }
 }
-fn html(value: &str) -> String {
+pub(crate) fn html(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -172,15 +169,16 @@ mod tests {
     }
     #[test]
     fn translated_text_is_html_escaped_and_unknown_tokens_stay_literal() {
-        let mut locale = StarterLocale::new("ru").unwrap();
-        locale.primary =
-            serde_json::json!({"starters.static.ready":"<?php echo 'unsafe'; ?> & <script>bad()</script>"});
-        assert!(!locale.render("__STATIC_READY__").unwrap().contains('<'));
+        let locale = StarterLocale::new("ru").unwrap();
+        let text = html("<?php echo 'unsafe'; ?> & <script>bad()</script>");
+        assert!(!locale.render("__NOTICE__", vec![("__NOTICE__", text)]).unwrap().contains('<'));
         // Tokens inside translated text remain literal data instead of being re-resolved.
-        locale.primary["starters.static.ready"] = "__OVERVIEW__".into();
-        assert_eq!(locale.render("__STATIC_READY__").unwrap(), "__OVERVIEW__");
+        assert_eq!(
+            locale.render("__NOTICE__", vec![("__NOTICE__", "__OVERVIEW__".into())]).unwrap(),
+            "__OVERVIEW__"
+        );
         // Unknown tokens are left untouched for the caller's own substitution passes.
-        assert_eq!(locale.render("__NOT_A_KEY__").unwrap(), "__NOT_A_KEY__");
+        assert_eq!(locale.render("__NOT_A_KEY__", vec![]).unwrap(), "__NOT_A_KEY__");
     }
     #[test]
     fn installed_marker_retains_language_fingerprint_and_unknown_fields() {

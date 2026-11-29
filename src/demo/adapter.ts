@@ -16,21 +16,29 @@ import {
   type NodeVersionAction,
   type OsPanelService,
   refreshService as refreshBrowserService,
-  runVitePressAction as runBrowserVitePressAction,
+  runStarterNodeAction as runBrowserStarterNodeAction,
 } from '../ospanel';
+import { projectTemplate } from '../projectTemplates';
 import { demoNodeReleases, getDemoNodeVersions, updateDemoNodeVersions } from './nodeVersions';
 import { demoText } from './runtime';
 
 const nodeEngine = (version: string) => `Node-${version}`;
 
-export const runVitePressAction: typeof runBrowserVitePressAction = async (project, action) => {
-  const result = await runBrowserVitePressAction(project, action);
-  if (action === 'build')
+export const runStarterNodeAction: typeof runBrowserStarterNodeAction = async (
+  project,
+  starterId,
+  actionId,
+) => {
+  const result = await runBrowserStarterNodeAction(project, starterId, actionId);
+  const action = projectTemplate(starterId).starter?.manifest.nodeTools?.actions.find(
+    (item) => item.id === actionId,
+  );
+  if (action?.outputDir)
     result.stdout = [
-      '> vitepress build',
+      `> npm run ${action.script}`,
       '- building client + server bundles...',
       '- rendering pages...',
-      ...Array.from({ length: 20 }, (_, index) => `  public/guide/chapter-${index + 1}.html`),
+      ...Array.from({ length: 20 }, (_, index) => `  ${action.outputDir}/guide/chapter-${index + 1}.html`),
       'build complete.',
     ].join('\n');
   return result;

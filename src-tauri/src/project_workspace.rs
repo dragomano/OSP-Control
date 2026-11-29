@@ -29,7 +29,15 @@ pub(crate) struct ProjectWorkspace {
     application_files: Vec<String>,
     readme: Option<String>,
     installers: BTreeMap<String, String>,
-    vitepress: bool,
+    database: Option<WorkspaceDatabase>,
+    site_url: Option<String>,
+    node_starter_id: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct WorkspaceDatabase {
+    engine: String,
+    name: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -249,10 +257,8 @@ fn application_paths(dir: &Path, directories: &BTreeSet<String>) -> BTreeSet<Str
         .iter()
         .flat_map(|directory| names.iter().map(move |file| configuration_file(directory, file)))
         .collect();
-    // Recognize VitePress projects created with a starter predating the file declaration.
-    let vitepress_config = ".vitepress/config.ts";
-    if !paths.contains(vitepress_config) && crate::project_tasks::is_vitepress_project(dir) {
-        paths.insert(vitepress_config.into());
+    if let Some((_, tools)) = crate::project_tasks::node_tools_for_project(dir) {
+        paths.extend(tools.config_files);
     }
     paths
 }
@@ -356,8 +362,8 @@ fn file_path(dir: &Path, domain: &str, file: &str, create: bool) -> Result<PathB
 fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspace, CommandError> {
     let dir = base(root, domain, base_dir)?;
     let content = read(&file_path(&dir, domain, "project.ini", false)?)?;
-    let mut domains: Vec<_> =
-        content.as_ref().map(|c| parse(c)).transpose()?.unwrap_or_default().into_keys().collect();
+    let sections = content.as_ref().map(|c| parse(c)).transpose()?.unwrap_or_default();
+    let mut domains: Vec<_> = sections.keys().cloned().collect();
     if domains.is_empty() {
         domains.push(name(domain)?);
     }
@@ -378,17 +384,27 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
     let application = existing_application_files(&dir, &directories);
     files.extend(application.iter().cloned());
     // Installers are declared by starter packages; markers hold their readiness.
+    let mut has_setup = false;
     let installers = crate::project_starters::list()
         .unwrap_or_default()
         .into_iter()
         .filter_map(|entry| {
             let document = entry.document?;
-            (document.manifest.install.is_some())
-                .then(|| crate::starter_install::state(&dir, &document.manifest.id))
-                .flatten()
-                .map(|state| (document.manifest.id.clone(), state))
+            let install = document.manifest.install?;
+            let state = crate::starter_install::state(&dir, &document.manifest.id)?;
+            has_setup |= install.setup.is_some();
+            Some((document.manifest.id, state))
         })
         .collect();
+    let database = has_setup
+        .then(|| crate::project_database::read(&dir).ok().flatten())
+        .flatten()
+        .filter(|database| database.engine != "none")
+        .map(|database| WorkspaceDatabase { engine: database.engine, name: database.name });
+    let domain = name(domain)?;
+    let site_url = sections
+        .get(&domain)
+        .and_then(|values| crate::composer_installer::site_url(root, &domain, values).ok());
     Ok(ProjectWorkspace {
         base_dir: external_path(&dir).to_string_lossy().into_owned(),
         content,
@@ -398,7 +414,9 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
             .into_iter()
             .find(|file| application_path(&dir, file).is_ok_and(|path| path.is_file())),
         installers,
-        vitepress: crate::project_tasks::is_vitepress_project(&dir),
+        database,
+        site_url,
+        node_starter_id: crate::project_tasks::node_tools_for_project(&dir).map(|(id, _)| id),
     })
 }
 

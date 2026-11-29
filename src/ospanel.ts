@@ -3,7 +3,12 @@ import type { OsPanelMenuDocument, OsPanelMenuItem, OsPanelMenuSaveResult } from
 import type { ModuleProfiles, ProfileDocument, ProfileSave } from './moduleProfiles';
 import { normalizeProjectDomain } from './projectDomain';
 import { matchesProjectSearch, type ProjectTags, tagsForProject } from './projectTags';
-import { isProjectEnvironmentFile, type ProjectFileSave, type ProjectWorkspace } from './projectWorkspace';
+import {
+  isProjectEnvironmentFile,
+  type ProjectFileSave,
+  type ProjectWorkspace,
+  type WorkspaceDatabase,
+} from './projectWorkspace';
 import { flushSettings, settingsFailure, settingsStorage } from './settingsStorage';
 
 export type ServiceStatus = 'running' | 'stopped' | 'warning' | 'unknown';
@@ -1077,6 +1082,7 @@ export async function saveProjectSettings(
 import { DEFAULT_STARTERS } from './projectTemplates';
 
 const demoProjectFiles = new Map<string, string>();
+const demoProjectDatabases = new Map<string, WorkspaceDatabase>();
 const demoProjectMenus = new Map<string, OsPanelMenuDocument>();
 const projectFileArgs = (project: Pick<OsPanelProject, 'domain' | 'path'>) => ({
   domain: project.domain,
@@ -1230,7 +1236,10 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
   return {
     baseDir: project.path,
     content: demoProjectFiles.get(key) ?? null,
-    vitepress: demoProjectFiles.has(`${prefix}.vitepress/config.ts`),
+    database: demoProjectDatabases.get(project.path),
+    nodeStarterId: DEFAULT_STARTERS.find(({ manifest }) =>
+      manifest.nodeTools?.configFiles.every((file) => demoProjectFiles.has(`${prefix}${file}`)),
+    )?.manifest.id,
     installers: Object.fromEntries(
       DEFAULT_STARTERS.filter((doc) => doc.manifest.install).map((doc) => [
         doc.manifest.id,
@@ -1277,13 +1286,13 @@ export async function runProjectTask(
   });
 }
 
-export type VitePressAction = 'build' | 'preview';
-
-export async function runVitePressAction(
+export async function runStarterNodeAction(
   project: OsPanelProject,
-  action: VitePressAction,
+  starterId: string,
+  actionId: string,
 ): Promise<ProjectTaskResult> {
-  if (isTauri()) return invoke('run_vitepress_action', { ...projectFileArgs(project), action });
+  if (isTauri())
+    return invoke('run_starter_node_action', { ...projectFileArgs(project), starterId, actionId });
   return { exitCode: 0, stdout: '', stderr: '', truncated: false };
 }
 
@@ -1365,34 +1374,36 @@ export async function createProject(params: CreateProjectParams): Promise<Create
   if (isTauri())
     return invoke<CreatedProject>('create_project', { params: { ...params, domain }, ...customPathArgs() });
 
+  const projectPath = `C:\\OSPanel\\home\\${domain}`;
   if (params.template && params.template !== 'empty') {
-    const { projectTemplate, starterLanguage } = await import('./projectTemplates');
+    const { projectTemplate, starterLanguage, starterText } = await import('./projectTemplates');
     const template = projectTemplate(params.template);
     const port = params.backendPort ?? 3000;
     if (template.node && (!Number.isInteger(port) || port < 1 || port > 65535))
       throw new Error('err.invalidSettingValue');
-    if (template.id === 'vitepress') {
-      const starter = template.starter;
-      const config = starter?.assets['files/.vitepress/config.ts'];
-      const locales = starter?.manifest.messages.VITEPRESS_LOCALE;
-      const language = starterLanguage(params.language ?? 'en');
-      if (config)
-        demoProjectFiles.set(
-          `C:\\OSPanel\\home\\${domain}/.vitepress/config.ts`,
-          config
-            .replace('__DOMAIN__', domain)
-            .replace('__PORT__', String(port))
-            .replace(
-              '__VITEPRESS_LOCALE__',
-              typeof locales === 'string' ? locales : (locales?.[language] ?? ''),
-            ),
-        );
+    const starter = template.starter;
+    const language = starterLanguage(params.language ?? 'en');
+    for (const path of ['.osp/tasks.ini', ...(starter?.manifest.nodeTools?.configFiles ?? [])]) {
+      const source = starter?.assets[`files/${path}`];
+      if (source === undefined) continue;
+      const variables = { DOMAIN: domain, PORT: String(port), LANGUAGE: language } as Record<string, string>;
+      const rendered = source.replace(
+        /__([A-Z_]+)__/g,
+        (token, key: string) =>
+          variables[key] ??
+          (starter?.manifest.messages[key] ? starterText(starter.manifest.messages[key], language) : token),
+      );
+      demoProjectFiles.set(`${projectPath}/${path.replace(/^\.osp\//, '')}`, rendered);
     }
     if (template.starter?.manifest.install)
       demoProjectFiles.set(
-        `C:\\OSPanel\\home\\${domain}/${template.id}.json`,
+        `${projectPath}/${template.id}.json`,
         JSON.stringify({ version: 2, status: 'pending', language: params.language ?? 'en' }),
       );
+    if (template.starter?.manifest.install?.setup && params.database && params.database.engine !== 'none') {
+      const { engine, name } = params.database;
+      demoProjectDatabases.set(projectPath, { engine, name });
+    }
     const settings = {
       http_engine: params.httpEngine ?? 'auto',
       php_engine: params.phpEngine ?? '',
@@ -1405,20 +1416,15 @@ export async function createProject(params: CreateProjectParams): Promise<Create
         : {}),
     };
     demoProjectFiles.set(
-      `C:\\OSPanel\\home\\${domain}/project.ini`,
+      `${projectPath}/project.ini`,
       `[${domain}]\n${Object.entries(settings)
         .map(([key, value]) => `${key} = ${value.replace(/\{port\}/g, String(port))}`)
         .join('\n')}\n`,
     );
-    if (template.id === 'node' || template.id === 'laravel')
-      demoProjectFiles.set(
-        `C:\\OSPanel\\home\\${domain}/tasks.ini`,
-        `[${domain}]\n${template.id === 'node' ? 'Start application = * * * * * 1 0 cmd.exe /c "osp project {host} start"' : 'Laravel scheduler = * * * * * * 0 cmd.exe /c "osp project {host} & php artisan schedule:run"'}\n`,
-      );
   }
   return {
     domain,
-    path: `C:\\OSPanel\\home\\${domain}`,
+    path: projectPath,
     http: params.httpEngine ?? 'auto',
     php: (params.phpEngine ?? 'auto').replace(/^PHP-/, ''),
     ssl: false,
@@ -1427,7 +1433,7 @@ export async function createProject(params: CreateProjectParams): Promise<Create
 
 export type RenamedProject = Pick<OsPanelProject, 'domain' | 'path'>;
 
-export type LaravelInstallProgress = {
+export type StarterInstallProgress = {
   phase:
     | 'preparing'
     | 'startingModules'
@@ -1441,7 +1447,8 @@ export type LaravelInstallProgress = {
   downloaded?: number | null;
   total?: number | null;
 };
-export type LaravelInstalled = { backupPath: string };
+export type StarterInstalled = { backupPath: string };
+export type StarterSetupInputs = Record<string, string>;
 
 export async function getProjectStarterModuleStatuses(
   project: Pick<OsPanelProject, 'domain' | 'path'>,
@@ -1456,18 +1463,20 @@ export async function getProjectStarterModuleStatuses(
 export async function installProjectStarter(
   project: OsPanelProject,
   starterId: string,
-  onProgress: (progress: LaravelInstallProgress) => void,
+  onProgress: (progress: StarterInstallProgress) => void,
   approvedModuleStarts?: string[],
-): Promise<LaravelInstalled> {
+  setupInputs?: StarterSetupInputs,
+): Promise<StarterInstalled> {
   if (!isTauri()) throw new Error('err.desktopOnly');
   const { Channel } = await import('@tauri-apps/api/core');
-  const channel = new Channel<LaravelInstallProgress>();
+  const channel = new Channel<StarterInstallProgress>();
   channel.onmessage = onProgress;
   return invoke('install_project_starter', {
     starterId,
     ...projectFileArgs(project),
     onProgress: channel,
     ...(approvedModuleStarts?.length ? { approvedModuleStarts } : {}),
+    ...(setupInputs ? { setupInputs } : {}),
   });
 }
 

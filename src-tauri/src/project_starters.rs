@@ -93,9 +93,29 @@ pub(crate) struct InstallArchive {
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checksum_url: Option<String>,
+    // Pinned SHA-256 digests for archives whose URL includes {phpVersion}.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sha256_by_php_version: BTreeMap<String, String>,
     #[serde(default)]
     pub max_archive_bytes: u64,
     pub extract: InstallExtract,
+}
+impl InstallArchive {
+    pub(crate) fn supports_php(&self, module: &str) -> bool {
+        self.sha256_by_php_version.is_empty()
+            || module
+                .strip_prefix("PHP-")
+                .is_some_and(|version| self.sha256_by_php_version.contains_key(version))
+    }
+
+    pub(crate) fn require_php(&self, module: &str) -> Result<(), CommandError> {
+        if self.supports_php(module) {
+            return Ok(());
+        }
+        let modules =
+            self.sha256_by_php_version.keys().map(|version| format!("PHP-{version}")).collect::<Vec<_>>();
+        Err(CommandError::new("err.projectTemplateModule").with("module", modules.join(" / ")))
+    }
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,6 +125,82 @@ pub(crate) struct InstallConfigFile {
     pub template: String,
     pub to: String,
 }
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum SetupFieldKind {
+    Text,
+    Identifier,
+    Email,
+    Password,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SetupField {
+    pub id: String,
+    pub label: Text,
+    pub kind: SetupFieldKind,
+    pub min_length: usize,
+    pub max_length: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<usize>,
+}
+
+// Optional setup when the project has a saved database. Only package-authored
+// arguments reach PHP; the entered values go into a private JSON request.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct InstallSetup {
+    pub database_hint: Text,
+    pub done: Text,
+    pub invalid_input: Text,
+    pub fields: Vec<SetupField>,
+    pub drivers: BTreeMap<String, String>,
+    pub command: Vec<String>,
+    pub request: serde_json::Value,
+    pub result_file: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NodeAction {
+    pub id: String,
+    pub label_key: String,
+    pub script: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_dir: Option<String>,
+    #[serde(default)]
+    pub console: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NodeTools {
+    pub min_version: (u32, u32),
+    pub dependency: String,
+    pub config_files: Vec<String>,
+    pub port_label: Text,
+    pub runtime_hint: Text,
+    pub actions: Vec<NodeAction>,
+}
+
+impl NodeTools {
+    pub(crate) fn version<'a>(&self, engine: &'a str) -> Option<&'a str> {
+        let version = engine.strip_prefix("Node-")?;
+        let mut parts = version.split('.');
+        let major = parts.next()?.parse::<u32>().ok()?;
+        let minor = parts.next()?.parse::<u32>().ok()?;
+        ((major, minor) >= self.min_version).then_some(version)
+    }
+
+    pub(crate) fn runtime_required(&self) -> CommandError {
+        let (major, minor) = self.min_version;
+        CommandError::new("err.projectTemplateModule")
+            .with("module", format!("Node.js {major}.{minor}+ (npm)"))
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct InstallConfig {
@@ -170,6 +266,8 @@ pub(crate) struct InstallConfig {
     // configured (config files without credentials are written before installation).
     #[serde(default)]
     pub config_files: Vec<InstallConfigFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<InstallSetup>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -189,6 +287,8 @@ pub(crate) struct Manifest {
     // Manifest-driven one-click installer; absent means the starter has no button.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install: Option<InstallConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_tools: Option<NodeTools>,
     pub readme_path: Option<String>,
     pub database: DatabaseOptions,
     pub project_root: String,
@@ -352,12 +452,55 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                 .config_files
                 .iter()
                 .all(|f| relative(&f.template) && relative(&f.to) && doc.assets.contains_key(&f.template))
+            && install.setup.as_ref().is_none_or(|setup| {
+                let mut ids = BTreeSet::new();
+                m.database.enabled
+                    && !m.database.engines.is_empty()
+                    && m.database.engines.iter().all(|family| setup.drivers.contains_key(family))
+                    && setup.drivers.len() <= 4
+                    && setup.drivers.values().all(|v| valid_id(v))
+                    && text_valid(&setup.database_hint)
+                    && text_valid(&setup.done)
+                    && text_valid(&setup.invalid_input)
+                    && (1..=16).contains(&setup.fields.len())
+                    && setup.fields.iter().all(|field| {
+                        valid_id(&field.id)
+                            && ids.insert(field.id.as_str())
+                            && text_valid(&field.label)
+                            && (1..=4096).contains(&field.max_length)
+                            && (1..=field.max_length).contains(&field.min_length)
+                            && field.max_bytes.is_none_or(|max| (field.min_length..=16384).contains(&max))
+                    })
+                    && (2..=32).contains(&setup.command.len())
+                    && relative(&setup.command[0])
+                    && !setup.command[0].starts_with('-')
+                    && setup
+                        .command
+                        .iter()
+                        .all(|arg| !arg.is_empty() && arg.len() <= 512 && !arg.chars().any(char::is_control))
+                    && setup.command.iter().filter(|arg| *arg == "{file}").count() == 1
+                    && setup.request.is_object()
+                    && setup.request.to_string().len() <= 16000
+                    && relative(&setup.result_file)
+            })
             && install.archive.as_ref().is_none_or(|a| {
                 url_valid(&a.url)
                     && a.checksum_url.as_deref().is_none_or(url_valid)
+                    && a.url.contains("{phpVersion}") != a.sha256_by_php_version.is_empty()
+                    && (a.sha256_by_php_version.is_empty()
+                        || (a.release.is_none() && a.checksum_url.is_none()))
+                    && a.sha256_by_php_version.len() <= 16
+                    && a.sha256_by_php_version.iter().all(|(version, digest)| {
+                        version.split_once('.').is_some_and(|(major, minor)| {
+                            [major, minor].iter().all(|part| {
+                                (1..=2).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit())
+                            })
+                        }) && digest.len() == 64
+                            && digest.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
                     && (1_000..=1_000_000_000).contains(&a.max_archive_bytes)
                     && (a.extract.from_dir.is_empty() || relative(&a.extract.from_dir))
-                    && relative(&a.extract.to)
+                    && (a.extract.to == "." || relative(&a.extract.to))
                     && a.extract.required_files.len() <= MAX_FILES
                     && a.extract.required_files.iter().all(|f| relative(f))
                     && a.release.as_ref().is_none_or(|r| {
@@ -382,6 +525,25 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
         || !text_valid(&m.description)
         || !text_valid(&m.next_step)
         || !matches!(m.http_preference.as_str(), "any" | "apache" | "nginx" | "caddy");
+    let invalid_node_tools = m.node_tools.as_ref().is_some_and(|tools| {
+        let mut ids = BTreeSet::new();
+        !m.node
+            || !valid_id(&tools.dependency)
+            || tools.config_files.is_empty()
+            || tools.config_files.len() > MAX_FILES
+            || tools.config_files.iter().any(|path| !relative(path))
+            || !text_valid(&tools.port_label)
+            || !text_valid(&tools.runtime_hint)
+            || !(1..=16).contains(&tools.actions.len())
+            || tools.actions.iter().any(|action| {
+                !valid_id(&action.id)
+                    || !ids.insert(action.id.as_str())
+                    || !valid_id(&action.script)
+                    || action.script.starts_with('-')
+                    || !m.messages.contains_key(&action.label_key)
+                    || action.output_dir.as_ref().is_some_and(|path| !relative(path))
+            })
+    });
     let group_b = has_install
         && (!m.php
             || m.node
@@ -394,9 +556,10 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
         || m.database.default_engine != "none" && !m.database.engines.contains(&m.database.default_engine)
         || m.database.sqlite_hint.as_ref().is_some_and(|v| !text_valid(v))
         || m.database.missing.as_ref().is_some_and(|v| !text_valid(v));
-    let group_c = m.install.as_ref().is_some_and(|install| {
-        !install_valid(install, m.install.as_ref().is_some_and(|a| a.archive.is_some()))
-    });
+    let group_c = invalid_node_tools
+        || m.install.as_ref().is_some_and(|install| {
+            !install_valid(install, m.install.as_ref().is_some_and(|a| a.archive.is_some()))
+        });
     let group_d = m.directories.len() > MAX_FILES
         || m.directories.iter().any(|s| !relative(s))
         || m.application_files.len() > MAX_FILES
@@ -502,10 +665,14 @@ fn read_at(dir: &Path, id: &str) -> Result<Document, CommandError> {
     }
     walk(&base, &base, &mut assets, &mut MAX_BYTES.clone())?;
     let raw = assets.remove("starter.json").ok_or_else(invalid)?;
-    let manifest: Manifest =
+    let mut manifest: Manifest =
         serde_json::from_str(raw.trim_start_matches('\u{feff}')).map_err(|_| invalid())?;
     if manifest.id != id {
         return Err(invalid());
+    }
+    // Older editable packages may predate their bundled action declaration.
+    if manifest.node && manifest.node_tools.is_none() {
+        manifest.node_tools = bundled_node_tools().remove(id);
     }
     let mut doc = Document { manifest, assets, revision: None, builtin: false };
     validate(&doc)?;
@@ -545,6 +712,29 @@ pub(crate) fn list() -> Result<Vec<Entry>, CommandError> {
     list.sort_by_key(|e| (e.document.as_ref().map(|d| d.manifest.order).unwrap_or(u32::MAX), e.id.clone()));
     Ok(list)
 }
+fn bundled_node_tools() -> BTreeMap<String, NodeTools> {
+    STARTER_ASSETS
+        .iter()
+        .filter(|(path, _)| path.ends_with("/starter.json"))
+        .filter_map(|(_, raw)| {
+            let manifest: Manifest = serde_json::from_str(raw).ok()?;
+            Some((manifest.id, manifest.node_tools?))
+        })
+        .collect()
+}
+
+pub(crate) fn project_node_tools() -> BTreeMap<String, NodeTools> {
+    let mut tools = bundled_node_tools();
+    for entry in list().unwrap_or_default() {
+        if let Some(spec) = entry.document.and_then(|doc| doc.manifest.node_tools) {
+            tools.insert(entry.id, spec);
+        } else {
+            tools.remove(&entry.id);
+        }
+    }
+    tools
+}
+
 #[tauri::command]
 pub(crate) fn list_project_starters() -> Result<Vec<Entry>, CommandError> {
     list()

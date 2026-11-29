@@ -22,6 +22,7 @@ import {
   saveProjectStarter,
 } from '../../projectStarters';
 import {
+  BUILTIN_TEMPLATES,
   DEFAULT_STARTERS,
   type ProjectStarterDocument,
   type StarterEntry,
@@ -59,7 +60,6 @@ const INSTALL_SECTIONS = [
   ['files', 'starter.configTitle'],
 ] as const;
 type InstallSection = (typeof INSTALL_SECTIONS)[number][0];
-const BUILT_IN = ['empty', 'static'] as const;
 const ENGINES = ['nginx', 'apache', 'caddy'] as const;
 const DB_ENGINES = ['sqlite', 'mysql', 'mariadb', 'postgresql'] as const;
 // Placeholders the creation engine substitutes in starter files and configurations.
@@ -201,11 +201,11 @@ export function ProjectStartersWorkspace({
     <div className="starter-catalog">
       <h3>{t('starter.builtin')}</h3>
       <div className="starter-grid">
-        {BUILT_IN.map((id) => (
+        {BUILTIN_TEMPLATES.map(({ id, name }) => (
           <Panel layout="column" key={id} className="starter-card starter-card-builtin">
             <span className="starter-card-head">
               <Lock size={14} />
-              <b>{t(`templates.${id}.name`)}</b>
+              <b>{starterText(name, lang)}</b>
             </span>
             <small>{t('starter.readonly')}</small>
           </Panel>
@@ -885,7 +885,7 @@ export function ProjectStartersWorkspace({
                   onClick={() =>
                     asset(
                       `${engine}.conf`,
-                      DEFAULT_STARTERS.find((doc) => doc.manifest.id === 'symfony')?.assets[
+                      DEFAULT_STARTERS.find((doc) => doc.assets[`${engine}.conf`])?.assets[
                         `${engine}.conf`
                       ] ?? '',
                     )

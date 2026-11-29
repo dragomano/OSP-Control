@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApplicationSetup } from '../src/components/pages/ApplicationSetup';
 import { embeddedDict, I18nContext, makeTranslator } from '../src/i18n';
 import { getProjectStarterModuleStatuses, installProjectStarter } from '../src/ospanel';
+import type { StarterInstall } from '../src/projectTemplates';
 import { DEFAULT_STARTERS } from '../src/projectTemplates';
+import type { WorkspaceDatabase } from '../src/projectWorkspace';
 
 vi.mock('../src/ospanel', () => ({
   getProjectStarterModuleStatuses: vi.fn(),
@@ -32,7 +34,12 @@ async function clickInstall(name: string) {
   await waitFor(() => expect(button).toBeEnabled());
   fireEvent.click(button);
 }
-const setup = (dirty = false, starterId: 'laravel' | 'wordpress' | 'symfony' = 'laravel') => {
+const setup = (
+  dirty = false,
+  starterId = 'laravel',
+  database?: WorkspaceDatabase,
+  install: StarterInstall | undefined = installConfig(starterId),
+) => {
   const onInstalled = vi.fn().mockResolvedValue(undefined);
   const onBusyChange = vi.fn();
   render(
@@ -40,7 +47,8 @@ const setup = (dirty = false, starterId: 'laravel' | 'wordpress' | 'symfony' = '
       <ApplicationSetup
         project={project}
         starterId={starterId}
-        install={installConfig(starterId)}
+        database={database}
+        install={install}
         status="pending"
         dirty={dirty}
         disabled={dirty}
@@ -51,6 +59,73 @@ const setup = (dirty = false, starterId: 'laravel' | 'wordpress' | 'symfony' = '
   );
   return { onInstalled, onBusyChange };
 };
+
+describe('Flarum setup', () => {
+  it('submits forum and administrator details with the saved database selected', async () => {
+    vi.mocked(installProjectStarter).mockResolvedValue({
+      backupPath: 'C:/OSPanel/backups/starters/forum.test',
+    });
+    setup(false, 'flarum', { engine: 'sqlite', name: 'forum' });
+
+    expect(screen.getByText('Saved database: SQLite · forum')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Forum title'), { target: { value: 'Example Forum' } });
+    fireEvent.change(screen.getByLabelText('Administrator username'), { target: { value: 'example_admin' } });
+    fireEvent.change(screen.getByLabelText('Administrator email'), {
+      target: { value: 'forum@example.test' },
+    });
+    fireEvent.change(screen.getByLabelText('Administrator password'), {
+      target: { value: 'Sample-password-9' },
+    });
+    await clickInstall('Install Flarum');
+
+    expect(installProjectStarter).toHaveBeenCalledWith(project, 'flarum', expect.any(Function), [], {
+      title: 'Example Forum',
+      username: 'example_admin',
+      email: 'forum@example.test',
+      password: 'Sample-password-9',
+    });
+    expect(await screen.findByText('Flarum is installed. Restart OSPanel and open the forum.')).toBeVisible();
+  });
+
+  it('keeps the browser wizard when the database is deferred', async () => {
+    vi.mocked(installProjectStarter).mockResolvedValue({
+      backupPath: 'C:/OSPanel/backups/starters/forum.test',
+    });
+    setup(false, 'flarum');
+    expect(screen.queryByLabelText('Administrator email')).toBeNull();
+    await clickInstall('Install Flarum');
+    expect(installProjectStarter).toHaveBeenCalledWith(project, 'flarum', expect.any(Function), []);
+    expect(await screen.findByText(/Flarum files installed/)).toBeVisible();
+  });
+});
+
+it('renders and submits fields for an arbitrary starter using only its manifest', async () => {
+  const install = installConfig('flarum');
+  const spec = install?.setup;
+  if (!install || !spec) throw new Error('Expected a bundled setup declaration');
+  vi.mocked(installProjectStarter).mockResolvedValue({ backupPath: 'C:/OSPanel/backups/starters/demo.test' });
+  setup(
+    false,
+    'example-app',
+    { engine: 'sqlite', name: 'site' },
+    {
+      ...install,
+      button: 'Set up example',
+      setup: {
+        ...spec,
+        done: 'Example installed',
+        fields: [{ id: 'label', label: 'Site label', kind: 'text', minLength: 1, maxLength: 50 }],
+      },
+    },
+  );
+  fireEvent.change(screen.getByLabelText('Site label'), { target: { value: 'Example site' } });
+  await clickInstall('Set up example');
+  expect(installProjectStarter).toHaveBeenCalledWith(project, 'example-app', expect.any(Function), [], {
+    label: 'Example site',
+  });
+  expect(await screen.findByText('Example installed')).toBeVisible();
+});
+
 describe('Laravel setup', () => {
   it('requires saved settings before starting Composer', () => {
     setup(true);

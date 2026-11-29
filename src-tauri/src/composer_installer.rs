@@ -1,4 +1,4 @@
-//! Shared machinery for composer-based application installers (Laravel, Symfony).
+//! Shared machinery for application installers and staged file publication.
 //! Each installer provides its own error codes, preparation checks, payload
 //! validation and post-install setup; the orchestration below is generic.
 use crate::{
@@ -23,7 +23,7 @@ fn error(code: &str) -> CommandError {
 
 pub(crate) type Snapshot = BTreeMap<PathBuf, Option<Vec<u8>>>;
 
-// Error codes an installer uses, so Laravel and Symfony keep their own wording.
+// Error codes used by the installation runner.
 #[derive(Clone, Copy)]
 pub(crate) struct Codes {
     pub(crate) install: &'static str,
@@ -218,7 +218,7 @@ pub(crate) fn composer_command(
             "--no-progress",
             "--remove-vcs",
         ]);
-    // Flex recipes must run during a Symfony install; Laravel defers scripts to artisan.
+    // The starter declares whether Composer scripts must run during extraction.
     if !scripts {
         command.arg("--no-scripts");
     }
@@ -302,25 +302,50 @@ pub(crate) fn application_url(
     project: &Path,
     domain: &str,
 ) -> Result<String, CommandError> {
-    use crate::panel_api::{dat_field, dat_string_value, parse_osp_json};
     let domain = crate::paths::normalize_project_domain(domain)?;
     let sections = parse(&fs::read_to_string(child(&child(project, ".osp")?, "project.ini")?)?)?;
     let values = sections.get(&domain).ok_or_else(|| CommandError::new(codes.not_prepared))?;
-    let system = child(root, "system")?;
-    let global = fs::read_to_string(child(&system, "program.dat")?).ok().and_then(|s| parse_osp_json(&s));
-    let defaults = global.as_ref().and_then(|json| dat_field(json, "projects"));
+    site_url(root, &domain, values)
+}
+
+fn project_http_defaults(root: &Path) -> Option<serde_json::Value> {
+    use crate::panel_api::{dat_field, parse_osp_json};
+    let system = child(root, "system").ok()?;
+    let text = fs::read_to_string(child(&system, "program.dat").ok()?).ok()?;
+    dat_field(&parse_osp_json(&text)?, "projects").cloned()
+}
+
+fn http_setting(
+    explicit: Option<&str>,
+    defaults: Option<&serde_json::Value>,
+    key: &str,
+    fallback: &str,
+) -> String {
+    use crate::panel_api::{dat_field, dat_string_value};
+    explicit
+        .filter(|value| !value.is_empty() && *value != "auto")
+        .map(str::to_owned)
+        .or_else(|| {
+            defaults
+                .and_then(|node| dat_field(node, key))
+                .map(dat_string_value)
+                .filter(|value| !value.is_empty() && value != "auto")
+        })
+        .unwrap_or_else(|| fallback.into())
+}
+
+pub(crate) fn project_tls_enabled(root: &Path, explicit: Option<&str>) -> bool {
+    http_setting(explicit, project_http_defaults(root).as_ref(), "tls_enabled", "on") != "off"
+}
+
+pub(crate) fn site_url(
+    root: &Path,
+    domain: &str,
+    values: &std::collections::BTreeMap<String, String>,
+) -> Result<String, CommandError> {
+    let defaults = project_http_defaults(root);
     let setting = |key: &str, fallback: &str| {
-        values
-            .get(key)
-            .filter(|v| !v.is_empty() && v.as_str() != "auto")
-            .cloned()
-            .or_else(|| {
-                defaults
-                    .and_then(|node| dat_field(node, key))
-                    .map(dat_string_value)
-                    .filter(|v| !v.is_empty() && v != "auto")
-            })
-            .unwrap_or_else(|| fallback.into())
+        http_setting(values.get(key).map(String::as_str), defaults.as_ref(), key, fallback)
     };
     let tls = setting("tls_enabled", "on") != "off";
     let scheme = if tls { "https" } else { "http" };
@@ -396,10 +421,11 @@ pub(crate) fn publish_project(
     Ok(())
 }
 
-// The whole one-click installation: prepare, run composer in isolation, verify the
+// The whole one-click installation: prepare, run the installer in isolation, verify the
 // payload, set the application up, re-check for conflicts, then swap directories
 // with an exact backup and rollback. kind names the marker (".osp/<kind>.json")
 // and the backup folder prefix.
+// Setup reports whether it initialized a server database, which survives a failed file transfer.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn install_application(
     kind: &str,
@@ -411,7 +437,7 @@ pub(crate) fn install_application(
     payload: impl Fn(&Path) -> Result<PathBuf, CommandError>,
     runner: impl FnOnce(&Path, &str) -> Result<(), CommandError>,
     publishing: impl FnOnce(),
-    setup: impl FnOnce(&Path, &str, &Path) -> Result<(), CommandError>,
+    setup: impl FnOnce(&Path, &str, &Path) -> Result<bool, CommandError>,
 ) -> Result<Installed, CommandError> {
     let (dir, php, original) = prepared(root, domain, base_dir)?;
     let temp = ensure_dir(root, "temp")?;
@@ -421,13 +447,16 @@ pub(crate) fn install_application(
     fs::create_dir(&stage)?;
     let stage = child(&temp, &name)?;
     let mut retain = false;
+    let mut server_configured = false;
     let result = (|| {
         runner(&stage, &php)?;
         let application = payload(&stage)?;
         if prepared(root, domain, base_dir)?.2 != original {
             return Err(CommandError::new(codes.conflict));
         }
-        setup(&application, &php, &dir)?;
+        let backups = ensure_dir(&ensure_dir(root, "backups")?, "starters")?;
+        let backup = child(&backups, &format!("{kind}-{domain}-{nonce}"))?;
+        server_configured = setup(&application, &php, &dir)?;
         let mut expected = original.clone();
         let after_setup = snapshot(&dir)?;
         if let Some(value) = after_setup.get(Path::new(".osp/database.json")) {
@@ -451,8 +480,6 @@ pub(crate) fn install_application(
         if current != dir || current_php != php || files != expected {
             return Err(CommandError::new(codes.conflict));
         }
-        let backups = ensure_dir(&ensure_dir(root, "backups")?, "starters")?;
-        let backup = child(&backups, &format!("{kind}-{domain}-{nonce}"))?;
         // Retain a recovery record if a process interruption occurs during the final pair of moves.
         fs::write(stage.join("recovery.json"), serde_json::to_vec(&serde_json::json!({
             "project": external_path(&dir), "backup": external_path(&backup), "application": external_path(&application)
@@ -465,6 +492,10 @@ pub(crate) fn install_application(
         }
         Ok(Installed { backup_path: external_path(&backup).to_string_lossy().into_owned() })
     })();
+    if server_configured && result.is_err() && !retain {
+        return Err(CommandError::new("err.installPublishWithDatabase")
+            .with("staging", external_path(&stage).to_string_lossy()));
+    }
     if !retain
         && stage.parent() == Some(temp.as_path())
         && child(&temp, &name).is_ok_and(|path| path == stage)

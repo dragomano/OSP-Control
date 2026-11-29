@@ -7,6 +7,7 @@ use crate::{
     project_modules,
     project_starters::{self, Document, InstallArchive, InstallConfig},
     project_workspace::{base, child, parse},
+    starter_setup,
 };
 use reqwest::{
     StatusCode,
@@ -48,11 +49,11 @@ fn starter_modules(
     root: &Path,
     domain: &str,
     base_dir: &str,
-    starter_id: &str,
+    doc: &Document,
 ) -> Result<(String, String, Option<Database>), CommandError> {
     let domain = crate::paths::normalize_project_domain(domain)?;
     let dir = base(root, &domain, base_dir)?;
-    if state(&dir, starter_id).as_deref() != Some("pending") {
+    if state(&dir, &doc.manifest.id).as_deref() != Some("pending") {
         return Err(error("err.installNotPrepared"));
     }
     let mut sections = crate::project_workspace::sections_at(&dir)?;
@@ -62,6 +63,9 @@ fn starter_modules(
         Some(engine) => engine.into(),
     };
     let php = values.remove("php_engine").unwrap_or_default();
+    if let Some(archive) = &install_of(doc)?.archive {
+        archive.require_php(&php)?;
+    }
     crate::projects::validate_starter_engines(root, &http, &php)?;
     Ok((http, php, crate::project_database::read(&dir)?))
 }
@@ -74,8 +78,9 @@ pub(crate) fn project_starter_module_statuses(
     custom_path: Option<String>,
 ) -> Result<BTreeMap<String, String>, CommandError> {
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
-    install_of(&project_starters::load(&starter_id)?)?;
-    let (http, php, db) = starter_modules(&root, &domain, &base_dir, &starter_id)?;
+    let doc = project_starters::load(&starter_id)?;
+    install_of(&doc)?;
+    let (http, php, db) = starter_modules(&root, &domain, &base_dir, &doc)?;
     Ok(project_modules::statuses(&root, &project_modules::required(&http, &php, db.as_ref())))
 }
 
@@ -267,9 +272,8 @@ fn connection_values(
     if db.engine == "sqlite" {
         let dir = install.sqlite_dir.as_deref().unwrap_or("var");
         let name = format!("{}.sqlite", db.name);
-        let dir = child(&child(application, dir)?, &name)?;
-        fs::OpenOptions::new().write(true).create_new(true).open(&dir)?;
-        values.extend(sqlite_values(project, install.sqlite_dir.as_deref().unwrap_or("var"), &name));
+        create_sqlite_file(application, dir, &db.name)?;
+        values.extend(sqlite_values(project, dir, &name));
     } else if db.engine.starts_with("PostgreSQL-") {
         values.push((
             "dbUrl",
@@ -298,7 +302,7 @@ fn connection_values(
     Ok(values)
 }
 
-fn chain_dir(base: &Path, relative: &str) -> Result<PathBuf, CommandError> {
+pub(crate) fn chain_dir(base: &Path, relative: &str) -> Result<PathBuf, CommandError> {
     let mut current = base.to_path_buf();
     // Empty segments arise from an empty relative path or double slashes;
     // child(parent, "") would validate parent against itself and fail.
@@ -306,6 +310,13 @@ fn chain_dir(base: &Path, relative: &str) -> Result<PathBuf, CommandError> {
         current = child(&current, part)?;
     }
     Ok(current)
+}
+
+pub(crate) fn create_sqlite_file(application: &Path, dir: &str, name: &str) -> Result<String, CommandError> {
+    let name = format!("{name}.sqlite");
+    let path = child(&chain_dir(application, dir)?, &name)?;
+    fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    Ok(format!("{dir}/{name}"))
 }
 
 // Applies the manifest environment maps to the application .env file, keeps the
@@ -466,8 +477,8 @@ fn setup_with_console(
     if connection.is_some() {
         run_console(&install.console_with_db)?;
     }
-    // Preserve changes made by console commands (for example Laravel's APP_KEY),
-    // replacing only manifest-managed values that contained staged SQLite paths.
+    // Preserve values written by console commands and replace staged SQLite paths
+    // only in the environment variables managed by the manifest.
     if write_env {
         if let Some(connection) = &connection {
             if connection.db.engine == "sqlite" {
@@ -823,7 +834,9 @@ fn extract_archive(
 ) -> Result<PathBuf, CommandError> {
     composer_installer::progress(channel, "extracting", String::new());
     validate_zip(path, &archive.extract.from_dir, archive.max_archive_bytes.saturating_mul(3))?;
-    crate::update_files::extract(path, unpacked).map_err(|_| error("err.installArchive"))?;
+    // Bundled Composer dependencies can exceed the module extractor's 10,000-entry cap.
+    crate::update_files::extract_selected(path, unpacked, 20_000, 800_000_000, |_| true)
+        .map_err(|_| error("err.installArchive"))?;
     let source = chain_dir(unpacked, &archive.extract.from_dir)?;
     for path in &archive.extract.required_files {
         if !chain_dir(&source, path)?.is_file() {
@@ -837,6 +850,10 @@ fn extract_archive(
 }
 
 fn place_archive(stage: &Path, source: &Path, archive: &InstallArchive) -> Result<(), CommandError> {
+    if archive.extract.to == "." {
+        fs::rename(source, child(stage, "application")?)?;
+        return Ok(());
+    }
     let application = composer_installer::ensure_dir(stage, "application")?;
     let parts: Vec<&str> = archive.extract.to.split('/').collect();
     let mut target = application.clone();
@@ -851,13 +868,17 @@ fn place_archive(stage: &Path, source: &Path, archive: &InstallArchive) -> Resul
 fn run_archive(
     stage: &Path,
     doc: &Document,
+    php: &str,
     client: &Client,
     cache_root: Option<&Path>,
     channel: &Channel<Progress>,
 ) -> Result<(), CommandError> {
     let archive = install_of(doc)?.archive.as_ref().ok_or_else(|| error("err.installNotPrepared"))?;
+    archive.require_php(php)?;
     composer_installer::progress(channel, "downloading", String::new());
-    let mut url = archive.url.clone();
+    let version = php.strip_prefix("PHP-").unwrap_or_default();
+    let source_url = archive.url.replace("{phpVersion}", version);
+    let mut url = source_url.clone();
     let mut checksum_url = archive.checksum_url.clone();
     if let Some(release) = &archive.release {
         let catalog = fetch_small(client, &release.url, 1_048_576)?;
@@ -867,8 +888,11 @@ fn run_archive(
         url = url.replace("{version}", &version);
         checksum_url = checksum_url.map(|url| url.replace("{version}", &version));
     }
-    let expected = checksum_url.as_deref().map(|url| fetch_checksum(client, url)).transpose()?;
-    let cache = cache_root.and_then(|base| ArchiveCache::new(base, &archive.url).ok());
+    let expected = match archive.sha256_by_php_version.get(version) {
+        Some(digest) => Some((digest.clone(), "sha256")),
+        None => checksum_url.as_deref().map(|url| fetch_checksum(client, url)).transpose()?,
+    };
+    let cache = cache_root.and_then(|base| ArchiveCache::new(base, &source_url).ok());
     let mut download = None;
     if let Some(cache) = &cache
         && let Some((receipt, fresh)) = cache.lookup(&url, archive.max_archive_bytes)
@@ -933,13 +957,14 @@ pub(crate) async fn install_project_starter(
     custom_path: Option<String>,
     on_progress: Channel<Progress>,
     approved_module_starts: Option<Vec<String>>,
+    setup_inputs: Option<starter_setup::Inputs>,
 ) -> Result<Installed, CommandError> {
     let cache_root = app.path().app_cache_dir().ok();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = crate::module_updates::mutation()?;
         let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
         let doc = project_starters::load(&starter_id)?;
-        install_of(&doc)?;
+        let install = install_of(&doc)?;
         composer_installer::progress(&on_progress, "preparing", String::new());
         composer_installer::install_application(
             &doc.manifest.id,
@@ -950,10 +975,11 @@ pub(crate) async fn install_project_starter(
             |root, domain, base_dir| prepared(root, domain, base_dir, &doc),
             |stage| payload(stage, &doc),
             |stage, php| {
-                let (http, selected_php, db) = starter_modules(&root, &domain, &base_dir, &doc.manifest.id)?;
+                let (http, selected_php, db) = starter_modules(&root, &domain, &base_dir, &doc)?;
                 if php != selected_php {
                     return Err(error("err.installConflict"));
                 }
+                starter_setup::validate(install.setup.as_ref(), db.as_ref(), setup_inputs.as_ref())?;
                 let approved = approved_module_starts.as_deref().unwrap_or_default();
                 if !approved.is_empty() {
                     composer_installer::progress(&on_progress, "startingModules", String::new());
@@ -965,14 +991,27 @@ pub(crate) async fn install_project_starter(
                     approved,
                 )?;
                 composer_installer::progress(&on_progress, "preparing", String::new());
-                if doc.manifest.install.as_ref().is_some_and(|install| install.archive.is_some()) {
-                    run_archive(stage, &doc, &https_client()?, cache_root.as_deref(), &on_progress)
+                if install.archive.is_some() {
+                    run_archive(stage, &doc, php, &https_client()?, cache_root.as_deref(), &on_progress)
                 } else {
                     run_composer(&root, php, stage, &doc, &on_progress)
                 }
             },
             || composer_installer::progress(&on_progress, "publishing", String::new()),
-            |application, php, dir| setup(&root, &dir, &domain, application, php, &doc, &on_progress),
+            |application, php, dir| match (install.setup.as_ref(), setup_inputs.as_ref()) {
+                (Some(spec), Some(inputs)) => starter_setup::configure(
+                    &root,
+                    dir,
+                    &domain,
+                    application,
+                    php,
+                    spec,
+                    install.sqlite_dir.as_deref().unwrap_or("var"),
+                    inputs,
+                    &on_progress,
+                ),
+                _ => setup(&root, dir, &domain, application, php, &doc, &on_progress).map(|()| false),
+            },
         )
     })
     .await
@@ -1016,7 +1055,7 @@ mod tests {
                 |stage| payload(stage, doc),
                 runner,
                 || {},
-                |_, _, _| Ok(()),
+                |_, _, _| Ok(false),
             )
         }
     }
@@ -1198,6 +1237,7 @@ mod tests {
                         fs::write(app.join(".env"), format!("{env}\nAPP_KEY=synthetic-key\n"))?;
                         Ok(())
                     })
+                    .map(|()| false)
                 },
             )
             .unwrap();
@@ -1408,8 +1448,124 @@ mod tests {
         let stage = composer_installer::ensure_dir(&f.root, stage_name).unwrap();
         let client = Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
         let channel = Channel::<Progress>::new(|_| Ok(()));
-        run_archive(&stage, doc, &client, Some(&f.root), &channel).unwrap();
+        run_archive(&stage, doc, "PHP-8.3", &client, Some(&f.root), &channel).unwrap();
         fs::read_to_string(stage.join("application/public/index.php")).unwrap()
+    }
+
+    #[test]
+    fn flarum_verifies_the_matching_archive_and_installs_at_the_project_root() {
+        let f = Fixture::new("flarum", "en");
+        let mut doc = project_starters::load("flarum").unwrap();
+        let archive = doc.manifest.install.as_mut().unwrap().archive.as_mut().unwrap();
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for path in &archive.extract.required_files {
+            zip.start_file(path, zip::write::SimpleFileOptions::default()).unwrap();
+            let contents = match path.as_str() {
+                "composer.json" => r#"{"name":"flarum/flarum"}"#,
+                "public/index.php" => "<?php require '../site.php';",
+                _ => "",
+            };
+            zip.write_all(contents.as_bytes()).unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+        let digest = hex(&Sha256::digest(&bytes));
+        let (base, server) = archive_server(vec![
+            ("/php8.3.zip", 200, "", b"wrong archive".to_vec()),
+            ("/php8.3.zip", 200, "", bytes),
+        ]);
+        archive.url = format!("{base}/php{{phpVersion}}.zip");
+        archive.sha256_by_php_version.insert("8.3".into(), digest);
+        let client = Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+        let channel = Channel::<Progress>::new(|_| Ok(()));
+        let install = || f.install(&doc, |stage, php| run_archive(stage, &doc, php, &client, None, &channel));
+        let stage = composer_installer::ensure_dir(&f.root, "unsupported-php").unwrap();
+        let error = run_archive(&stage, &doc, "PHP-8.2", &client, None, &channel).unwrap_err();
+        assert_eq!(error.code, "err.projectTemplateModule");
+
+        assert_eq!(install().unwrap_err().code, "err.installChecksum");
+        assert_eq!(state(&f.project, "flarum").as_deref(), Some("pending"));
+
+        install().unwrap();
+        server.join().unwrap();
+        assert!(f.project.join("site.php").is_file());
+        assert!(f.project.join("vendor/autoload.php").is_file());
+        assert!(f.project.join("public/.htaccess").is_file());
+        assert!(f.project.join(".osp/flarum-readme.md").is_file());
+        assert_eq!(state(&f.project, "flarum").as_deref(), Some("installed"));
+    }
+
+    #[test]
+    #[ignore = "Requires the official PHP 8.5 Flarum ZIP and a PHP 8.5 runtime with php.ini"]
+    fn flarum_configures_the_saved_sqlite_database_with_inherited_https() {
+        let zip = PathBuf::from(std::env::var_os("OSP_CONTROL_FLARUM_ARCHIVE").unwrap());
+        let php = PathBuf::from(std::env::var_os("OSP_CONTROL_FLARUM_PHP").unwrap());
+        let f = Fixture::new("flarum", "en");
+        let mut doc = project_starters::load("flarum").unwrap();
+        doc.manifest.id = "example-forum".into();
+        fs::rename(f.project.join(".osp/flarum.json"), f.project.join(".osp/example-forum.json")).unwrap();
+        project_starters::validate(&doc).unwrap();
+        let ini = f.project.join(".osp/project.ini");
+        fs::write(&ini, fs::read_to_string(&ini).unwrap().replace("PHP-8.3", "PHP-8.5")).unwrap();
+        let module = f.root.join("modules/PHP-8.5");
+        fs::create_dir_all(&module).unwrap();
+        for entry in fs::read_dir(&php).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_file() {
+                fs::copy(&path, module.join(path.file_name().unwrap())).unwrap();
+            }
+        }
+        fs::create_dir(f.root.join("system")).unwrap();
+        fs::write(f.root.join("system/program.dat"), r#"{"_children":[{"key":"projects","value":{"_children":[{"key":"tls_enabled","value":{"_value":true}},{"key":"https_port","value":{"_value":8443}}]}}]}"#).unwrap();
+        let db: Database =
+            serde_json::from_value(serde_json::json!({ "engine": "sqlite", "name": "forum" })).unwrap();
+        for (file, content) in crate::project_database::files(&db).unwrap() {
+            fs::write(f.project.join(file), content).unwrap();
+        }
+        let forum = serde_json::from_value(serde_json::json!({
+            "title": "Example Forum",
+            "username": "example_admin",
+            "email": "forum@example.test",
+            "password": "Sample-password-9",
+        }))
+        .unwrap();
+        let install = doc.manifest.install.as_ref().unwrap();
+        let archive = install.archive.as_ref().unwrap();
+        starter_setup::validate(install.setup.as_ref(), Some(&db), Some(&forum)).unwrap();
+        let channel = Channel::<Progress>::new(|_| Ok(()));
+        composer_installer::install_application(
+            &doc.manifest.id,
+            &CODES,
+            &f.root,
+            "site.test",
+            f.project.to_str().unwrap(),
+            |root, domain, base_dir| prepared(root, domain, base_dir, &doc),
+            |stage| payload(stage, &doc),
+            |stage, _| {
+                let source = extract_archive(&zip, &child(stage, "unpacked")?, archive, &channel)?;
+                place_archive(stage, &source, archive)
+            },
+            || {},
+            |application, php, dir| {
+                starter_setup::configure(
+                    &f.root,
+                    dir,
+                    "site.test",
+                    application,
+                    php,
+                    install.setup.as_ref().unwrap(),
+                    install.sqlite_dir.as_deref().unwrap(),
+                    &forum,
+                    &channel,
+                )
+            },
+        )
+        .unwrap();
+        let config = fs::read_to_string(f.project.join("config.php")).unwrap();
+        assert!(config.contains("'url' => 'https://site.test:8443'"));
+        assert!(config.contains("'database' => 'storage/forum.sqlite'"));
+        assert!(fs::metadata(f.project.join("storage/forum.sqlite")).unwrap().len() > 0);
+        assert!(!f.project.join("setup-request.json").exists());
+        assert_eq!(state(&f.project, &doc.manifest.id).as_deref(), Some("installed"));
     }
 
     #[test]
@@ -1576,7 +1732,9 @@ mod tests {
                 Ok(())
             },
             || {},
-            |application, php, dir| setup(&f.root, dir, "site.test", application, php, &doc, &channel),
+            |application, php, dir| {
+                setup(&f.root, dir, "site.test", application, php, &doc, &channel).map(|()| false)
+            },
         )
         .unwrap_or_else(|e| panic!("production install failed: {e:?}"));
         assert_eq!(state(&f.project, "smf").as_deref(), Some("installed"));
@@ -1605,9 +1763,11 @@ mod tests {
             f.project.to_str().unwrap(),
             |root, domain, base_dir| prepared(root, domain, base_dir, &doc),
             |stage| payload(stage, &doc),
-            |stage, _| run_archive(stage, &doc, &https_client()?, Some(&f.root), &channel),
+            |stage, php| run_archive(stage, &doc, php, &https_client()?, Some(&f.root), &channel),
             || {},
-            |application, php, dir| setup(&f.root, dir, "site.test", application, php, &doc, &channel),
+            |application, php, dir| {
+                setup(&f.root, dir, "site.test", application, php, &doc, &channel).map(|()| false)
+            },
         )
         .unwrap_or_else(|e| panic!("live SMF install failed: {e:?}"));
         assert_eq!(state(&f.project, "smf").as_deref(), Some("installed"));

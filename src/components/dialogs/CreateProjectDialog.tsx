@@ -15,6 +15,8 @@ import { modulesNeedingStart, preferRunningModules } from '../../projectModuleSt
 import { listProjectStarters } from '../../projectStarters';
 import {
   BUILTIN_TEMPLATES,
+  compatibleStarterNodeEngines,
+  compatibleStarterPhpEngines,
   PROJECT_TEMPLATES,
   type ProjectTemplate,
   type ProjectTemplateId,
@@ -65,8 +67,8 @@ function DatabaseEngineSelect({
   );
 }
 
-// Prefers the starter's declared default database family (for example "mysql" for
-// SMF) when one of its installed modules is available; otherwise returns "" so the
+// Prefers the starter's declared default database family when one of its modules
+// is installed; otherwise returns "" so the
 // caller falls back to the best-installed engine across all allowed families.
 function preferredDatabaseEngine(template: ProjectTemplate, engines: string[]): string {
   const family = template.starter?.manifest.database.defaultEngine;
@@ -79,14 +81,6 @@ function preferredDatabaseEngine(template: ProjectTemplate, engines: string[]): 
   if (!start) return '';
   const match = engines.filter((engine) => engine.startsWith(start));
   return match.length ? preferredTemplateEngine(match, '') : '';
-}
-
-function compatibleNodeEngines(template: ProjectTemplateId, engines: string[]): string[] {
-  if (template !== 'vitepress') return engines;
-  return engines.filter((engine) => {
-    const [, major, minor] = /^Node-(\d+)\.(\d+)\./.exec(engine) ?? [];
-    return Number(major) > 22 || (Number(major) === 22 && Number(minor) >= 12);
-  });
 }
 
 export function CreateProjectDialog({
@@ -118,9 +112,10 @@ export function CreateProjectDialog({
   const [templates, setTemplates] = useState(PROJECT_TEMPLATES);
   const template = templates.find((item) => item.id === templateId) ?? projectTemplate('empty');
   const filePaths = starterFilePaths(template, lang);
-  const vitepress = templateId === 'vitepress' ? template.starter?.manifest : undefined;
-  const portLabel = starterText(vitepress?.messages.VITEPRESS_PORT, lang) || t('templates.backendPort');
-  const nodeEngines = compatibleNodeEngines(templateId, options?.nodeEngines ?? []);
+  const nodeTools = template.starter?.manifest.nodeTools;
+  const portLabel = starterText(nodeTools?.portLabel, lang) || t('templates.backendPort');
+  const nodeEngines = compatibleStarterNodeEngines(template, options?.nodeEngines ?? []);
+  const phpEngines = compatibleStarterPhpEngines(template, options?.phpEngines ?? []);
   useEffect(() => {
     void listProjectStarters()
       .then((entries) =>
@@ -181,7 +176,7 @@ export function CreateProjectDialog({
   const missingModule =
     templateId !== 'empty' && options
       ? unavailable(httpEngine, options.httpEngines) ||
-        (template.php && unavailable(phpEngine, options.phpEngines)) ||
+        (template.php && unavailable(phpEngine, phpEngines)) ||
         (template.node && unavailable(nodeEngine, nodeEngines))
       : false;
   const validPort =
@@ -206,7 +201,18 @@ export function CreateProjectDialog({
     try {
       const available = await getProjectModuleOptions();
       setOptions(available);
-      const refreshed = compatibleNodeEngines(templateId, available.nodeEngines);
+      if (template.starter?.manifest.install?.archive?.sha256ByPhpVersion) {
+        const compatible = compatibleStarterPhpEngines(template, available.phpEngines);
+        setPhpEngine((current) =>
+          compatible.includes(current)
+            ? current
+            : preferredTemplateEngine(
+                preferRunningModules(compatible, available.moduleStatuses),
+                globalEngines?.phpEngine,
+              ),
+        );
+      }
+      const refreshed = compatibleStarterNodeEngines(template, available.nodeEngines);
       setNodeEngine((current) =>
         refreshed.includes(current) || current === 'auto'
           ? current
@@ -270,7 +276,7 @@ export function CreateProjectDialog({
         ? 'auto'
         : next.php
           ? preferredTemplateEngine(
-              preferRunningModules(options.phpEngines, statuses),
+              preferRunningModules(compatibleStarterPhpEngines(next, options.phpEngines), statuses),
               globalEngines?.phpEngine,
             )
           : '',
@@ -279,7 +285,10 @@ export function CreateProjectDialog({
       id === 'empty'
         ? 'auto'
         : next.node
-          ? preferredTemplateEngine(compatibleNodeEngines(id, options.nodeEngines), globalEngines?.nodeEngine)
+          ? preferredTemplateEngine(
+              compatibleStarterNodeEngines(next, options.nodeEngines),
+              globalEngines?.nodeEngine,
+            )
           : '',
     );
   };
@@ -320,7 +329,7 @@ export function CreateProjectDialog({
       });
 
       onCreated(created);
-      if (hasDatabase || templateId === 'vitepress') onConfigure?.(created);
+      if (hasDatabase || nodeTools) onConfigure?.(created);
       const domain = displayProjectDomain(created.domain);
       // Starter packages carry their own created message; the generic fallback stays in the dictionary.
       const message = template.starter
@@ -419,22 +428,14 @@ export function CreateProjectDialog({
                   disabled={refreshing}
                   options={templates.map((template) => ({
                     value: template.id,
-                    label: template.starter
-                      ? starterText(template.starter.manifest.name, lang)
-                      : t(`templates.${template.id}.name`),
+                    label: starterText(template.name, lang),
                   }))}
                   onChange={selectTemplate}
                 />
               </div>
               <section className="project-template-preview" aria-label={t('templates.preview')}>
                 <p>
-                  <PathText
-                    text={
-                      template.starter
-                        ? starterText(template.starter.manifest.description, lang)
-                        : t(`templates.${templateId}.description`)
-                    }
-                  />
+                  <PathText text={starterText(template.description, lang)} />
                 </p>
                 {templateId !== 'empty' && (
                   <>
@@ -448,11 +449,7 @@ export function CreateProjectDialog({
                         <dd>{template.webRoot}</dd>
                       </div>
                     </dl>
-                    <p className="template-next-step">
-                      {template.starter
-                        ? starterText(template.starter.manifest.nextStep, lang)
-                        : t(`templates.${templateId}.next`)}
-                    </p>
+                    <p className="template-next-step">{starterText(template.nextStep, lang)}</p>
                   </>
                 )}
                 <details>
@@ -489,7 +486,7 @@ export function CreateProjectDialog({
                 <ModuleSelect
                   label={t('workspace.phpEngine')}
                   value={phpEngine}
-                  options={options.phpEngines}
+                  options={phpEngines}
                   optionLabel={moduleLabel}
                   autoLabel={defaultLabel(globalEngines?.phpEngine ?? '')}
                   includeAuto={templateId === 'empty'}
@@ -521,8 +518,7 @@ export function CreateProjectDialog({
                   <p role="alert">
                     {options.nvmAvailable === false
                       ? t('templates.node.nvmMissing')
-                      : starterText(vitepress?.messages.VITEPRESS_NODE_REQUIRED, lang) ||
-                        t('templates.node.missing')}
+                      : starterText(nodeTools?.runtimeHint, lang) || t('templates.node.missing')}
                   </p>
                   {options.nvmAvailable !== false && <code>osp node install lts</code>}
                   <Actions className="row-actions">
@@ -580,8 +576,10 @@ export function CreateProjectDialog({
                         <p className="modal-hint">
                           <PathText
                             text={
-                              starterText(template.starter?.manifest.database.sqliteHint, lang) ||
-                              t('projectDb.sqliteHint', { path: `database/${dbName}.sqlite` })
+                              starterText(template.starter?.manifest.database.sqliteHint, lang).replace(
+                                '{name}',
+                                dbName,
+                              ) || t('projectDb.sqliteHint', { path: `database/${dbName}.sqlite` })
                             }
                           />
                         </p>

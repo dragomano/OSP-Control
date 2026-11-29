@@ -1,0 +1,16 @@
+{
+  "name": {
+    "en": "Empty project",
+    "ru": "Пустой проект",
+    "uk": "Порожній проєкт",
+    "be": "Пусты праект",
+    "es": "Proyecto vacío"
+  },
+  "description": {
+    "en": "Only .osp/project.ini is created. Add your application files and configure the directories yourself.",
+    "ru": "Будет создан только .osp/project.ini. Добавьте файлы приложения и настройте каталоги самостоятельно.",
+    "uk": "Буде створено лише .osp/project.ini. Додайте файли застосунку й налаштуйте каталоги самостійно.",
+    "be": "Будзе створаны толькі .osp/project.ini. Дадайце файлы праграмы і наладзьце каталогі самастойна.",
+    "es": "Solo se crea .osp/project.ini. Añade los archivos de la aplicación y configura los directorios."
+  }
+}

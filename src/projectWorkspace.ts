@@ -2,6 +2,8 @@ import { displayProjectDomain, normalizeProjectDomain } from './projectDomain';
 
 export const PROJECT_ENGINES_UPDATED_EVENT = 'osp-project-engines-updated';
 
+export type WorkspaceDatabase = { engine: string; name: string };
+
 export type ProjectWorkspace = {
   baseDir: string;
   content: string | null;
@@ -9,9 +11,11 @@ export type ProjectWorkspace = {
   // Environment files and starter configuration shown in the "Application files" tab.
   applicationFiles?: string[];
   readme?: string | null;
-  // Installer marker states by starter kind ("laravel", "wordpress", "symfony").
+  // Installer marker states by starter ID.
   installers?: Record<string, 'pending' | 'installed' | null>;
-  vitepress?: boolean;
+  database?: WorkspaceDatabase | null;
+  siteUrl?: string | null;
+  nodeStarterId?: string | null;
 };
 export type ProjectFileSave = { content: string; backupPath: string | null };
 export type ProjectDomainSettings = { domain: string; values: Record<string, string> };

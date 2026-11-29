@@ -40,6 +40,7 @@ mod services;
 mod settings;
 mod shell;
 mod starter_install;
+mod starter_setup;
 mod update_files;
 mod update_sources;
 
@@ -298,7 +299,7 @@ fn main() {
             project_workspace::read_project_file,
             project_workspace::save_project_file,
             project_tasks::run_project_task,
-            project_tasks::run_vitepress_action,
+            project_tasks::run_starter_node_action,
             project_workspace::read_project_menu,
             project_workspace::write_project_menu,
             projects::write_project_settings,

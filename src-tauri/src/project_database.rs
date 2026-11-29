@@ -120,7 +120,13 @@ pub(crate) struct Connection {
 fn quote_option(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
-fn client(root: &Path, stage: &Path, db: &Database, host: &str, port: u16) -> Result<Command, CommandError> {
+fn client(
+    root: &Path,
+    stage: &Path,
+    connection: &Connection,
+    database: Option<&str>,
+) -> Result<Command, CommandError> {
+    let Connection { db, host, port } = connection;
     if !engines(root).contains(&db.engine) {
         return Err(error("err.projectDatabaseModule"));
     }
@@ -153,14 +159,8 @@ fn client(root: &Path, stage: &Path, db: &Database, host: &str, port: u16) -> Re
     let mut command = hidden_command(external_path(&tool));
     if postgres {
         command
-            .args([
-                "--no-psqlrc",
-                "--no-password",
-                "--tuples-only",
-                "--no-align",
-                "--set=ON_ERROR_STOP=1",
-                "--dbname=postgres",
-            ])
+            .args(["--no-psqlrc", "--no-password", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1"])
+            .arg(format!("--dbname={}", database.unwrap_or("postgres")))
             .arg(format!("--username={}", db.username))
             .env("PGPASSFILE", external_path(&credentials));
         for key in [
@@ -189,19 +189,33 @@ fn client(root: &Path, stage: &Path, db: &Database, host: &str, port: u16) -> Re
 fn query(
     root: &Path,
     stage: &Path,
-    db: &Database,
-    host: &str,
-    port: u16,
+    connection: &Connection,
+    database: Option<&str>,
     sql: &str,
 ) -> Result<String, CommandError> {
-    let mut command = client(root, stage, db, host, port)?;
-    command.arg(if db.engine.starts_with("PostgreSQL-") { "--command" } else { "--execute" }).arg(sql);
+    let mut command = client(root, stage, connection, database)?;
+    command
+        .arg(if connection.db.engine.starts_with("PostgreSQL-") { "--command" } else { "--execute" })
+        .arg(sql);
     let result = crate::module_releases::run(&mut command);
     let _ = fs::remove_file(child(stage, "database-credentials")?);
     // Never return client output: it may repeat connection credentials or SQL values.
     result
         .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
         .map_err(|_| error("err.projectDatabaseConnect"))
+}
+
+pub(crate) fn require_empty(root: &Path, stage: &Path, connection: &Connection) -> Result<(), CommandError> {
+    let db = &connection.db;
+    let (database, sql) = if db.engine.starts_with("PostgreSQL-") {
+        (Some(db.name.as_str()), "SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') LIMIT 1;".into())
+    } else {
+        (None, format!("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{}' LIMIT 1;", db.name))
+    };
+    if query(root, stage, connection, database, &sql)?.is_empty() {
+        return Ok(());
+    }
+    Err(error("err.installDatabaseNotEmpty").with("name", &db.name))
 }
 fn ensure_database(
     db: &Database,
@@ -243,7 +257,8 @@ pub(crate) fn provision(
         return Err(error("err.projectDatabaseStopped").with("module", &db.engine));
     }
     let endpoint = module_endpoint(root, &db, &profile)?;
-    ensure_database(&db, |sql| query(root, stage, &db, &endpoint.host, endpoint.port, sql))?;
+    let mut connection = Connection { db: db.clone(), host: endpoint.host, port: endpoint.port };
+    ensure_database(&db, |sql| query(root, stage, &connection, None, sql))?;
     if !db.created {
         if read(project)?.as_ref() != Some(&db) {
             return Err(error("err.projectWorkspaceConflict"));
@@ -261,7 +276,8 @@ pub(crate) fn provision(
         drop(file);
         fs::rename(temp, path)?;
     }
-    Ok(Some(Connection { db, host: endpoint.host, port: endpoint.port }))
+    connection.db = db;
+    Ok(Some(connection))
 }
 // Resolves the listening endpoint of a running database module from its own config.
 pub(crate) fn module_endpoint(
@@ -308,7 +324,8 @@ pub(crate) fn create_database(root: &Path, db: &Database) -> Result<(), CommandE
         crate::paths::unix_now()
     ));
     fs::create_dir(&stage)?;
-    let result = ensure_database(db, |sql| query(root, &stage, db, &endpoint.host, endpoint.port, sql));
+    let connection = Connection { db: db.clone(), host: endpoint.host, port: endpoint.port };
+    let result = ensure_database(db, |sql| query(root, &stage, &connection, None, sql));
     let _ = fs::remove_dir_all(&stage);
     result
 }
@@ -419,7 +436,8 @@ mod tests {
             r#"{"engine":"MySQL-8.4","name":"site_test","username":"root","password":"synthetic-secret"}"#,
         )
         .unwrap();
-        let command = client(&root, &root, &db, "127.0.1.20", 3306).unwrap();
+        let connection = Connection { db, host: "127.0.1.20".into(), port: 3306 };
+        let command = client(&root, &root, &connection, None).unwrap();
         assert!(!command.get_args().any(|a| a.to_string_lossy().contains("synthetic-secret")));
         assert!(
             fs::read_to_string(root.join("database-credentials"))

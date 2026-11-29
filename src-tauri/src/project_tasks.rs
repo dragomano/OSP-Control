@@ -10,17 +10,19 @@ use std::{
     thread,
 };
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::{
     error::{CommandError, spawn_failed},
     panel_api::{dat_field, dat_string_value, parse_osp_json},
     paths::{external_path, hidden_command, normalize_project_domain, resolve_installation},
+    project_starters::{self, NodeAction, NodeTools},
     project_workspace::{base, child, read, sections_at},
+    starter_install::chain_dir,
 };
 
 const MAX_OUTPUT_BYTES: usize = 256 * 1024;
-static VITEPRESS_RUNS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static NODE_ACTION_RUNS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -223,69 +225,61 @@ pub async fn run_project_task(
     .map_err(|_| CommandError::new("err.taskRunFailed"))?
 }
 
-pub(crate) fn is_vitepress_project(dir: &Path) -> bool {
-    if !child(dir, ".vitepress")
-        .and_then(|config| child(&config, "config.ts"))
-        .is_ok_and(|file| file.is_file())
-    {
-        return false;
-    }
-    let Ok(Some(package)) = child(dir, "package.json").and_then(|path| read(&path)) else { return false };
-    let Ok(package) = serde_json::from_str::<serde_json::Value>(&package) else { return false };
-    ["devDependencies", "dependencies"].iter().any(|key| package[key]["vitepress"].is_string())
-        && ["dev", "build"].iter().all(|key| package["scripts"][key].is_string())
+fn node_package(dir: &Path) -> Option<serde_json::Value> {
+    let package = read(&child(dir, "package.json").ok()?).ok()??;
+    serde_json::from_str(&package).ok()
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum VitePressAction {
-    Preview,
-    Build,
+fn matches_node_tools(dir: &Path, package: &serde_json::Value, tools: &NodeTools) -> bool {
+    ["devDependencies", "dependencies"].iter().any(|key| package[key][&tools.dependency].is_string())
+        && tools.actions.iter().all(|action| package["scripts"][&action.script].is_string())
+        && tools.config_files.iter().all(|path| chain_dir(dir, path).is_ok_and(|file| file.is_file()))
 }
 
-pub(crate) fn vitepress_node_version(engine: &str) -> Option<&str> {
-    let version = engine.strip_prefix("Node-")?;
-    let mut parts = version.split('.');
-    let major = parts.next()?.parse::<u32>().ok()?;
-    let minor = parts.next()?.parse::<u32>().ok()?;
-    ((major, minor) >= (22, 12)).then_some(version)
+pub(crate) fn node_tools_for_project(dir: &Path) -> Option<(String, NodeTools)> {
+    let package = node_package(dir)?;
+    project_starters::project_node_tools()
+        .into_iter()
+        .find(|(_, tools)| matches_node_tools(dir, &package, tools))
 }
 
-pub(crate) fn vitepress_node_required() -> CommandError {
-    CommandError::new("err.projectTemplateModule").with("module", "Node.js 22.12+ (npm)")
-}
-
-fn vitepress_npm(root: &Path, dir: &Path, domain: &str) -> Result<(PathBuf, PathBuf), CommandError> {
+fn project_npm(
+    root: &Path,
+    dir: &Path,
+    domain: &str,
+    tools: &NodeTools,
+) -> Result<(PathBuf, PathBuf), CommandError> {
     let sections = sections_at(dir)?;
     let engine = match sections.get(domain).and_then(|values| values.get("node_engine")).map(String::as_str) {
         None | Some("auto") => crate::projects::read_global_project_engines(root)?.node_engine,
         Some(engine) => engine.into(),
     };
     if !crate::projects::node_options(root).1.contains(&engine) {
-        return Err(vitepress_node_required());
+        return Err(tools.runtime_required());
     }
-    let version = vitepress_node_version(&engine).ok_or_else(vitepress_node_required)?;
+    let version = tools.version(&engine).ok_or_else(|| tools.runtime_required())?;
     let nvm = child(&child(root, "addons")?, "NVM")?;
     let node_dir = child(&nvm, &format!("v{version}"))?;
     let npm = child(&child(&node_dir, "node_modules")?, "npm")?;
     let cli = child(&child(&npm, "bin")?, "npm-cli.js")?;
     if !cli.is_file() {
-        return Err(vitepress_node_required());
+        return Err(tools.runtime_required());
     }
     Ok((child(&node_dir, "node.exe")?, cli))
 }
 
-fn run_vitepress(
+fn run_node_action(
     root: &Path,
     dir: &Path,
     domain: &str,
-    action: VitePressAction,
+    tools: &NodeTools,
+    action: &NodeAction,
 ) -> Result<ProjectTaskResult, CommandError> {
-    if matches!(action, VitePressAction::Build) {
-        // VitePress clears its output directory as part of the build.
-        child(dir, "public")?;
+    if let Some(path) = &action.output_dir {
+        // A build may clear this directory before writing its output.
+        chain_dir(dir, path)?;
     }
-    let (node, npm) = vitepress_npm(root, dir, domain)?;
+    let (node, npm) = project_npm(root, dir, domain, tools)?;
     let node = external_path(&node);
     let npm = external_path(&npm);
     let path = std::env::var_os("PATH").unwrap_or_default();
@@ -297,7 +291,8 @@ fn run_vitepress(
         command.current_dir(external_path(dir)).env("PATH", &path).arg(&npm);
         command
     };
-    let dependency = child(&child(&child(dir, "node_modules")?, ".bin")?, "vitepress.cmd")?;
+    let dependency =
+        child(&child(&child(dir, "node_modules")?, ".bin")?, &format!("{}.cmd", tools.dependency))?;
     let mut result = ProjectTaskResult {
         exit_code: Some(0),
         stdout: String::new(),
@@ -313,33 +308,30 @@ fn run_vitepress(
             return Ok(result);
         }
     }
-    match action {
-        VitePressAction::Build => {
-            let build = capture(setup(hidden_command(&node)).args(["run", "build"]), None)?;
-            result.exit_code = build.exit_code;
-            result.stdout.push_str(&build.stdout);
-            result.stderr.push_str(&build.stderr);
-            Ok(result)
+    if action.console {
+        let mut console = setup(Command::new(&node));
+        // Closing the console stops the task and its child processes.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            console.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
         }
-        VitePressAction::Preview => {
-            let mut preview = setup(Command::new(&node));
-            // Closing the preview console stops the server and its child processes.
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                preview.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
-            }
-            preview.args(["run", "dev"]).spawn().map_err(spawn_failed)?;
-            Ok(result)
-        }
+        console.args(["run", &action.script]).spawn().map_err(spawn_failed)?;
+    } else {
+        let run = capture(setup(hidden_command(&node)).args(["run", &action.script]), None)?;
+        result.exit_code = run.exit_code;
+        result.stdout.push_str(&run.stdout);
+        result.stderr.push_str(&run.stderr);
     }
+    Ok(result)
 }
 
 #[tauri::command]
-pub(crate) async fn run_vitepress_action(
+pub(crate) async fn run_starter_node_action(
     domain: String,
     base_dir: String,
-    action: VitePressAction,
+    starter_id: String,
+    action_id: String,
     custom_path: Option<String>,
 ) -> Result<ProjectTaskResult, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -347,14 +339,17 @@ pub(crate) async fn run_vitepress_action(
         let domain = normalize_project_domain(&domain)?;
         let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
         let dir = base(&root, &domain, &base_dir)?;
-        if !is_vitepress_project(&dir) {
+        let tools = project_starters::project_node_tools().remove(&starter_id).ok_or_else(invalid)?;
+        let package = node_package(&dir).ok_or_else(invalid)?;
+        if !matches_node_tools(&dir, &package, &tools) {
             return Err(invalid());
         }
-        if !VITEPRESS_RUNS.lock().map_err(|_| failed())?.insert(dir.clone()) {
+        let action = tools.actions.iter().find(|action| action.id == action_id).ok_or_else(invalid)?;
+        if !NODE_ACTION_RUNS.lock().map_err(|_| failed())?.insert(dir.clone()) {
             return Err(failed());
         }
-        let result = run_vitepress(&root, &dir, &domain, action);
-        VITEPRESS_RUNS.lock().map_err(|_| failed())?.remove(&dir);
+        let result = run_node_action(&root, &dir, &domain, &tools, action);
+        NODE_ACTION_RUNS.lock().map_err(|_| failed())?.remove(&dir);
         result
     })
     .await

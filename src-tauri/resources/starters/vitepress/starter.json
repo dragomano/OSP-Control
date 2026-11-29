@@ -31,34 +31,6 @@
     "es": "El sitio VitePress {domain} está listo para previsualizar o compilar."
   },
   "messages": {
-    "VITEPRESS_BUILD": {
-      "en": "Build",
-      "ru": "Сборка",
-      "uk": "Збірка",
-      "be": "Зборка",
-      "es": "Compilar"
-    },
-    "VITEPRESS_NODE_REQUIRED": {
-      "en": "Select Node.js 22.12 or later with npm in the project settings.",
-      "ru": "Выберите в настройках проекта Node.js 22.12 или новее с npm.",
-      "uk": "Виберіть у налаштуваннях проєкту Node.js 22.12 або новішу версію з npm.",
-      "be": "Выберыце ў наладах праекта Node.js 22.12 або навейшую версію з npm.",
-      "es": "Selecciona Node.js 22.12 o posterior con npm en la configuración del proyecto."
-    },
-    "VITEPRESS_PORT": {
-      "en": "Preview port",
-      "ru": "Порт предпросмотра",
-      "uk": "Порт попереднього перегляду",
-      "be": "Порт папярэдняга прагляду",
-      "es": "Puerto de vista previa"
-    },
-    "VITEPRESS_PREVIEW": {
-      "en": "Preview",
-      "ru": "Предпросмотр",
-      "uk": "Попередній перегляд",
-      "be": "Папярэдні прагляд",
-      "es": "Vista previa"
-    },
     "VITEPRESS_LOCALE": {
       "en": "",
       "ru": "\n    ru: { label: 'Русский', lang: 'ru' },",
@@ -72,13 +44,29 @@
       "uk": "# Ласкаво просимо\n\nЗмініть `docs/uk/index.md`, щоб оновити українську версію сайту.",
       "be": "# Вітаем\n\nЗмяніце `docs/be/index.md`, каб абнавіць беларускую версію сайта.",
       "es": "# Te damos la bienvenida\n\nEdita `docs/es/index.md` para actualizar la versión en español."
+    },
+    "VITEPRESS_PREVIEW": {
+      "en": "Preview",
+      "ru": "Предпросмотр",
+      "uk": "Попередній перегляд",
+      "be": "Папярэдні прагляд",
+      "es": "Vista previa"
+    },
+    "VITEPRESS_BUILD": {
+      "en": "Build",
+      "ru": "Сборка",
+      "uk": "Збірка",
+      "be": "Зборка",
+      "es": "Compilar"
     }
   },
   "httpPreference": "any",
   "php": false,
   "node": true,
   "readmePath": "README.md",
-  "applicationFiles": [".vitepress/config.ts"],
+  "applicationFiles": [
+    ".vitepress/config.ts"
+  ],
   "database": {
     "enabled": false,
     "engines": [],
@@ -89,5 +77,45 @@
   "settings": {
     "backend_enabled": "off"
   },
-  "directories": ["public"]
+  "directories": [
+    "public"
+  ],
+  "nodeTools": {
+    "minVersion": [
+      22,
+      12
+    ],
+    "dependency": "vitepress",
+    "configFiles": [
+      ".vitepress/config.ts"
+    ],
+    "portLabel": {
+      "en": "Preview port",
+      "ru": "Порт предпросмотра",
+      "uk": "Порт попереднього перегляду",
+      "be": "Порт папярэдняга прагляду",
+      "es": "Puerto de vista previa"
+    },
+    "runtimeHint": {
+      "en": "Select Node.js 22.12 or later with npm in the project settings.",
+      "ru": "Выберите в настройках проекта Node.js 22.12 или новее с npm.",
+      "uk": "Виберіть у налаштуваннях проєкту Node.js 22.12 або новішу версію з npm.",
+      "be": "Выберыце ў наладах праекта Node.js 22.12 або навейшую версію з npm.",
+      "es": "Selecciona Node.js 22.12 o posterior con npm en la configuración del proyecto."
+    },
+    "actions": [
+      {
+        "id": "preview",
+        "script": "dev",
+        "console": true,
+        "labelKey": "VITEPRESS_PREVIEW"
+      },
+      {
+        "id": "build",
+        "script": "build",
+        "outputDir": "public",
+        "labelKey": "VITEPRESS_BUILD"
+      }
+    ]
+  }
 }

@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   readProjectFile: vi.fn(),
   saveProjectFile: vi.fn(),
   runProjectTask: vi.fn(),
-  runVitePressAction: vi.fn(),
+  runStarterNodeAction: vi.fn(),
   getProjectModuleOptions: vi.fn(),
   getGlobalProjectEngines: vi.fn(),
   askConfirm: vi.fn(),
@@ -100,9 +100,9 @@ it('launches VitePress preview and build from the project overview', async () =>
     baseDir: project.path,
     content,
     files: [],
-    vitepress: true,
+    nodeStarterId: 'vitepress',
   });
-  mocks.runVitePressAction.mockResolvedValue({
+  mocks.runStarterNodeAction.mockResolvedValue({
     exitCode: 0,
     stdout,
     stderr: '',
@@ -115,14 +115,14 @@ it('launches VitePress preview and build from the project overview', async () =>
   expect(build).toHaveClass('primary-button');
   expect(preview).toHaveClass('primary-button');
   fireEvent.click(build);
-  expect(mocks.runVitePressAction).toHaveBeenCalledWith(project, 'build');
+  expect(mocks.runStarterNodeAction).toHaveBeenCalledWith(project, 'vitepress', 'build');
   const output = await screen.findByRole('region', { name: t('tasks.runStdout') });
   expect(output).toHaveAttribute('tabindex', '0');
   expect(output.textContent).toBe(stdout);
 
-  mocks.runVitePressAction.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '', truncated: false });
+  mocks.runStarterNodeAction.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '', truncated: false });
   fireEvent.click(preview);
-  expect(mocks.runVitePressAction).toHaveBeenLastCalledWith(project, 'preview');
+  expect(mocks.runStarterNodeAction).toHaveBeenLastCalledWith(project, 'vitepress', 'preview');
   await waitFor(() => expect(screen.getByRole('button', { name: 'Build' })).toBeEnabled());
 });
 
@@ -135,7 +135,7 @@ it('edits the VitePress config in Application files', async () => {
     content,
     files: [file],
     applicationFiles: [file],
-    vitepress: true,
+    nodeStarterId: 'vitepress',
   });
   mocks.readProjectFile.mockResolvedValue(original);
   setup();

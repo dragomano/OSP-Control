@@ -1,5 +1,5 @@
 //! Built-in scaffolds. All paths and commands come from bundled assets; no installers are run.
-use crate::project_starter_locale::StarterLocale;
+use crate::project_starter_locale::{StarterLocale, html};
 use crate::{error::CommandError, paths::external_path, project_workspace::child};
 use serde::Deserialize;
 use std::{
@@ -107,15 +107,23 @@ impl Template {
         ini: &str,
         locale: &StarterLocale,
     ) -> Result<String, CommandError> {
+        let mut texts = Vec::new();
         let text = match source {
             "ini" => return Ok(ini.into()),
-            "html" => include_str!("../resources/builtin-starters/static/index.html"),
+            "html" => {
+                let package: BTreeMap<String, crate::project_starters::Text> =
+                    serde_json::from_str(include_str!("../resources/builtin-starters/static/texts.json"))
+                        .map_err(|_| crate::project_starters::invalid())?;
+                let ready = package.get("ready").ok_or_else(crate::project_starters::invalid)?;
+                texts.push(("__STATIC_READY__", html(&ready.resolve(locale.language))));
+                include_str!("../resources/builtin-starters/static/index.html")
+            }
             "css" => include_str!("../resources/builtin-starters/static/styles.css"),
             "static-readme" => locale.document("static")?,
             _ => return Err(CommandError::new("err.projectTemplateInvalid")),
         };
         Ok(locale
-            .render(text)?
+            .render(text, texts)?
             .replace("__DOMAIN__", domain)
             .replace("__PHP_ENGINE__", php)
             .replace("__PHP_PORT__", &php_port.to_string())
@@ -200,7 +208,7 @@ fn starter_files(
             text = text.replace(&token, &value);
         }
         Ok(locale
-            .render(&text)?
+            .render(&text, vec![])?
             .replace("__DOMAIN__", domain)
             .replace("__PHP_ENGINE__", php)
             .replace("__PHP_PORT__", &php_port.to_string())
@@ -232,8 +240,7 @@ fn starter_files(
             files.push((format!(".osp/{engine}/{domain}.conf"), render(content)?));
         }
     }
-    // Any installer (manifest-driven or the native WordPress download) records its
-    // readiness in .osp/<starter id>.json.
+    // Installers record their readiness in .osp/<starter id>.json.
     if starter.manifest.install.is_some() {
         let placeholder = files
             .iter()
@@ -339,9 +346,18 @@ mod tests {
     #[test]
     fn renders_every_bundled_file_with_crlf_and_no_unresolved_markers() {
         for language in crate::project_starter_locale::LANGUAGES {
-            for id in
-                ["empty", "static", "php", "laravel", "wordpress", "symfony", "bitrix", "node", "vitepress"]
-            {
+            for id in [
+                "empty",
+                "static",
+                "php",
+                "laravel",
+                "wordpress",
+                "flarum",
+                "symfony",
+                "bitrix",
+                "node",
+                "vitepress",
+            ] {
                 let template = template(id).unwrap();
                 let files = template
                     .files("example.test", "Nginx", "PHP-8.3", "Node-24", 4321, 9123, language)
@@ -374,7 +390,7 @@ mod tests {
                             .contains("PHP-8.3")
                     );
                 }
-                if matches!(id, "laravel" | "wordpress" | "symfony") {
+                if matches!(id, "laravel" | "wordpress" | "symfony" | "flarum") {
                     let placeholder = fs::read(created.join("public/index.php")).unwrap();
                     assert!(crate::project_starter_locale::matches_placeholder(&created, id, &placeholder));
                     assert!(!crate::project_starter_locale::matches_placeholder(
@@ -426,7 +442,7 @@ mod tests {
                 template.files("example.test", "Nginx", "", "Node-24.0.0", 4321, 0, language).unwrap();
             let home = Home::new();
             let project = template.create(&home.0, "example.test", &files).unwrap();
-            assert!(crate::project_tasks::is_vitepress_project(&project));
+            assert_eq!(crate::project_tasks::node_tools_for_project(&project).unwrap().0, "vitepress");
             let package: serde_json::Value =
                 serde_json::from_str(&fs::read_to_string(project.join("package.json")).unwrap()).unwrap();
             assert_eq!(package["devDependencies"]["vitepress"], "2.0.0-alpha.21");

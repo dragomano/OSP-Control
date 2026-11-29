@@ -17,6 +17,14 @@
   color: var(--muted);
   font-size: 12px;
 }
+
+.application-setup-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 12px;
+  max-width: 48rem;
+  margin-top: 14px;
+}
 .application-setup details {
   margin-top: 14px;
   font-size: 12px;

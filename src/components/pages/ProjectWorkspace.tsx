@@ -34,9 +34,8 @@ import {
   readProjectFile,
   readProjectWorkspace,
   runProjectTask,
-  runVitePressAction,
+  runStarterNodeAction,
   saveProjectFile,
-  type VitePressAction,
 } from '../../ospanel';
 import { displayProjectDomain, normalizeProjectDomain } from '../../projectDomain';
 import { listProjectStarters } from '../../projectStarters';
@@ -88,7 +87,7 @@ const TaskRunOutput = lazy(() =>
 const ProjectDiagnostics = lazy(() =>
   import('./ProjectDiagnostics').then((module) => ({ default: module.ProjectDiagnostics })),
 );
-const bundledVitePress = projectTemplate('vitepress').starter?.manifest;
+type NodeAction = NonNullable<StarterManifest['nodeTools']>['actions'][number];
 
 const TABS = [
   ['overview', LayoutGrid],
@@ -135,7 +134,7 @@ export function ProjectWorkspace({
   const [files, setFiles] = useState<Record<string, FileDraft>>({});
   const [tasks, setTasks] = useState<ProjectTask[] | null>(null);
   const [lastTaskRun, setLastTaskRun] = useState<TaskRun | null>(null);
-  const [vitepressRun, setVitepressRun] = useState<TaskRun | null>(null);
+  const [nodeActionRun, setNodeActionRun] = useState<TaskRun | null>(null);
   const [engine, setEngine] = useState('nginx');
   const [apacheFile, setApacheFile] = useState('');
   const [applicationFile, setApplicationFile] = useState('.env');
@@ -165,13 +164,10 @@ export function ProjectWorkspace({
       )
       .catch(() => {});
   }, []);
-  const vitepress = starterManifests.vitepress;
-  const vitepressLabel = (key: string) =>
-    starterText(vitepress?.messages[key] ?? bundledVitePress?.messages[key], lang);
-  const vitepressLabels = {
-    build: vitepressLabel('VITEPRESS_BUILD'),
-    preview: vitepressLabel('VITEPRESS_PREVIEW'),
-  };
+  const nodeStarterId = doc?.nodeStarterId;
+  const nodeStarter = nodeStarterId
+    ? (starterManifests[nodeStarterId] ?? projectTemplate(nodeStarterId).starter?.manifest)
+    : undefined;
   const menuEditor = useRef<MenuEditorHandle>(null);
   const pending = useRef(false);
   const request = useRef(0);
@@ -451,18 +447,18 @@ export function ProjectWorkspace({
       setLastTaskRun({ ...task, state: 'error', error });
     }
   };
-  const runVitePress = async (action: VitePressAction) => {
+  const runNodeAction = async (starterId: string, action: NodeAction, label: string) => {
     const task = {
-      command: action === 'build' ? 'npm run build' : 'npm run dev',
+      command: `npm run ${action.script}`,
       domain: project.domain,
-      name: vitepressLabels[action],
+      name: label,
     };
-    setVitepressRun({ ...task, state: 'running' });
+    setNodeActionRun({ ...task, state: 'running' });
     try {
-      const result = await runVitePressAction(project, action);
-      setVitepressRun({ ...task, state: 'finished', result });
+      const result = await runStarterNodeAction(project, starterId, action.id);
+      setNodeActionRun({ ...task, state: 'finished', result });
     } catch (error) {
-      setVitepressRun({ ...task, state: 'error', error });
+      setNodeActionRun({ ...task, state: 'error', error });
     }
   };
   // OSPanel parameter names remain snake_case; translation keys use camelCase.
@@ -597,7 +593,14 @@ export function ProjectWorkspace({
             <Button
               type="button"
               className="secondary-button"
-              onClick={() => void run(() => openInBrowser(projectOpeningUrl(domain, values, project.ssl)))}
+              onClick={() =>
+                void run(() =>
+                  openInBrowser(
+                    (!iniDirty && domain === project.domain && !values.base_url ? doc?.siteUrl : null) ||
+                      projectOpeningUrl(domain, values, project.ssl),
+                  ),
+                )
+              }
             >
               <ArrowUpRight size={15} />
               {t('common.open')}
@@ -773,34 +776,30 @@ export function ProjectWorkspace({
                   </SectionHeader>
                   {tab === 'overview' && (
                     <>
-                      {doc?.vitepress && (
+                      {nodeStarterId && nodeStarter?.nodeTools && (
                         <Panel className="workspace-card workspace-project-actions">
-                          <h3>{starterText(vitepress?.name ?? bundledVitePress?.name, lang)}</h3>
+                          <h3>{starterText(nodeStarter.name, lang)}</h3>
                           <Actions className="workspace-actions">
-                            <Button
-                              variant="primary"
-                              type="button"
-                              className="primary-button"
-                              disabled={locked || iniDirty || vitepressRun?.state === 'running'}
-                              onClick={() => void runVitePress('preview')}
-                            >
-                              <Play size={15} />
-                              {vitepressLabels.preview}
-                            </Button>
-                            <Button
-                              variant="primary"
-                              type="button"
-                              className="primary-button"
-                              disabled={locked || iniDirty || vitepressRun?.state === 'running'}
-                              onClick={() => void runVitePress('build')}
-                            >
-                              <Hammer size={15} />
-                              {vitepressLabels.build}
-                            </Button>
+                            {nodeStarter.nodeTools.actions.map((action) => {
+                              const label = starterText(nodeStarter.messages[action.labelKey], lang);
+                              return (
+                                <Button
+                                  key={action.id}
+                                  variant="primary"
+                                  type="button"
+                                  className="primary-button"
+                                  disabled={locked || iniDirty || nodeActionRun?.state === 'running'}
+                                  onClick={() => void runNodeAction(nodeStarterId, action, label)}
+                                >
+                                  {action.outputDir ? <Hammer size={15} /> : <Play size={15} />}
+                                  {label}
+                                </Button>
+                              );
+                            })}
                           </Actions>
-                          {vitepressRun && (
+                          {nodeActionRun && (
                             <Suspense fallback={null}>
-                              <TaskRunOutput run={vitepressRun} />
+                              <TaskRunOutput run={nodeActionRun} />
                             </Suspense>
                           )}
                         </Panel>
@@ -811,17 +810,14 @@ export function ProjectWorkspace({
                           starterId={starterId}
                           install={starterManifests[starterId]?.install}
                           project={project}
+                          database={doc?.database}
                           status={doc?.installers?.[starterId] ?? null}
                           disabled={locked || dirty || loadingFiles.size > 0}
                           dirty={dirty}
                           onBusyChange={setInstallingApplication}
-                          onInstalled={async () => {
+                          onInstalled={async (_result, done) => {
                             await load();
                             setRestartNeeded(true);
-                            const config = starterManifests[starterId]?.install;
-                            const done = config
-                              ? starterText(config.done, lang) || t('wordpress.done')
-                              : t('wordpress.done');
                             notify(done, {
                               label: t('projects.restartPanel'),
                               run: onRestartPanel,

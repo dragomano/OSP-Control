@@ -924,27 +924,41 @@ fn create_project_with_modules(
         template.id != "empty",
         "http_engine",
     )?;
+    let archive = template
+        .starter
+        .as_ref()
+        .and_then(|starter| starter.manifest.install.as_ref())
+        .and_then(|install| install.archive.as_ref());
+    let php_engines: Vec<_> = options
+        .php_engines
+        .iter()
+        .filter(|module| archive.is_none_or(|archive| archive.supports_php(module)))
+        .cloned()
+        .collect();
+    if let Some(archive) = archive {
+        let requested = params.php_engine.as_deref().filter(|module| *module != ENGINE_AUTO);
+        archive
+            .require_php(requested.or_else(|| php_engines.first().map(String::as_str)).unwrap_or_default())?;
+    }
     let php = choose(
         params.php_engine,
-        &options.php_engines,
+        &php_engines,
         globals.as_ref().map(|g| g.php_engine.as_str()).unwrap_or(""),
         template.php,
         "php_engine",
     )?;
-    let node_engines = if template.id == "vitepress" {
-        let compatible: Vec<_> = options
-            .node_engines
-            .iter()
-            .filter(|engine| crate::project_tasks::vitepress_node_version(engine).is_some())
-            .cloned()
-            .collect();
+    let node_engines = if let Some(tools) =
+        template.starter.as_ref().and_then(|s| s.manifest.node_tools.as_ref())
+    {
+        let compatible: Vec<_> =
+            options.node_engines.iter().filter(|engine| tools.version(engine).is_some()).cloned().collect();
         if compatible.is_empty()
             || params
                 .node_engine
                 .as_ref()
                 .is_some_and(|engine| engine != "auto" && !compatible.contains(engine))
         {
-            return Err(crate::project_tasks::vitepress_node_required());
+            return Err(tools.runtime_required());
         }
         compatible
     } else {
@@ -1035,7 +1049,14 @@ fn create_project_with_modules(
         path: project_dir.to_string_lossy().into_owned(),
         http: engine_display(&http, false),
         php: engine_display(&php, true),
-        ssl: false,
+        ssl: crate::composer_installer::project_tls_enabled(
+            &root,
+            template
+                .starter
+                .as_ref()
+                .and_then(|starter| starter.manifest.settings.get("tls_enabled"))
+                .map(String::as_str),
+        ),
     })
 }
 
@@ -1918,6 +1939,7 @@ mod tests {
         assert!(created.path.ends_with("home\\new.test"));
         assert_eq!(created.http, "Apache");
         assert_eq!(created.php, "-");
+        assert!(created.ssl);
 
         let ini = root.join("home").join("new.test").join(".osp").join("project.ini");
         let content = fs::read_to_string(&ini).unwrap();

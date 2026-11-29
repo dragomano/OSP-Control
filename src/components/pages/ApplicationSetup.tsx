@@ -1,19 +1,21 @@
 import { Download } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
 import {
   getProjectStarterModuleStatuses,
   installProjectStarter,
-  type LaravelInstalled,
-  type LaravelInstallProgress,
   type OsPanelProject,
   type ProjectModuleStatuses,
+  type StarterInstalled,
+  type StarterInstallProgress,
+  type StarterSetupInputs,
 } from '../../ospanel';
 import { modulesNeedingStart } from '../../projectModuleStatus';
 import type { StarterInstall } from '../../projectTemplates';
 import { starterText } from '../../projectTemplates';
+import type { WorkspaceDatabase } from '../../projectWorkspace';
 import { stripTerminalColors } from '../shared';
-import { Button, NoticeText, SectionPanel } from '../ui';
+import { Button, Field, Input, NoticeText, SectionPanel } from '../ui';
 import { PathText } from '../widgets/PathText';
 import './applicationSetup.css';
 
@@ -21,6 +23,7 @@ export function ApplicationSetup({
   project,
   starterId,
   status,
+  database: savedDatabase,
   install,
   disabled,
   dirty,
@@ -30,19 +33,21 @@ export function ApplicationSetup({
   project: OsPanelProject;
   starterId: string;
   status: 'pending' | 'installed' | null | undefined;
+  database?: WorkspaceDatabase | null;
   install?: StarterInstall;
   disabled: boolean;
   dirty: boolean;
   onBusyChange: (busy: boolean) => void;
-  onInstalled: (result: LaravelInstalled) => Promise<void>;
+  onInstalled: (result: StarterInstalled, done: string) => Promise<void>;
 }) {
   const { t, lang } = useI18n();
+  const formId = useId();
   const [running, setRunning] = useState(false);
-  const [phase, setPhase] = useState<LaravelInstallProgress['phase']>('preparing');
+  const [phase, setPhase] = useState<StarterInstallProgress['phase']>('preparing');
   const [output, setOutput] = useState('');
   const [download, setDownload] = useState<{ received: number; total: number } | null>(null);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<LaravelInstalled | null>(null);
+  const [result, setResult] = useState<StarterInstalled | null>(null);
   const [moduleStatuses, setModuleStatuses] = useState<ProjectModuleStatuses | null>(null);
   const pending = useRef(false);
   const { domain, path } = project;
@@ -69,10 +74,13 @@ export function ApplicationSetup({
   const modulesToStart = modulesNeedingStart(moduleStatuses ?? undefined, Object.keys(moduleStatuses ?? {}));
   type InstallTextKey = 'title' | 'pending' | 'button' | 'hint' | 'unsaved' | 'done' | 'log' | 'backup';
   const text = (key: InstallTextKey) => starterText(install?.[key], lang);
-  const phaseLabel = (key: LaravelInstallProgress['phase']) =>
+  const setup = savedDatabase ? install?.setup : undefined;
+  const database = setup ? savedDatabase : undefined;
+  const done = starterText(setup?.done, lang) || text('done') || t('workspace.restartNeeded');
+  const phaseLabel = (key: StarterInstallProgress['phase']) =>
     key === 'startingModules' ? t('projectModules.starting') : starterText(install?.phases[key] ?? '', lang);
   if (status !== 'pending' && !running && !result) return null;
-  const start = async () => {
+  const start = async (setupInputs?: StarterSetupInputs) => {
     if (disabled || pending.current || !moduleStatuses) return;
     pending.current = true;
     setRunning(true);
@@ -92,11 +100,16 @@ export function ApplicationSetup({
           if (progress.output) setOutput((current) => (current + progress.output).slice(-20000));
         },
         modulesToStart,
+        ...(setupInputs ? [setupInputs] : []),
       );
       setResult(installed);
-      await onInstalled(installed);
+      await onInstalled(installed, done);
     } catch (error) {
-      setError(errorText(t, error, 'err.installFailed'));
+      const packageError =
+        error instanceof Error && error.message === 'err.installSetupInput'
+          ? starterText(setup?.invalidInput, lang)
+          : '';
+      setError(packageError || errorText(t, error, 'err.installFailed'));
     } finally {
       pending.current = false;
       setRunning(false);
@@ -108,15 +121,16 @@ export function ApplicationSetup({
       <div className="application-setup-head">
         <div>
           <h3>{text('title')}</h3>
-          <p>{result ? text('done') : text('pending')}</p>
+          <p>{result ? done : text('pending')}</p>
         </div>
         {!result && (
           <Button
             variant="primary"
-            type="button"
+            type={database ? 'submit' : 'button'}
+            form={database ? formId : undefined}
             className="primary-button"
             disabled={disabled || running || !moduleStatuses}
-            onClick={() => void start()}
+            onClick={database ? undefined : () => void start()}
           >
             <Download size={15} />
             {modulesToStart.length ? t('projectModules.startAndInstall') : text('button')}
@@ -125,8 +139,43 @@ export function ApplicationSetup({
       </div>
       {!result && (
         <p className="application-setup-hint">
-          <PathText text={text('hint')} />
+          <PathText
+            text={
+              database
+                ? starterText(setup?.databaseHint, lang)
+                    .replace('{engine}', database.engine === 'sqlite' ? 'SQLite' : database.engine)
+                    .replace('{name}', database.name)
+                : text('hint')
+            }
+          />
         </p>
+      )}
+      {!result && setup && database && (
+        <form
+          id={formId}
+          className="application-setup-fields"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            void start(Object.fromEntries(setup.fields.map(({ id }) => [id, String(data.get(id) ?? '')])));
+          }}
+        >
+          {setup.fields.map(({ id, label, kind, minLength, maxLength }) => (
+            <Field key={id}>
+              <span>{starterText(label, lang)}</span>
+              <Input
+                name={id}
+                type={kind === 'identifier' ? 'text' : kind}
+                autoComplete={kind === 'password' ? 'new-password' : kind === 'email' ? 'email' : undefined}
+                pattern={kind === 'identifier' ? '[a-zA-Z0-9_\\-]+' : undefined}
+                required
+                minLength={minLength}
+                maxLength={maxLength}
+                disabled={disabled || running}
+              />
+            </Field>
+          ))}
+        </form>
       )}
       {!running && dirty && <p className="application-setup-hint">{text('unsaved')}</p>}
       {!running && !result && !dirty && modulesToStart.length > 0 && (

@@ -7,6 +7,7 @@ import { ProjectModulesDialog } from '../src/components/dialogs/ProjectModulesDi
 import type { Notify } from '../src/components/shared';
 import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i18n';
 import type { CreatedProject, OsPanelProject } from '../src/ospanel';
+import { projectTemplate, starterText } from '../src/projectTemplates';
 import { selectOption } from './selectOption';
 
 const mocks = vi.hoisted(() => ({
@@ -157,16 +158,19 @@ describe('CreateProjectDialog', () => {
     renderDialog();
     fireEvent.change(await screen.findByLabelText('Domain name'), { target: { value: 'SHOP.test' } });
     pickMenu('Project template', 'WordPress — preparation');
-    fireEvent.click(screen.getByText('Files to create: 8'));
+    fireEvent.click(screen.getByText('Files to create: 11'));
     expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '.gitignore',
       '.osp/.gitignore',
       '.osp/apache/shop.test.conf',
       '.osp/caddy/shop.test.conf',
       '.osp/database.json',
       '.osp/nginx/shop.test.conf',
       '.osp/project.ini',
+      '.osp/wordpress-readme.md',
       '.osp/wordpress.json',
       'public/',
+      'public/.htaccess',
       'public/index.php',
     ]);
     pickMenu('Project template', 'Static site');
@@ -232,7 +236,7 @@ describe('CreateProjectDialog', () => {
       fireEvent.change(await screen.findByLabelText(translator('projects.createDomain')), {
         target: { value: 'site.test' },
       });
-      pickMenu(translator('templates.label'), translator('templates.static.name'));
+      pickMenu(translator('templates.label'), starterText(projectTemplate('static').name, language));
       fireEvent.click(screen.getByRole('button', { name: translator('projects.create') }));
       await vi.waitFor(() =>
         expect(mocks.createProject).toHaveBeenCalledWith(
@@ -376,12 +380,12 @@ describe('CreateProjectDialog', () => {
     fireEvent.change(domain, { target: { value: 'CAFÉ.test' } });
     expect(
       within(screen.getByRole('combobox', { name: 'Project template' })).getAllByRole('option'),
-    ).toHaveLength(10);
+    ).toHaveLength(11);
     pickMenu('Project template', 'Laravel — preparation');
     expect(domain).toHaveValue('CAFÉ.test');
     expect(screen.getByText('{base_dir}\\public')).toBeInTheDocument();
     expect(screen.getByText(/click Install Laravel in the project overview/)).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Files to create: 8'));
+    fireEvent.click(screen.getByText('Files to create: 10'));
     expect(screen.getByText('.osp/nginx/xn--caf-dma.test.conf')).toBeVisible();
     expect(screen.getByRole('combobox', { name: 'HTTP engine' })).toHaveTextContent('Apache_2.4');
     expect(screen.getByRole('combobox', { name: 'PHP version' })).toHaveTextContent('PHP_8.2');

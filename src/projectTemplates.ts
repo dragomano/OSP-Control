@@ -33,6 +33,14 @@ export type StarterManifest = {
   createdMessage?: StarterText;
   // Manifest-driven one-click installer; absent means the starter has no button.
   install?: StarterInstall;
+  nodeTools?: {
+    minVersion: [number, number];
+    dependency: string;
+    configFiles: string[];
+    portLabel: StarterText;
+    runtimeHint: StarterText;
+    actions: { id: string; labelKey: string; script: string; outputDir?: string; console?: boolean }[];
+  };
 };
 export type ProjectStarterDocument = {
   manifest: StarterManifest;
@@ -57,6 +65,7 @@ export type StarterInstall = {
     release?: { url: string; path: string[] };
     url: string;
     checksumUrl?: string;
+    sha256ByPhpVersion?: Record<string, string>;
     maxArchiveBytes: number;
     extract: { fromDir: string; to: string; requiredFiles: string[] };
   };
@@ -74,10 +83,30 @@ export type StarterInstall = {
   consoleWithDb: string[][];
   randomHex: Record<string, number>;
   configFiles: { template: string; to: string }[];
+  setup?: {
+    databaseHint: StarterText;
+    done: StarterText;
+    invalidInput: StarterText;
+    fields: {
+      id: string;
+      label: StarterText;
+      kind: 'text' | 'identifier' | 'email' | 'password';
+      minLength: number;
+      maxLength: number;
+      maxBytes?: number;
+    }[];
+    drivers: Record<string, string>;
+    command: string[];
+    request: Record<string, unknown>;
+    resultFile: string;
+  };
 };
 export type StarterEntry = { id: string; document: ProjectStarterDocument | null; error: unknown };
 export type ProjectTemplate = {
   id: string;
+  name?: StarterText;
+  description?: StarterText;
+  nextStep?: StarterText;
   php: boolean;
   node: boolean;
   projectRoot: string;
@@ -91,14 +120,12 @@ const manifests = import.meta.glob<StarterManifest>('../src-tauri/resources/star
   eager: true,
   import: 'default',
 });
-const assets = import.meta.glob<string>(
-  [
-    '../src-tauri/resources/starters/**/*',
-    '../src-tauri/resources/starters/vitepress/files/.vitepress/config.ts',
-    '../src-tauri/resources/starters/vitepress/files/.gitignore',
-  ],
-  { eager: true, query: '?raw', import: 'default' },
-);
+const assets = import.meta.glob<string>('../src-tauri/resources/starters/**/*', {
+  eager: true,
+  query: '?raw',
+  import: 'default',
+  exhaustive: true,
+});
 // Starter manifests omit empty collections (Rust fills them with defaults on read);
 // documents built straight from JSON need the same shape for the editor and installers.
 const withInstallDefaults = (install: StarterInstall): StarterInstall => ({
@@ -148,8 +175,30 @@ export function starterTemplate(starter: ProjectStarterDocument): ProjectTemplat
     ],
   };
 }
-export const BUILTIN_TEMPLATES = catalog as ProjectTemplate[];
+const builtinTexts = import.meta.glob<Pick<ProjectTemplate, 'name' | 'description' | 'nextStep'>>(
+  '../src-tauri/resources/builtin-starters/*/texts.json',
+  { eager: true, import: 'default' },
+);
+export const BUILTIN_TEMPLATES = (catalog as ProjectTemplate[]).map((template) => ({
+  ...template,
+  ...builtinTexts[`../src-tauri/resources/builtin-starters/${template.id}/texts.json`],
+}));
 export const PROJECT_TEMPLATES = [...BUILTIN_TEMPLATES, ...DEFAULT_STARTERS.map(starterTemplate)];
+export function compatibleStarterPhpEngines(template: ProjectTemplate, engines: string[]): string[] {
+  const versions = Object.keys(template.starter?.manifest.install?.archive?.sha256ByPhpVersion ?? {});
+  if (versions.length === 0) return engines;
+  return engines.filter((module) => module.startsWith('PHP-') && versions.includes(module.slice(4)));
+}
+
+export function compatibleStarterNodeEngines(template: ProjectTemplate, engines: string[]): string[] {
+  const minimum = template.starter?.manifest.nodeTools?.minVersion;
+  if (!minimum) return engines;
+  return engines.filter((engine) => {
+    const [, major, minor] = /^Node-(\d+)\.(\d+)(?:\.|$)/.exec(engine) ?? [];
+    return Number(major) > minimum[0] || (Number(major) === minimum[0] && Number(minor) >= minimum[1]);
+  });
+}
+
 export function starterLanguage(language: string): string {
   const base = language.toLowerCase().split(/[-_]/)[0];
   return ['be', 'es', 'ru', 'uk'].includes(base) ? base : 'en';
