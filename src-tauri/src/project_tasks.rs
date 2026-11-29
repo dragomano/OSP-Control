@@ -1,15 +1,16 @@
 //! One-off runs from the project task editor.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Read},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::Mutex,
     thread,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     error::{CommandError, spawn_failed},
@@ -19,6 +20,7 @@ use crate::{
 };
 
 const MAX_OUTPUT_BYTES: usize = 256 * 1024;
+static VITEPRESS_RUNS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -162,19 +164,23 @@ fn decode_output(bytes: &[u8], truncated: bool) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn read_output(mut stream: impl Read) -> io::Result<(String, bool)> {
+fn read_output(mut stream: impl Read, max_bytes: Option<usize>) -> io::Result<(String, bool)> {
     let mut bytes = Vec::new();
-    stream.by_ref().take(MAX_OUTPUT_BYTES as u64 + 1).read_to_end(&mut bytes)?;
-    let truncated = bytes.len() > MAX_OUTPUT_BYTES;
+    let Some(max_bytes) = max_bytes else {
+        stream.read_to_end(&mut bytes)?;
+        return Ok((decode_output(&bytes, false), false));
+    };
+    stream.by_ref().take(max_bytes as u64 + 1).read_to_end(&mut bytes)?;
+    let truncated = bytes.len() > max_bytes;
     if truncated {
-        bytes.truncate(MAX_OUTPUT_BYTES);
+        bytes.truncate(max_bytes);
         // Drain the pipe so the command can continue writing and finish normally.
         io::copy(&mut stream, &mut io::sink())?;
     }
     Ok((decode_output(&bytes, truncated), truncated))
 }
 
-fn capture(command: &mut Command) -> Result<ProjectTaskResult, CommandError> {
+fn capture(command: &mut Command, max_bytes: Option<usize>) -> Result<ProjectTaskResult, CommandError> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -184,8 +190,8 @@ fn capture(command: &mut Command) -> Result<ProjectTaskResult, CommandError> {
     let stdout = child.stdout.take().expect("stdout was piped");
     let stderr = child.stderr.take().expect("stderr was piped");
     let (stdout, stderr) = thread::scope(|scope| {
-        let stdout = scope.spawn(|| read_output(stdout));
-        let stderr = read_output(stderr);
+        let stdout = scope.spawn(|| read_output(stdout, max_bytes));
+        let stderr = read_output(stderr, max_bytes);
         (stdout.join(), stderr)
     });
     let status = child.wait()?;
@@ -211,7 +217,145 @@ pub async fn run_project_task(
         let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
         let dir = base(&root, &domain, &base_dir)?;
         let command = expand_command(&command, &root, &dir, &domain)?;
-        capture(&mut task_command(&root, &dir, &command)?)
+        capture(&mut task_command(&root, &dir, &command)?, Some(MAX_OUTPUT_BYTES))
+    })
+    .await
+    .map_err(|_| CommandError::new("err.taskRunFailed"))?
+}
+
+pub(crate) fn is_vitepress_project(dir: &Path) -> bool {
+    if !child(dir, ".vitepress")
+        .and_then(|config| child(&config, "config.ts"))
+        .is_ok_and(|file| file.is_file())
+    {
+        return false;
+    }
+    let Ok(Some(package)) = child(dir, "package.json").and_then(|path| read(&path)) else { return false };
+    let Ok(package) = serde_json::from_str::<serde_json::Value>(&package) else { return false };
+    ["devDependencies", "dependencies"].iter().any(|key| package[key]["vitepress"].is_string())
+        && ["dev", "build"].iter().all(|key| package["scripts"][key].is_string())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum VitePressAction {
+    Preview,
+    Build,
+}
+
+pub(crate) fn vitepress_node_version(engine: &str) -> Option<&str> {
+    let version = engine.strip_prefix("Node-")?;
+    let mut parts = version.split('.');
+    let major = parts.next()?.parse::<u32>().ok()?;
+    let minor = parts.next()?.parse::<u32>().ok()?;
+    ((major, minor) >= (22, 12)).then_some(version)
+}
+
+pub(crate) fn vitepress_node_required() -> CommandError {
+    CommandError::new("err.projectTemplateModule").with("module", "Node.js 22.12+ (npm)")
+}
+
+fn vitepress_npm(root: &Path, dir: &Path, domain: &str) -> Result<(PathBuf, PathBuf), CommandError> {
+    let sections = sections_at(dir)?;
+    let engine = match sections.get(domain).and_then(|values| values.get("node_engine")).map(String::as_str) {
+        None | Some("auto") => crate::projects::read_global_project_engines(root)?.node_engine,
+        Some(engine) => engine.into(),
+    };
+    if !crate::projects::node_options(root).1.contains(&engine) {
+        return Err(vitepress_node_required());
+    }
+    let version = vitepress_node_version(&engine).ok_or_else(vitepress_node_required)?;
+    let nvm = child(&child(root, "addons")?, "NVM")?;
+    let node_dir = child(&nvm, &format!("v{version}"))?;
+    let npm = child(&child(&node_dir, "node_modules")?, "npm")?;
+    let cli = child(&child(&npm, "bin")?, "npm-cli.js")?;
+    if !cli.is_file() {
+        return Err(vitepress_node_required());
+    }
+    Ok((child(&node_dir, "node.exe")?, cli))
+}
+
+fn run_vitepress(
+    root: &Path,
+    dir: &Path,
+    domain: &str,
+    action: VitePressAction,
+) -> Result<ProjectTaskResult, CommandError> {
+    if matches!(action, VitePressAction::Build) {
+        // VitePress clears its output directory as part of the build.
+        child(dir, "public")?;
+    }
+    let (node, npm) = vitepress_npm(root, dir, domain)?;
+    let node = external_path(&node);
+    let npm = external_path(&npm);
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(
+        node.parent().into_iter().map(Path::to_path_buf).chain(std::env::split_paths(&path)),
+    )
+    .map_err(|_| invalid())?;
+    let setup = |mut command: Command| {
+        command.current_dir(external_path(dir)).env("PATH", &path).arg(&npm);
+        command
+    };
+    let dependency = child(&child(&child(dir, "node_modules")?, ".bin")?, "vitepress.cmd")?;
+    let mut result = ProjectTaskResult {
+        exit_code: Some(0),
+        stdout: String::new(),
+        stderr: String::new(),
+        truncated: false,
+    };
+    if !dependency.is_file() {
+        result = capture(
+            setup(hidden_command(&node)).args(["install", "--include=dev", "--no-audit", "--no-fund"]),
+            None,
+        )?;
+        if result.exit_code != Some(0) {
+            return Ok(result);
+        }
+    }
+    match action {
+        VitePressAction::Build => {
+            let build = capture(setup(hidden_command(&node)).args(["run", "build"]), None)?;
+            result.exit_code = build.exit_code;
+            result.stdout.push_str(&build.stdout);
+            result.stderr.push_str(&build.stderr);
+            Ok(result)
+        }
+        VitePressAction::Preview => {
+            let mut preview = setup(Command::new(&node));
+            // Closing the preview console stops the server and its child processes.
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                preview.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
+            }
+            preview.args(["run", "dev"]).spawn().map_err(spawn_failed)?;
+            Ok(result)
+        }
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn run_vitepress_action(
+    domain: String,
+    base_dir: String,
+    action: VitePressAction,
+    custom_path: Option<String>,
+) -> Result<ProjectTaskResult, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let failed = || CommandError::new("err.taskRunFailed");
+        let domain = normalize_project_domain(&domain)?;
+        let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+        let dir = base(&root, &domain, &base_dir)?;
+        if !is_vitepress_project(&dir) {
+            return Err(invalid());
+        }
+        if !VITEPRESS_RUNS.lock().map_err(|_| failed())?.insert(dir.clone()) {
+            return Err(failed());
+        }
+        let result = run_vitepress(&root, &dir, &domain, action);
+        VITEPRESS_RUNS.lock().map_err(|_| failed())?.remove(&dir);
+        result
     })
     .await
     .map_err(|_| CommandError::new("err.taskRunFailed"))?
@@ -244,10 +388,21 @@ mod tests {
     #[test]
     fn keeps_bounded_output_and_drains_the_pipe() {
         let mut stream = io::repeat(b'x').take(MAX_OUTPUT_BYTES as u64 + 100);
-        let (text, truncated) = read_output(&mut stream).unwrap();
+        let (text, truncated) = read_output(&mut stream, Some(MAX_OUTPUT_BYTES)).unwrap();
         assert_eq!(text.len(), MAX_OUTPUT_BYTES);
         assert!(truncated);
         assert_eq!(stream.limit(), 0);
+    }
+
+    #[test]
+    fn keeps_the_entire_stream_when_no_limit_is_requested() {
+        let stream = (&b"first line\n"[..])
+            .chain(io::repeat(b'x').take(MAX_OUTPUT_BYTES as u64))
+            .chain(&b"\nlast line\n"[..]);
+        let (text, truncated) = read_output(stream, None).unwrap();
+        assert!(text.starts_with("first line\n"));
+        assert!(text.ends_with("\nlast line\n"));
+        assert!(!truncated);
     }
 
     #[test]
@@ -262,7 +417,8 @@ mod tests {
     fn captures_both_streams_and_the_exit_code_from_a_native_task() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let command = r#"cmd.exe /D /S /C "if exist Cargo.toml echo Project directory & echo x=y" & echo Task error 1>&2 & exit /b 7"#;
-        let result = capture(&mut task_command(root, root, command).unwrap()).unwrap();
+        let result =
+            capture(&mut task_command(root, root, command).unwrap(), Some(MAX_OUTPUT_BYTES)).unwrap();
         assert_eq!(result.exit_code, Some(7));
         assert_eq!(
             result.stdout.lines().map(str::trim_end).collect::<Vec<_>>(),

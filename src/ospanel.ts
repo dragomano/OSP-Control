@@ -1215,16 +1215,22 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
       demoProjectFiles.set(`${prefix}.env.dev.local`, 'APP_DEBUG=0\n');
     }
   }
+  const declaredFiles = DEFAULT_STARTERS.flatMap((doc) => doc.manifest.applicationFiles ?? []);
   const applicationFiles = Array.from(demoProjectFiles.keys())
     .filter((path) => path.startsWith(prefix))
     .map((path) => path.slice(prefix.length))
-    .filter(isProjectEnvironmentFile);
+    .filter(
+      (path) =>
+        isProjectEnvironmentFile(path) ||
+        declaredFiles.some((file) => path === file || path.endsWith(`/${file}`)),
+    );
   const htaccessFiles = ['public/.htaccess'].filter((file) =>
     demoProjectFiles.has(`${project.path}/${file}`),
   );
   return {
     baseDir: project.path,
     content: demoProjectFiles.get(key) ?? null,
+    vitepress: demoProjectFiles.has(`${prefix}.vitepress/config.ts`),
     installers: Object.fromEntries(
       DEFAULT_STARTERS.filter((doc) => doc.manifest.install).map((doc) => [
         doc.manifest.id,
@@ -1269,6 +1275,16 @@ export async function runProjectTask(
     domain,
     command,
   });
+}
+
+export type VitePressAction = 'build' | 'preview';
+
+export async function runVitePressAction(
+  project: OsPanelProject,
+  action: VitePressAction,
+): Promise<ProjectTaskResult> {
+  if (isTauri()) return invoke('run_vitepress_action', { ...projectFileArgs(project), action });
+  return { exitCode: 0, stdout: '', stderr: '', truncated: false };
 }
 
 export async function readProjectMenu(project: OsPanelProject): Promise<OsPanelMenuDocument> {
@@ -1350,16 +1366,33 @@ export async function createProject(params: CreateProjectParams): Promise<Create
     return invoke<CreatedProject>('create_project', { params: { ...params, domain }, ...customPathArgs() });
 
   if (params.template && params.template !== 'empty') {
-    const { projectTemplate } = await import('./projectTemplates');
+    const { projectTemplate, starterLanguage } = await import('./projectTemplates');
     const template = projectTemplate(params.template);
+    const port = params.backendPort ?? 3000;
+    if (template.node && (!Number.isInteger(port) || port < 1 || port > 65535))
+      throw new Error('err.invalidSettingValue');
+    if (template.id === 'vitepress') {
+      const starter = template.starter;
+      const config = starter?.assets['files/.vitepress/config.ts'];
+      const locales = starter?.manifest.messages.VITEPRESS_LOCALE;
+      const language = starterLanguage(params.language ?? 'en');
+      if (config)
+        demoProjectFiles.set(
+          `C:\\OSPanel\\home\\${domain}/.vitepress/config.ts`,
+          config
+            .replace('__DOMAIN__', domain)
+            .replace('__PORT__', String(port))
+            .replace(
+              '__VITEPRESS_LOCALE__',
+              typeof locales === 'string' ? locales : (locales?.[language] ?? ''),
+            ),
+        );
+    }
     if (template.starter?.manifest.install)
       demoProjectFiles.set(
         `C:\\OSPanel\\home\\${domain}/${template.id}.json`,
         JSON.stringify({ version: 2, status: 'pending', language: params.language ?? 'en' }),
       );
-    const port = params.backendPort ?? 3000;
-    if (template.node && (!Number.isInteger(port) || port < 1 || port > 65535))
-      throw new Error('err.invalidSettingValue');
     const settings = {
       http_engine: params.httpEngine ?? 'auto',
       php_engine: params.phpEngine ?? '',

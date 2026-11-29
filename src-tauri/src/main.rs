@@ -298,6 +298,7 @@ fn main() {
             project_workspace::read_project_file,
             project_workspace::save_project_file,
             project_tasks::run_project_task,
+            project_tasks::run_vitepress_action,
             project_workspace::read_project_menu,
             project_workspace::write_project_menu,
             projects::write_project_settings,

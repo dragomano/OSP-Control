@@ -25,9 +25,7 @@ export type StarterManifest = {
   webRoot: string | null;
   settings: Record<string, string>;
   directories: string[];
-  // Editable application configuration files of the created project (basenames,
-  // probed in the project root and configured roots). New starters declare their
-  // own config files here instead of requiring engine changes.
+  // Editable configuration files relative to the base directory or a configured root.
   applicationFiles?: string[];
   // Starter-owned texts for __KEY__ tokens in the package files (JSON-suffixed keys become JSON string literals).
   messages: Record<string, StarterText>;
@@ -93,11 +91,14 @@ const manifests = import.meta.glob<StarterManifest>('../src-tauri/resources/star
   eager: true,
   import: 'default',
 });
-const assets = import.meta.glob<string>('../src-tauri/resources/starters/**/*', {
-  eager: true,
-  query: '?raw',
-  import: 'default',
-});
+const assets = import.meta.glob<string>(
+  [
+    '../src-tauri/resources/starters/**/*',
+    '../src-tauri/resources/starters/vitepress/files/.vitepress/config.ts',
+    '../src-tauri/resources/starters/vitepress/files/.gitignore',
+  ],
+  { eager: true, query: '?raw', import: 'default' },
+);
 // Starter manifests omit empty collections (Rust fills them with defaults on read);
 // documents built straight from JSON need the same shape for the editor and installers.
 const withInstallDefaults = (install: StarterInstall): StarterInstall => ({
@@ -149,6 +150,18 @@ export function starterTemplate(starter: ProjectStarterDocument): ProjectTemplat
 }
 export const BUILTIN_TEMPLATES = catalog as ProjectTemplate[];
 export const PROJECT_TEMPLATES = [...BUILTIN_TEMPLATES, ...DEFAULT_STARTERS.map(starterTemplate)];
+export function starterLanguage(language: string): string {
+  const base = language.toLowerCase().split(/[-_]/)[0];
+  return ['be', 'es', 'ru', 'uk'].includes(base) ? base : 'en';
+}
+export function starterFilePaths(template: ProjectTemplate, language: string): string[] {
+  const locale = starterLanguage(language);
+  return template.files.flatMap(({ path }) =>
+    locale === 'en' && path.split('/').includes('__LANGUAGE__')
+      ? []
+      : [path.replace(/__LANGUAGE__/g, locale)],
+  );
+}
 export function starterText(value: StarterText | undefined, lang: string): string {
   if (!value) return '';
   if (typeof value === 'string') return value;

@@ -376,7 +376,7 @@ describe('CreateProjectDialog', () => {
     fireEvent.change(domain, { target: { value: 'CAFÉ.test' } });
     expect(
       within(screen.getByRole('combobox', { name: 'Project template' })).getAllByRole('option'),
-    ).toHaveLength(9);
+    ).toHaveLength(10);
     pickMenu('Project template', 'Laravel — preparation');
     expect(domain).toHaveValue('CAFÉ.test');
     expect(screen.getByText('{base_dir}\\public')).toBeInTheDocument();

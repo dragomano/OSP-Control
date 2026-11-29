@@ -11,6 +11,7 @@ export type ProjectWorkspace = {
   readme?: string | null;
   // Installer marker states by starter kind ("laravel", "wordpress", "symfony").
   installers?: Record<string, 'pending' | 'installed' | null>;
+  vitepress?: boolean;
 };
 export type ProjectFileSave = { content: string; backupPath: string | null };
 export type ProjectDomainSettings = { domain: string; values: Record<string, string> };
@@ -110,6 +111,7 @@ export function projectFileLanguage(file: string): string {
   if (path.startsWith('apache/')) return 'Apache';
   if (path.startsWith('caddy/')) return 'Caddyfile';
   if (path.endsWith('.php')) return 'PHP';
+  if (path.endsWith('.ts')) return 'TypeScript';
   return 'INI';
 }
 

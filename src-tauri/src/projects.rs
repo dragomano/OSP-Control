@@ -931,9 +931,28 @@ fn create_project_with_modules(
         template.php,
         "php_engine",
     )?;
+    let node_engines = if template.id == "vitepress" {
+        let compatible: Vec<_> = options
+            .node_engines
+            .iter()
+            .filter(|engine| crate::project_tasks::vitepress_node_version(engine).is_some())
+            .cloned()
+            .collect();
+        if compatible.is_empty()
+            || params
+                .node_engine
+                .as_ref()
+                .is_some_and(|engine| engine != "auto" && !compatible.contains(engine))
+        {
+            return Err(crate::project_tasks::vitepress_node_required());
+        }
+        compatible
+    } else {
+        options.node_engines.clone()
+    };
     let node = choose(
         params.node_engine,
-        &options.node_engines,
+        &node_engines,
         globals.as_ref().map(|g| g.node_engine.as_str()).unwrap_or(""),
         template.node,
         "node_engine",

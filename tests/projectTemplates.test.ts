@@ -1,7 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { PROJECT_TEMPLATES, preferredTemplateEngine } from '../src/projectTemplates';
+import {
+  PROJECT_TEMPLATES,
+  preferredTemplateEngine,
+  projectTemplate,
+  starterFilePaths,
+} from '../src/projectTemplates';
 
 describe('project template catalog', () => {
   it('prefers an installed global runtime, otherwise the latest numeric version', () => {
@@ -23,6 +28,7 @@ describe('project template catalog', () => {
       'symfony',
       'bitrix',
       'node',
+      'vitepress',
     ]);
     for (const template of PROJECT_TEMPLATES) {
       const paths = [...template.directories, ...template.files.map((file) => file.path)];
@@ -33,7 +39,17 @@ describe('project template catalog', () => {
     }
   });
 
-  it.each(['php', 'node', 'laravel', 'wordpress'])(
+  it('lists the VitePress config and Markdown pages for the selected locale', () => {
+    const template = projectTemplate('vitepress');
+    expect(starterFilePaths(template, 'en')).toEqual(
+      expect.arrayContaining(['.vitepress/config.ts', 'docs/index.md', '.gitignore']),
+    );
+    expect(starterFilePaths(template, 'en')).not.toContain('docs/en/index.md');
+    expect(starterFilePaths(template, 'ru-RU')).toContain('docs/ru/index.md');
+    expect(starterFilePaths(template, 'es')).not.toContain('docs/ru/index.md');
+  });
+
+  it.each(['php', 'node', 'laravel', 'wordpress', 'vitepress'])(
     'keeps commands and substitutions consistent in every %s document translation',
     (kind) => {
       const source = readFileSync(`src-tauri/resources/starters/${kind}/docs/en.md`, 'utf8');

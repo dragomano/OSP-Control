@@ -5,6 +5,7 @@ import json from 'highlight.js/lib/languages/json';
 import nginx from 'highlight.js/lib/languages/nginx';
 import php from 'highlight.js/lib/languages/php';
 import properties from 'highlight.js/lib/languages/properties';
+import typescript from 'highlight.js/lib/languages/typescript';
 import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
 import { isProjectEnvironmentFile } from './projectWorkspace';
@@ -17,6 +18,7 @@ hljs.registerLanguage('yaml', yaml);
 hljs.registerLanguage('json', json);
 hljs.registerLanguage('xml', xml);
 hljs.registerLanguage('properties', properties);
+hljs.registerLanguage('typescript', typescript);
 hljs.registerLanguage('caddy', (language) => ({
   name: 'Caddyfile',
   contains: [
@@ -45,6 +47,7 @@ const LANG_BY_EXT: Record<string, string> = {
   yml: 'yaml',
   json: 'json',
   xml: 'xml',
+  ts: 'typescript',
 };
 
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

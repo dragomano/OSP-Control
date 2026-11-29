@@ -20,7 +20,7 @@ The application requires Windows, OSPanel 6 and the [Microsoft Edge WebView2 Run
 
 - **Overview and modules:** monitor the environment, start, stop and restart modules, manage profiles, update supported modules and remove modules with backups.
 - **Projects:** search, filter and tag projects; create them from editable templates; manage domains, modules, environment variables, menus and scheduled tasks. Project diagnostics help identify configuration and connectivity problems.
-- **Starters:** prepare PHP, Laravel, Symfony, WordPress, SMF, 1C-Bitrix and Node.js projects. Supported starters offer guided installation and database configuration.
+- **Starters:** prepare PHP, Laravel, Symfony, WordPress, SMF, 1C-Bitrix, Node.js and VitePress projects. Supported starters offer guided installation and database configuration. VitePress sites have a live preview and build into `public/` from the project overview.
 - **Configuration and maintenance:** edit configuration files, OSPanel menus and hosts, inspect logs, and create or restore configuration, database, project and menu backups.
 - **Personalization:** choose a language, theme, accent, font and scale; use quick search and the system tray.
 

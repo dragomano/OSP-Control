@@ -6,10 +6,12 @@ import {
   FileCode2,
   FolderOpen,
   Globe2,
+  Hammer,
   Info,
   LayoutGrid,
   ListTree,
   Network,
+  Play,
   Plus,
   RefreshCw,
   Save,
@@ -32,12 +34,14 @@ import {
   readProjectFile,
   readProjectWorkspace,
   runProjectTask,
+  runVitePressAction,
   saveProjectFile,
+  type VitePressAction,
 } from '../../ospanel';
 import { displayProjectDomain, normalizeProjectDomain } from '../../projectDomain';
 import { listProjectStarters } from '../../projectStarters';
 import { type ProjectTask, parseProjectTasks, renderProjectTasks, taskErrors } from '../../projectTasks';
-import { type StarterInstall, starterText } from '../../projectTemplates';
+import { projectTemplate, type StarterManifest, starterText } from '../../projectTemplates';
 import {
   appendProjectDomain,
   patchProjectIni,
@@ -78,9 +82,13 @@ const ProjectMenuEditor = lazy(() =>
 const ProjectTasksEditor = lazy(() =>
   import('./ProjectTasksEditor').then((module) => ({ default: module.ProjectTasksEditor })),
 );
+const TaskRunOutput = lazy(() =>
+  import('./ProjectTasksEditor').then((module) => ({ default: module.TaskRunOutput })),
+);
 const ProjectDiagnostics = lazy(() =>
   import('./ProjectDiagnostics').then((module) => ({ default: module.ProjectDiagnostics })),
 );
+const bundledVitePress = projectTemplate('vitepress').starter?.manifest;
 
 const TABS = [
   ['overview', LayoutGrid],
@@ -127,6 +135,7 @@ export function ProjectWorkspace({
   const [files, setFiles] = useState<Record<string, FileDraft>>({});
   const [tasks, setTasks] = useState<ProjectTask[] | null>(null);
   const [lastTaskRun, setLastTaskRun] = useState<TaskRun | null>(null);
+  const [vitepressRun, setVitepressRun] = useState<TaskRun | null>(null);
   const [engine, setEngine] = useState('nginx');
   const [apacheFile, setApacheFile] = useState('');
   const [applicationFile, setApplicationFile] = useState('.env');
@@ -144,21 +153,25 @@ export function ProjectWorkspace({
   const [diagnosticsRevision, setDiagnosticsRevision] = useState(0);
   const [menuState, setMenuState] = useState({ dirty: false, busy: false });
   const [menuReloadVersion, setMenuReloadVersion] = useState(0);
-  // Install texts come from the starter catalog; the workspace only tracks statuses.
-  const [installConfigs, setInstallConfigs] = useState<Record<string, StarterInstall>>({});
+  const [starterManifests, setStarterManifests] = useState<Record<string, StarterManifest>>({});
   useEffect(() => {
     void listProjectStarters()
       .then((entries) =>
-        setInstallConfigs(
+        setStarterManifests(
           Object.fromEntries(
-            entries.flatMap((entry) =>
-              entry.document?.manifest.install ? [[entry.id, entry.document.manifest.install]] : [],
-            ),
+            entries.flatMap((entry) => (entry.document ? [[entry.id, entry.document.manifest]] : [])),
           ),
         ),
       )
       .catch(() => {});
   }, []);
+  const vitepress = starterManifests.vitepress;
+  const vitepressLabel = (key: string) =>
+    starterText(vitepress?.messages[key] ?? bundledVitePress?.messages[key], lang);
+  const vitepressLabels = {
+    build: vitepressLabel('VITEPRESS_BUILD'),
+    preview: vitepressLabel('VITEPRESS_PREVIEW'),
+  };
   const menuEditor = useRef<MenuEditorHandle>(null);
   const pending = useRef(false);
   const request = useRef(0);
@@ -436,6 +449,20 @@ export function ProjectWorkspace({
       setLastTaskRun({ ...task, state: 'finished', result });
     } catch (error) {
       setLastTaskRun({ ...task, state: 'error', error });
+    }
+  };
+  const runVitePress = async (action: VitePressAction) => {
+    const task = {
+      command: action === 'build' ? 'npm run build' : 'npm run dev',
+      domain: project.domain,
+      name: vitepressLabels[action],
+    };
+    setVitepressRun({ ...task, state: 'running' });
+    try {
+      const result = await runVitePressAction(project, action);
+      setVitepressRun({ ...task, state: 'finished', result });
+    } catch (error) {
+      setVitepressRun({ ...task, state: 'error', error });
     }
   };
   // OSPanel parameter names remain snake_case; translation keys use camelCase.
@@ -746,11 +773,43 @@ export function ProjectWorkspace({
                   </SectionHeader>
                   {tab === 'overview' && (
                     <>
+                      {doc?.vitepress && (
+                        <Panel className="workspace-card workspace-project-actions">
+                          <h3>{starterText(vitepress?.name ?? bundledVitePress?.name, lang)}</h3>
+                          <Actions className="workspace-actions">
+                            <Button
+                              variant="primary"
+                              type="button"
+                              className="primary-button"
+                              disabled={locked || iniDirty || vitepressRun?.state === 'running'}
+                              onClick={() => void runVitePress('preview')}
+                            >
+                              <Play size={15} />
+                              {vitepressLabels.preview}
+                            </Button>
+                            <Button
+                              variant="primary"
+                              type="button"
+                              className="primary-button"
+                              disabled={locked || iniDirty || vitepressRun?.state === 'running'}
+                              onClick={() => void runVitePress('build')}
+                            >
+                              <Hammer size={15} />
+                              {vitepressLabels.build}
+                            </Button>
+                          </Actions>
+                          {vitepressRun && (
+                            <Suspense fallback={null}>
+                              <TaskRunOutput run={vitepressRun} />
+                            </Suspense>
+                          )}
+                        </Panel>
+                      )}
                       {Object.keys(doc?.installers ?? {}).map((starterId) => (
                         <ApplicationSetup
                           key={starterId}
                           starterId={starterId}
-                          install={installConfigs[starterId]}
+                          install={starterManifests[starterId]?.install}
                           project={project}
                           status={doc?.installers?.[starterId] ?? null}
                           disabled={locked || dirty || loadingFiles.size > 0}
@@ -759,7 +818,7 @@ export function ProjectWorkspace({
                           onInstalled={async () => {
                             await load();
                             setRestartNeeded(true);
-                            const config = installConfigs[starterId];
+                            const config = starterManifests[starterId]?.install;
                             const done = config
                               ? starterText(config.done, lang) || t('wordpress.done')
                               : t('wordpress.done');

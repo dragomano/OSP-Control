@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   readProjectFile: vi.fn(),
   saveProjectFile: vi.fn(),
   runProjectTask: vi.fn(),
+  runVitePressAction: vi.fn(),
   getProjectModuleOptions: vi.fn(),
   getGlobalProjectEngines: vi.fn(),
   askConfirm: vi.fn(),
@@ -90,6 +91,62 @@ beforeEach(() => {
   }));
 });
 afterEach(cleanup);
+
+it('launches VitePress preview and build from the project overview', async () => {
+  const stdout = ['Installing dependencies', ...Array(24).fill('Rendering a page'), 'Build complete'].join(
+    '\n',
+  );
+  mocks.readProjectWorkspace.mockResolvedValue({
+    baseDir: project.path,
+    content,
+    files: [],
+    vitepress: true,
+  });
+  mocks.runVitePressAction.mockResolvedValue({
+    exitCode: 0,
+    stdout,
+    stderr: '',
+    truncated: false,
+  });
+  setup();
+
+  const build = await screen.findByRole('button', { name: 'Build' });
+  const preview = screen.getByRole('button', { name: 'Preview' });
+  expect(build).toHaveClass('primary-button');
+  expect(preview).toHaveClass('primary-button');
+  fireEvent.click(build);
+  expect(mocks.runVitePressAction).toHaveBeenCalledWith(project, 'build');
+  const output = await screen.findByRole('region', { name: t('tasks.runStdout') });
+  expect(output).toHaveAttribute('tabindex', '0');
+  expect(output.textContent).toBe(stdout);
+
+  mocks.runVitePressAction.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '', truncated: false });
+  fireEvent.click(preview);
+  expect(mocks.runVitePressAction).toHaveBeenLastCalledWith(project, 'preview');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Build' })).toBeEnabled());
+});
+
+it('edits the VitePress config in Application files', async () => {
+  const file = '.vitepress/config.ts';
+  const original = "export default { outDir: 'public' };\n";
+  const modified = "export default { outDir: 'public', title: 'Example' };\n";
+  mocks.readProjectWorkspace.mockResolvedValue({
+    baseDir: project.path,
+    content,
+    files: [file],
+    applicationFiles: [file],
+    vitepress: true,
+  });
+  mocks.readProjectFile.mockResolvedValue(original);
+  setup();
+  fireEvent.click(await screen.findByRole('tab', { name: 'Application files' }));
+  const editor = await screen.findByRole('textbox', { name: `Contents of ${file}` });
+  expect(editor).toHaveValue(original);
+  expect(screen.getByText('TypeScript')).toBeVisible();
+  fireEvent.change(editor, { target: { value: modified } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(mocks.saveProjectFile).toHaveBeenCalledWith(project, file, original, modified));
+});
 
 describe('project workspace drafts', () => {
   it('opens PHP settings from environment, creates on save and shares drafts across domains', async () => {

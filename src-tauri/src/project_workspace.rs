@@ -29,6 +29,7 @@ pub(crate) struct ProjectWorkspace {
     application_files: Vec<String>,
     readme: Option<String>,
     installers: BTreeMap<String, String>,
+    vitepress: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -217,7 +218,7 @@ fn is_environment_file(filename: &str) -> bool {
 }
 
 // Include the conventional environment files and any paths declared by a starter.
-fn application_basenames() -> BTreeSet<String> {
+fn application_file_names() -> BTreeSet<String> {
     let mut names = BTreeSet::from([".env".into(), ".env.example".into()]);
     for entry in crate::project_starters::list().unwrap_or_default() {
         if let Some(doc) = entry.document {
@@ -242,12 +243,18 @@ fn readme_candidates() -> BTreeSet<String> {
     candidates
 }
 
-fn application_paths(directories: &BTreeSet<String>) -> BTreeSet<String> {
-    let names = application_basenames();
-    directories
+fn application_paths(dir: &Path, directories: &BTreeSet<String>) -> BTreeSet<String> {
+    let names = application_file_names();
+    let mut paths: BTreeSet<_> = directories
         .iter()
         .flat_map(|directory| names.iter().map(move |file| configuration_file(directory, file)))
-        .collect()
+        .collect();
+    // Recognize VitePress projects created with a starter predating the file declaration.
+    let vitepress_config = ".vitepress/config.ts";
+    if !paths.contains(vitepress_config) && crate::project_tasks::is_vitepress_project(dir) {
+        paths.insert(vitepress_config.into());
+    }
+    paths
 }
 
 fn application_file_order(file: &str) -> (&str, u8, &str) {
@@ -262,7 +269,7 @@ fn application_file_order(file: &str) -> (&str, u8, &str) {
 }
 
 fn existing_application_files(dir: &Path, directories: &BTreeSet<String>) -> Vec<String> {
-    let mut candidates = application_paths(directories);
+    let mut candidates = application_paths(dir, directories);
     for directory in directories {
         let Ok(path) = application_path(dir, directory) else { continue };
         let Ok(entries) = fs::read_dir(path) else { continue };
@@ -311,7 +318,7 @@ fn file_path(dir: &Path, domain: &str, file: &str, create: bool) -> Result<PathB
         return if path.is_file() { Ok(path) } else { Err(conflict()) };
     }
     let environment_file = is_environment_file(filename);
-    if (environment_file && managed_directory) || application_paths(&directories).contains(file) {
+    if (environment_file && managed_directory) || application_paths(dir, &directories).contains(file) {
         let path = application_path(dir, file)?;
         if (create || (environment_file && filename != ".env")) && !path.is_file() {
             // A missing .env can be created next to its template. Other files must exist.
@@ -391,6 +398,7 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
             .into_iter()
             .find(|file| application_path(&dir, file).is_ok_and(|path| path.is_file())),
         installers,
+        vitepress: crate::project_tasks::is_vitepress_project(&dir),
     })
 }
 
@@ -849,6 +857,33 @@ mod tests {
         for file in ["../.env", "public/../.env", "other/.env", "public/index.php"] {
             assert!(file_path(&dir, "shop.test", file, false).is_err());
         }
+    }
+
+    #[test]
+    fn vitepress_config_is_listed_and_saved_with_an_exact_backup() {
+        let f = Fixture::new();
+        let dir = PathBuf::from(f.dir());
+        let config = ".vitepress/config.ts";
+        let original = "export default { outDir: 'public' };\r\n";
+        let edited = "export default { outDir: 'public', title: 'Example' };\n";
+        fs::create_dir(dir.join(".vitepress")).unwrap();
+        fs::write(dir.join(config), original).unwrap();
+        fs::write(dir.join(".vitepress/internal.ts"), "export {};\n").unwrap();
+        fs::write(
+            dir.join("package.json"),
+            r#"{"devDependencies":{"vitepress":"2.0.0-alpha.21"},"scripts":{"build":"vitepress build","dev":"vitepress dev"}}"#,
+        )
+        .unwrap();
+        let doc = workspace(&f.0, "shop.test", &f.dir()).unwrap();
+        assert_eq!(doc.application_files, [config]);
+        assert_eq!(
+            read(&file_path(&dir, "shop.test", config, false).unwrap()).unwrap().as_deref(),
+            Some(original)
+        );
+        let result = save(&f.0, "shop.test", &f.dir(), config, Some(original), edited).unwrap();
+        assert_eq!(fs::read_to_string(dir.join(config)).unwrap(), edited.replace('\n', "\r\n"));
+        assert_eq!(fs::read_to_string(result.backup_path.unwrap()).unwrap(), original);
+        assert!(file_path(&dir, "shop.test", ".vitepress/internal.ts", false).is_err());
     }
 
     #[test]

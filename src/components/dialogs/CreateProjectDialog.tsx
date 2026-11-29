@@ -21,6 +21,7 @@ import {
   preferredTemplateEngine,
   preferredTemplateHttpEngine,
   projectTemplate,
+  starterFilePaths,
   starterTemplate,
   starterText,
 } from '../../projectTemplates';
@@ -80,6 +81,14 @@ function preferredDatabaseEngine(template: ProjectTemplate, engines: string[]): 
   return match.length ? preferredTemplateEngine(match, '') : '';
 }
 
+function compatibleNodeEngines(template: ProjectTemplateId, engines: string[]): string[] {
+  if (template !== 'vitepress') return engines;
+  return engines.filter((engine) => {
+    const [, major, minor] = /^Node-(\d+)\.(\d+)\./.exec(engine) ?? [];
+    return Number(major) > 22 || (Number(major) === 22 && Number(minor) >= 12);
+  });
+}
+
 export function CreateProjectDialog({
   notify,
   onCreated,
@@ -108,6 +117,10 @@ export function CreateProjectDialog({
   const [databasePassword, setDatabasePassword] = useState('');
   const [templates, setTemplates] = useState(PROJECT_TEMPLATES);
   const template = templates.find((item) => item.id === templateId) ?? projectTemplate('empty');
+  const filePaths = starterFilePaths(template, lang);
+  const vitepress = templateId === 'vitepress' ? template.starter?.manifest : undefined;
+  const portLabel = starterText(vitepress?.messages.VITEPRESS_PORT, lang) || t('templates.backendPort');
+  const nodeEngines = compatibleNodeEngines(templateId, options?.nodeEngines ?? []);
   useEffect(() => {
     void listProjectStarters()
       .then((entries) =>
@@ -169,7 +182,7 @@ export function CreateProjectDialog({
     templateId !== 'empty' && options
       ? unavailable(httpEngine, options.httpEngines) ||
         (template.php && unavailable(phpEngine, options.phpEngines)) ||
-        (template.node && unavailable(nodeEngine, options.nodeEngines))
+        (template.node && unavailable(nodeEngine, nodeEngines))
       : false;
   const validPort =
     !template.node || (/^\d+$/.test(backendPort) && +backendPort >= 1 && +backendPort <= 65535);
@@ -193,11 +206,12 @@ export function CreateProjectDialog({
     try {
       const available = await getProjectModuleOptions();
       setOptions(available);
+      const refreshed = compatibleNodeEngines(templateId, available.nodeEngines);
       setNodeEngine((current) =>
-        available.nodeEngines.includes(current) || current === 'auto'
+        refreshed.includes(current) || current === 'auto'
           ? current
           : template.node
-            ? preferredTemplateEngine(available.nodeEngines, globalEngines?.nodeEngine)
+            ? preferredTemplateEngine(refreshed, globalEngines?.nodeEngine)
             : '',
       );
     } catch (error) {
@@ -265,7 +279,7 @@ export function CreateProjectDialog({
       id === 'empty'
         ? 'auto'
         : next.node
-          ? preferredTemplateEngine(options.nodeEngines, globalEngines?.nodeEngine)
+          ? preferredTemplateEngine(compatibleNodeEngines(id, options.nodeEngines), globalEngines?.nodeEngine)
           : '',
     );
   };
@@ -306,7 +320,7 @@ export function CreateProjectDialog({
       });
 
       onCreated(created);
-      if (hasDatabase) onConfigure?.(created);
+      if (hasDatabase || templateId === 'vitepress') onConfigure?.(created);
       const domain = displayProjectDomain(created.domain);
       // Starter packages carry their own created message; the generic fallback stays in the dictionary.
       const message = template.starter
@@ -444,15 +458,13 @@ export function CreateProjectDialog({
                 <details>
                   <summary>
                     <FileCode2 size={14} />
-                    {t('templates.files', { n: template.files.length + (hasDatabase ? 2 : 0) })}
+                    {t('templates.files', { n: filePaths.length + (hasDatabase ? 2 : 0) })}
                   </summary>
                   <ul>
                     {[
                       ...template.directories.map((path) => `${path}/`),
                       ...(hasDatabase ? ['.osp/database.json', '.osp/.gitignore'] : []),
-                      ...template.files.map((file) =>
-                        file.path.replace(/\{domain\}/g, normalizedDomain ?? '<domain>'),
-                      ),
+                      ...filePaths.map((file) => file.replace(/\{domain\}/g, normalizedDomain ?? '<domain>')),
                     ]
                       .sort((a, b) => a.localeCompare(b, lang))
                       .map((path) => (
@@ -462,7 +474,7 @@ export function CreateProjectDialog({
                 </details>
               </section>
               <div
-                className={`create-project-engines ${template.node && !options.nodeEngines.length ? 'without-node' : ''}`}
+                className={`create-project-engines ${template.node && !nodeEngines.length ? 'without-node' : ''}`}
               >
                 <ModuleSelect
                   label={t('workspace.httpEngine')}
@@ -485,11 +497,11 @@ export function CreateProjectDialog({
                   noneLabel={templateId === 'empty' || template.php ? undefined : t('templates.unused')}
                   onChange={setPhpEngine}
                 />
-                {(!template.node || options.nodeEngines.length > 0) && (
+                {(!template.node || nodeEngines.length > 0) && (
                   <ModuleSelect
                     label={t('workspace.nodeEngine')}
                     value={nodeEngine}
-                    options={options.nodeEngines}
+                    options={nodeEngines}
                     optionLabel={(engine) =>
                       statuses ? `${engine} · ${t('projectModules.installed')}` : engine
                     }
@@ -501,15 +513,16 @@ export function CreateProjectDialog({
                   />
                 )}
               </div>
-              {template.node && !options.nodeEngines.length && (
+              {template.node && !nodeEngines.length && (
                 <section
                   className="project-template-preview create-project-node-missing"
                   aria-label={t('workspace.nodeEngine')}
                 >
                   <p role="alert">
-                    {t(
-                      options.nvmAvailable === false ? 'templates.node.nvmMissing' : 'templates.node.missing',
-                    )}
+                    {options.nvmAvailable === false
+                      ? t('templates.node.nvmMissing')
+                      : starterText(vitepress?.messages.VITEPRESS_NODE_REQUIRED, lang) ||
+                        t('templates.node.missing')}
                   </p>
                   {options.nvmAvailable !== false && <code>osp node install lts</code>}
                   <Actions className="row-actions">
@@ -612,9 +625,9 @@ export function CreateProjectDialog({
               )}
               {template.node && (
                 <Field className="module-select">
-                  <span>{t('templates.backendPort')}</span>
+                  <span>{portLabel}</span>
                   <Input
-                    aria-label={t('templates.backendPort')}
+                    aria-label={portLabel}
                     type="number"
                     min={1}
                     max={65535}
@@ -624,7 +637,7 @@ export function CreateProjectDialog({
                   />
                 </Field>
               )}
-              {missingModule && (!template.node || options.nodeEngines.length > 0 || !httpEngine) && (
+              {missingModule && (!template.node || nodeEngines.length > 0 || !httpEngine) && (
                 <p className="modal-hint" role="alert">
                   {t('templates.missingModules')}
                 </p>

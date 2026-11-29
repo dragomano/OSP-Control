@@ -55,6 +55,13 @@
 .workspace-overview-grid .workspace-card {
   padding: 17px;
 }
+.workspace-project-actions {
+  padding: 17px;
+  margin-bottom: 16px;
+}
+.workspace-project-actions .tasks-run {
+  margin-top: 12px;
+}
 .workspace-card h3 {
   margin: 0 0 12px;
   font-size: 13px;

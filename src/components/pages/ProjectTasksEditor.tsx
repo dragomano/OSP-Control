@@ -37,7 +37,7 @@ export type TaskRun = Pick<ProjectTask, 'command' | 'domain' | 'name'> &
     | { state: 'error'; error: unknown }
   );
 
-function TaskRunOutput({ run }: { run: TaskRun }) {
+export function TaskRunOutput({ run }: { run: TaskRun }) {
   const { t } = useI18n();
   const result = run.state === 'finished' ? run.result : null;
   const status = result
@@ -74,17 +74,20 @@ function TaskRunOutput({ run }: { run: TaskRun }) {
       )}
       {result && (
         <>
-          {stdout && (
-            <section aria-label={t('tasks.runStdout')}>
-              <p>{t('tasks.runStdout')}</p>
-              <pre>{stdout}</pre>
-            </section>
-          )}
-          {stderr && (
-            <section aria-label={t('tasks.runStderr')}>
-              <p>{t('tasks.runStderr')}</p>
-              <pre>{stderr}</pre>
-            </section>
+          {[
+            ['tasks.runStdout', stdout],
+            ['tasks.runStderr', stderr],
+          ].map(
+            ([key, output]) =>
+              output && (
+                <div key={key}>
+                  <p>{t(key)}</p>
+                  {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users must be able to scroll the output */}
+                  <section className="tasks-run-stream" tabIndex={0} aria-label={t(key)}>
+                    <pre>{output}</pre>
+                  </section>
+                </div>
+              ),
           )}
           {!stdout && !stderr && <p>{t('tasks.runEmpty')}</p>}
           {result.truncated && <p>{t('tasks.runTruncated')}</p>}

@@ -1,0 +1,12 @@
+{
+  "name": "vitepress-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev --host 127.0.0.1 --open",
+    "build": "vitepress build",
+    "preview": "vitepress preview --host 127.0.0.1"
+  },
+  "engines": { "node": ">=22.12.0" },
+  "devDependencies": { "vitepress": "2.0.0-alpha.21" }
+}

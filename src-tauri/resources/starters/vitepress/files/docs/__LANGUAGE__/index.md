@@ -1,0 +1,1 @@
+__VITEPRESS_HOME__

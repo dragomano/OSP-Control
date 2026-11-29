@@ -210,6 +210,10 @@ fn starter_files(
     };
     for (path, content) in &starter.assets {
         if let Some(path) = path.strip_prefix("files/") {
+            // Locale-specific assets supplement the English files shipped by the starter.
+            if locale.language == "en" && path.split('/').any(|part| part == "__LANGUAGE__") {
+                continue;
+            }
             let content = if starter.manifest.readme_path.as_deref() == Some(path) {
                 starter
                     .assets
@@ -219,7 +223,8 @@ fn starter_files(
             } else {
                 content
             };
-            files.push((path.replace("{domain}", domain), render(content)?));
+            let path = path.replace("{domain}", domain).replace("__LANGUAGE__", locale.language);
+            files.push((path, render(content)?));
         }
     }
     for engine in ["nginx", "apache", "caddy"] {
@@ -334,7 +339,9 @@ mod tests {
     #[test]
     fn renders_every_bundled_file_with_crlf_and_no_unresolved_markers() {
         for language in crate::project_starter_locale::LANGUAGES {
-            for id in ["empty", "static", "php", "laravel", "wordpress", "symfony", "bitrix", "node"] {
+            for id in
+                ["empty", "static", "php", "laravel", "wordpress", "symfony", "bitrix", "node", "vitepress"]
+            {
                 let template = template(id).unwrap();
                 let files = template
                     .files("example.test", "Nginx", "PHP-8.3", "Node-24", 4321, 9123, language)
@@ -400,6 +407,48 @@ mod tests {
                     let task = fs::read_to_string(created.join(".osp/tasks.ini")).unwrap();
                     assert!(task.contains(" 0 cmd.exe"));
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn vitepress_outputs_to_web_root_and_scaffolds_only_the_requested_translation() {
+        let template = template("vitepress").unwrap();
+        for (language, secondary) in [
+            ("en", None),
+            ("pt-BR", None),
+            ("ru-RU", Some("ru")),
+            ("uk", Some("uk")),
+            ("be", Some("be")),
+            ("es", Some("es")),
+        ] {
+            let files =
+                template.files("example.test", "Nginx", "", "Node-24.0.0", 4321, 0, language).unwrap();
+            let home = Home::new();
+            let project = template.create(&home.0, "example.test", &files).unwrap();
+            assert!(crate::project_tasks::is_vitepress_project(&project));
+            let package: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(project.join("package.json")).unwrap()).unwrap();
+            assert_eq!(package["devDependencies"]["vitepress"], "2.0.0-alpha.21");
+            let readme = fs::read_to_string(project.join("README.md")).unwrap();
+            let title = template.starter.as_ref().unwrap().manifest.name.resolve(secondary.unwrap_or("en"));
+            assert!(readme.starts_with(&format!("# {title}\r\n")));
+            assert!(readme.contains("`example.test`"));
+            assert!(project.join("public").is_dir());
+            let ini = fs::read_to_string(project.join(".osp/project.ini")).unwrap();
+            let settings = &crate::project_workspace::parse(&ini).unwrap()["example.test"];
+            assert_eq!(settings["web_root"], "{base_dir}\\public");
+            assert_eq!(settings["backend_enabled"], "off");
+            assert_eq!(settings["node_engine"], "Node-24.0.0");
+            let config = fs::read_to_string(project.join(".vitepress/config.ts")).unwrap();
+            assert!(config.contains("outDir: 'public'"));
+            assert!(config.contains("srcDir: 'docs'"));
+            assert!(config.contains("port: 4321"));
+            assert!(config.contains("root: { label: 'English', lang: 'en' }"));
+            assert!(project.join("docs/index.md").is_file());
+            for code in ["ru", "uk", "be", "es"] {
+                assert_eq!(config.contains(&format!("{code}: {{ label:")), Some(code) == secondary);
+                assert_eq!(project.join(format!("docs/{code}/index.md")).is_file(), Some(code) == secondary);
             }
         }
     }

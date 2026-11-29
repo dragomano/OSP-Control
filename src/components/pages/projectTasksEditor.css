@@ -179,14 +179,19 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-.tasks-run pre {
+.tasks-run-stream {
   max-height: 220px;
-  overflow: auto;
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--muted) var(--bg);
   margin: 6px 0 0;
-  padding: 10px;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--bg);
+}
+.tasks-run-stream pre {
+  margin: 0;
+  padding: 10px;
   font:
     12px / 1.55 Consolas,
     monospace;

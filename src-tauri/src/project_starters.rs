@@ -197,8 +197,7 @@ pub(crate) struct Manifest {
     pub settings: BTreeMap<String, String>,
     #[serde(default)]
     pub directories: Vec<String>,
-    // Editable application-level configuration files of the created project
-    // (basenames probed in the project root and configured roots, e.g. "Settings.php").
+    // Editable configuration files relative to the base directory or a configured root.
     #[serde(default)]
     pub application_files: Vec<String>,
     // Starter-owned page texts: __KEY__ tokens in the package files resolve here first,
