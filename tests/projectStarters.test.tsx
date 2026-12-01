@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
   listProjectStarters: vi.fn(),
   saveProjectStarter: vi.fn(),
   deleteProjectStarter: vi.fn(),
-  restoreDefaultProjectStarters: vi.fn(),
   openProjectStartersFolder: vi.fn(),
   askConfirm: vi.fn(),
 }));
@@ -57,6 +56,16 @@ describe('ProjectStartersWorkspace', () => {
     expect(screen.getByText('Empty project')).toBeVisible();
     // Empty and static are shown, but never as selectable editable rows.
     expect(screen.queryByRole('button', { name: 'Empty project' })).toBeNull();
+  });
+
+  it('omits shipped starters that are missing from the catalog', async () => {
+    mocks.listProjectStarters.mockResolvedValue([]);
+    renderWorkspace();
+
+    await waitFor(() => expect(mocks.listProjectStarters).toHaveBeenCalled());
+    expect(screen.getByText('Empty project')).toBeVisible();
+    expect(screen.getByText('Static site')).toBeVisible();
+    expect(screen.queryByText('PHP application')).not.toBeInTheDocument();
   });
 
   it('duplicates a built-in package with editable assets and settings', async () => {

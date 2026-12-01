@@ -633,21 +633,20 @@ fn digest(doc: &Document) -> String {
     let bytes = serde_json::to_vec(&(&doc.manifest, &doc.assets)).unwrap_or_default();
     format!("{:x}", Sha256::digest(bytes))
 }
+#[cfg(not(test))]
 pub(crate) fn directory() -> Result<PathBuf, CommandError> {
     Ok(std::env::current_exe()?.parent().ok_or_else(invalid)?.join("starters"))
 }
-pub(crate) fn defaults() -> Result<Vec<Document>, CommandError> {
-    embedded(STARTER_ASSETS, false)
+
+#[cfg(test)]
+pub(crate) fn directory() -> Result<PathBuf, CommandError> {
+    // Cargo places the test executable in deps/, away from the portable resources.
+    Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/starters"))
 }
+
 pub(crate) fn builtins() -> Result<Vec<Document>, CommandError> {
-    embedded(BUILTIN_ASSETS, true)
-}
-fn builtin_id(id: &str) -> bool {
-    BUILTIN_ASSETS.iter().any(|(path, _)| path.strip_suffix("/starter.json") == Some(id))
-}
-fn embedded(source: &[(&str, &str)], builtin: bool) -> Result<Vec<Document>, CommandError> {
     let mut packages: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-    for (path, content) in source {
+    for (path, content) in BUILTIN_ASSETS {
         let (id, path) = path.split_once('/').ok_or_else(invalid)?;
         packages.entry(id.into()).or_default().insert(path.into(), (*content).into());
     }
@@ -656,7 +655,7 @@ fn embedded(source: &[(&str, &str)], builtin: bool) -> Result<Vec<Document>, Com
         .map(|(id, mut assets)| {
             let manifest = serde_json::from_str(&assets.remove("starter.json").ok_or_else(invalid)?)
                 .map_err(|_| invalid())?;
-            let doc = Document { manifest, assets, revision: None, builtin };
+            let doc = Document { manifest, assets, revision: None, builtin: true };
             if doc.manifest.id != id {
                 return Err(invalid());
             }
@@ -665,11 +664,17 @@ fn embedded(source: &[(&str, &str)], builtin: bool) -> Result<Vec<Document>, Com
         })
         .collect()
 }
+fn builtin_id(id: &str) -> bool {
+    BUILTIN_ASSETS.iter().any(|(path, _)| path.strip_suffix("/starter.json") == Some(id))
+}
 fn read_at(dir: &Path, id: &str) -> Result<Document, CommandError> {
     if !valid_id(id) {
         return Err(invalid());
     }
     let base = child(dir, id)?;
+    if !base.is_dir() {
+        return Err(invalid());
+    }
     safe_tree(&base)?;
     let mut assets = BTreeMap::new();
     fn walk(
@@ -697,14 +702,10 @@ fn read_at(dir: &Path, id: &str) -> Result<Document, CommandError> {
     }
     walk(&base, &base, &mut assets, &mut MAX_BYTES.clone())?;
     let raw = assets.remove("starter.json").ok_or_else(invalid)?;
-    let mut manifest: Manifest =
+    let manifest: Manifest =
         serde_json::from_str(raw.trim_start_matches('\u{feff}')).map_err(|_| invalid())?;
     if manifest.id != id {
         return Err(invalid());
-    }
-    // Older editable packages may predate their bundled action declaration.
-    if manifest.node && !manifest.node_tools_disabled && manifest.node_tools.is_none() {
-        manifest.node_tools = bundled_node_tools().remove(id);
     }
     let mut doc = Document { manifest, assets, revision: None, builtin: false };
     validate(&doc)?;
@@ -712,33 +713,33 @@ fn read_at(dir: &Path, id: &str) -> Result<Document, CommandError> {
     Ok(doc)
 }
 pub(crate) fn load(id: &str) -> Result<Document, CommandError> {
+    load_at(&directory()?, id)
+}
+fn load_at(dir: &Path, id: &str) -> Result<Document, CommandError> {
     if builtin_id(id) {
         return builtins()?.into_iter().find(|d| d.manifest.id == id).ok_or_else(invalid);
     }
-    let dir = directory()?;
-    if dir.exists() {
-        read_at(&dir, id)
-    } else {
-        defaults()?.into_iter().find(|d| d.manifest.id == id).ok_or_else(invalid)
-    }
+    read_at(dir, id)
 }
 pub(crate) fn list() -> Result<Vec<Entry>, CommandError> {
-    let dir = directory()?;
-    if !dir.exists() {
-        return Ok(defaults()?
-            .into_iter()
-            .map(|document| Entry { id: document.manifest.id.clone(), document: Some(document), error: None })
-            .collect());
+    list_at(&directory()?)
+}
+fn list_at(dir: &Path) -> Result<Vec<Entry>, CommandError> {
+    match fs::symlink_metadata(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        result => {
+            result?;
+        }
     }
-    safe_tree(&dir)?;
+    safe_tree(dir)?;
     let mut list = Vec::new();
-    for entry in fs::read_dir(&dir)? {
+    for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let id = entry.file_name().to_string_lossy().into_owned();
         if !entry.path().is_dir() || !valid_id(&id) || builtin_id(&id) {
             continue;
         }
-        let (document, error) = match read_at(&dir, &id) {
+        let (document, error) = match read_at(dir, &id) {
             Ok(doc) => (Some(doc), None),
             Err(e) => (None, Some(e)),
         };
@@ -746,16 +747,6 @@ pub(crate) fn list() -> Result<Vec<Entry>, CommandError> {
     }
     list.sort_by_key(|e| (e.document.as_ref().map(|d| d.manifest.order).unwrap_or(u32::MAX), e.id.clone()));
     Ok(list)
-}
-fn bundled_node_tools() -> BTreeMap<String, NodeTools> {
-    STARTER_ASSETS
-        .iter()
-        .filter(|(path, _)| path.ends_with("/starter.json"))
-        .filter_map(|(_, raw)| {
-            let manifest: Manifest = serde_json::from_str(raw).ok()?;
-            Some((manifest.id, manifest.node_tools?))
-        })
-        .collect()
 }
 
 pub(crate) fn available_documents() -> impl Iterator<Item = Document> {
@@ -765,19 +756,7 @@ pub(crate) fn available_documents() -> impl Iterator<Item = Document> {
         .chain(list().unwrap_or_default().into_iter().filter_map(|entry| entry.document))
 }
 pub(crate) fn project_node_tools() -> BTreeMap<String, NodeTools> {
-    let mut tools = bundled_node_tools();
-    for entry in list().unwrap_or_default() {
-        tools.remove(&entry.id);
-        if let Some(spec) = entry.document.and_then(|doc| doc.manifest.node_tools) {
-            tools.insert(entry.id, spec);
-        }
-    }
-    for doc in builtins().unwrap_or_default() {
-        if let Some(spec) = doc.manifest.node_tools {
-            tools.insert(doc.manifest.id, spec);
-        }
-    }
-    tools
+    available_documents().filter_map(|doc| Some((doc.manifest.id, doc.manifest.node_tools?))).collect()
 }
 #[tauri::command]
 pub(crate) fn list_project_starters() -> Result<Vec<Entry>, CommandError> {
@@ -795,19 +774,19 @@ fn ensure_dir() -> Result<PathBuf, CommandError> {
     safe_tree(&dir)?;
     Ok(fs::canonicalize(dir)?)
 }
-fn save_at(dir: &Path, doc: &Document, overwrite: bool) -> Result<Document, CommandError> {
+fn save_at(dir: &Path, doc: &Document) -> Result<Document, CommandError> {
     validate(doc)?;
     let id = &doc.manifest.id;
     if builtin_id(&id) {
         return Err(invalid());
     }
     let target = child(dir, id)?;
-    if target.exists() && !overwrite {
+    if target.exists() {
         let current = read_at(dir, id)?;
         if current.revision != doc.revision || doc.revision.is_none() {
             return Err(CommandError::new("err.projectWorkspaceConflict"));
         }
-    } else if !target.exists() && doc.revision.is_some() && !overwrite {
+    } else if doc.revision.is_some() {
         return Err(CommandError::new("err.projectWorkspaceConflict"));
     }
     let nonce =
@@ -852,7 +831,7 @@ fn save_at(dir: &Path, doc: &Document, overwrite: bool) -> Result<Document, Comm
 #[tauri::command]
 pub(crate) fn save_project_starter(starter: Document) -> Result<Document, CommandError> {
     let _guard = MUTATION.lock().map_err(|_| invalid())?;
-    save_at(&ensure_dir()?, &starter, false)
+    save_at(&ensure_dir()?, &starter)
 }
 #[tauri::command]
 pub(crate) fn delete_project_starter(id: String, revision: String) -> Result<(), CommandError> {
@@ -868,23 +847,21 @@ pub(crate) fn delete_project_starter(id: String, revision: String) -> Result<(),
     Ok(())
 }
 #[tauri::command]
-pub(crate) fn restore_default_project_starters(id: Option<String>) -> Result<(), CommandError> {
-    let _guard = MUTATION.lock().map_err(|_| invalid())?;
-    let dir = ensure_dir()?;
-    let docs: Vec<_> =
-        defaults()?.into_iter().filter(|d| id.as_ref().is_none_or(|id| id == &d.manifest.id)).collect();
-    if docs.is_empty() {
-        return Err(invalid());
-    }
-    for doc in docs {
-        save_at(&dir, &doc, true)?;
-    }
-    Ok(())
-}
-#[tauri::command]
 pub(crate) fn open_project_starters_folder() -> Result<(), CommandError> {
     crate::paths::hidden_command("explorer.exe").arg(crate::paths::external_path(&ensure_dir()?)).spawn()?;
     Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn defaults() -> Result<Vec<Document>, CommandError> {
+    list()?
+        .into_iter()
+        .map(|entry| {
+            let mut doc = entry.document.ok_or_else(|| entry.error.unwrap_or_else(invalid))?;
+            doc.revision = None;
+            Ok(doc)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -982,7 +959,7 @@ mod tests {
         let mut doc = defaults().unwrap().into_iter().find(|d| d.manifest.node_tools.is_some()).unwrap();
         doc.manifest.node_tools = None;
         doc.manifest.node_tools_disabled = true;
-        let doc = save_at(&dir.0, &doc, false).unwrap();
+        let doc = save_at(&dir.0, &doc).unwrap();
         assert!(read_at(&dir.0, &doc.manifest.id).unwrap().manifest.node_tools.is_none());
     }
 
@@ -991,7 +968,7 @@ mod tests {
         let dir = Dir::new("save");
         let mut doc = sample("custom");
         doc.revision = None;
-        let saved = save_at(&dir.0, &doc, false).unwrap();
+        let saved = save_at(&dir.0, &doc).unwrap();
         assert_eq!(saved.manifest.id, "custom");
         assert_eq!(
             saved.revision.as_deref(),
@@ -1002,21 +979,21 @@ mod tests {
         // A stale revision never overwrites a newer file on disk.
         let mut stale = saved.clone();
         stale.assets.insert("files/extra.txt".into(), "x".into());
-        save_at(&dir.0, &stale, false).unwrap();
+        save_at(&dir.0, &stale).unwrap();
         let older = read_at(&dir.0, "custom").unwrap();
         let mut conflicting = older.clone();
         conflicting.manifest.name = Text::Plain("older edit".into());
         conflicting.revision = Some("0".repeat(64));
-        assert_eq!(save_at(&dir.0, &conflicting, false).unwrap_err().code, "err.projectWorkspaceConflict");
+        assert_eq!(save_at(&dir.0, &conflicting).unwrap_err().code, "err.projectWorkspaceConflict");
         // The current revision still saves.
-        save_at(&dir.0, &older, false).unwrap();
+        save_at(&dir.0, &older).unwrap();
 
         for id in ["empty", "static"] {
-            assert_eq!(save_at(&dir.0, &sample(id), true).unwrap_err().code, "err.projectTemplateInvalid");
+            assert_eq!(save_at(&dir.0, &sample(id)).unwrap_err().code, "err.projectTemplateInvalid");
         }
         // A folder may be created without a prior revision; a missing one cannot be deleted blindly.
         let fresh = sample("fresh");
-        save_at(&dir.0, &fresh, false).unwrap();
+        save_at(&dir.0, &fresh).unwrap();
         let loaded = read_at(&dir.0, "fresh").unwrap();
         delete_reserved_and_conflicts(&dir.0, &loaded);
     }
@@ -1032,15 +1009,25 @@ mod tests {
     }
 
     #[test]
-    fn restore_overwrites_edited_packages_with_the_shipped_state() {
-        let dir = Dir::new("restore");
-        let mut doc = sample("php");
-        doc.assets.insert("files/public/index.php".into(), "edited".into());
-        save_at(&dir.0, &doc, true).unwrap();
-        restore_at(&dir.0, Some("php")).unwrap();
-        let restored = read_at(&dir.0, "php").unwrap();
-        assert_ne!(restored.assets["files/public/index.php"], "edited");
-        restore_at(&dir.0, Some("missing-id")).unwrap_err();
+    fn removing_a_shipped_package_or_its_folder_does_not_restore_it() {
+        let dir = Dir::new("remove-shipped");
+        let catalog = dir.0.join("starters");
+        fs::create_dir(&catalog).unwrap();
+        save_at(&catalog, &sample("php")).unwrap();
+        assert_eq!(list_at(&catalog).unwrap().len(), 1);
+        assert!(load_at(&catalog, "php").is_ok());
+
+        fs::remove_dir_all(catalog.join("php")).unwrap();
+        assert!(list_at(&catalog).unwrap().is_empty());
+        assert!(load_at(&catalog, "php").is_err());
+
+        fs::remove_dir(&catalog).unwrap();
+        assert!(list_at(&catalog).unwrap().is_empty());
+        assert!(load_at(&catalog, "php").is_err());
+        for id in ["empty", "static"] {
+            assert!(load_at(&catalog, id).unwrap().builtin);
+        }
+        assert!(!catalog.exists());
     }
 
     #[test]
@@ -1048,32 +1035,13 @@ mod tests {
         let dir = Dir::new("broken");
         fs::create_dir(dir.0.join("broken-json")).unwrap();
         fs::write(dir.0.join("broken-json/starter.json"), "{oops").unwrap();
-        save_at(&dir.0, &sample("custom"), true).unwrap();
+        save_at(&dir.0, &sample("custom")).unwrap();
         let list = list_at(&dir.0).unwrap();
         let entry = list.iter().find(|entry| entry.id == "broken-json").unwrap();
         assert!(entry.document.is_none() && entry.error.is_some());
         assert!(list.iter().any(|entry| entry.id == "custom"));
     }
 
-    fn list_at(dir: &Path) -> Result<Vec<Entry>, CommandError> {
-        let mut list = Vec::new();
-        for entry in fs::read_dir(dir)? {
-            let entry = entry?;
-            let id = entry.file_name().to_string_lossy().into_owned();
-            if !entry.path().is_dir() || !valid_id(&id) || builtin_id(&id) {
-                continue;
-            }
-            let (document, error) = match read_at(dir, &id) {
-                Ok(doc) => (Some(doc), None),
-                Err(e) => (None, Some(e)),
-            };
-            list.push(Entry { id, document, error });
-        }
-        list.sort_by_key(|e| {
-            (e.document.as_ref().map(|d| d.manifest.order).unwrap_or(u32::MAX), e.id.clone())
-        });
-        Ok(list)
-    }
     fn delete_at(dir: &Path, id: &str, revision: String) -> Result<(), CommandError> {
         if builtin_id(id) {
             return Err(invalid());
@@ -1082,19 +1050,6 @@ mod tests {
             return Err(CommandError::new("err.projectWorkspaceConflict"));
         }
         fs::remove_dir_all(child(dir, id)?)?;
-        Ok(())
-    }
-    fn restore_at(dir: &Path, id: Option<&str>) -> Result<(), CommandError> {
-        let docs: Vec<_> = defaults()?
-            .into_iter()
-            .filter(|d| id.is_none_or(|id| Some(id) == d.manifest.id.as_str().into()))
-            .collect();
-        if docs.is_empty() {
-            return Err(invalid());
-        }
-        for doc in docs {
-            save_at(dir, &doc, true)?;
-        }
         Ok(())
     }
 }

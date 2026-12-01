@@ -534,7 +534,7 @@ describe('loadLocaleDict in Tauri', () => {
       }),
     );
     const { dict, fileUsed } = await loadLocaleDict('de');
-    expect(invokeMock).toHaveBeenCalledWith('read_locale', { lang: 'de', allowFile: true });
+    expect(invokeMock).toHaveBeenCalledWith('read_locale', { lang: 'de' });
     expect(fileUsed).toBe(true);
     expect(dict).toEqual({
       'a.key': 'ok',
@@ -543,15 +543,18 @@ describe('loadLocaleDict in Tauri', () => {
     });
   });
 
-  it('falls back to the embedded dictionary when file reading fails', async () => {
+  it('falls back to English without a warning when a locale file is missing', async () => {
     (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
-    invokeMock
-      .mockRejectedValueOnce(new Error('err.localeFileMissing'))
-      .mockResolvedValueOnce(JSON.stringify({ 'b.key': 'fallback' }));
-    const { dict, fileUsed } = await loadLocaleDict('de');
-    expect(invokeMock).toHaveBeenLastCalledWith('read_locale', { lang: 'de', allowFile: false });
-    expect(fileUsed).toBe(false);
-    expect(dict).toEqual({ 'b.key': 'fallback' });
+    invokeMock.mockResolvedValueOnce(null);
+    const result = await loadLocaleDict('ru');
+    expect(result).toEqual({ dict: embeddedDict(BASE_LANG), fileUsed: false });
+  });
+
+  it('falls back to English and flags a malformed locale file', async () => {
+    (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
+    invokeMock.mockResolvedValueOnce('{oops');
+    const result = await loadLocaleDict('ru');
+    expect(result).toEqual({ dict: embeddedDict(BASE_LANG), fileUsed: false, broken: true });
   });
 });
 

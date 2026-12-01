@@ -7,24 +7,22 @@ import {
   Lock,
   Package,
   Plus,
-  RotateCcw,
   Save,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { errorText, LANG_NAMES, useI18n } from '../../i18n';
+import { errorText, useI18n } from '../../i18n';
 import { askConfirm } from '../../ospanel';
 import {
   deleteProjectStarter,
   listProjectStarters,
   openProjectStartersFolder,
-  restoreDefaultProjectStarters,
   saveProjectStarter,
 } from '../../projectStarters';
 import {
   BUILTIN_STARTERS,
-  DEFAULT_STARTERS,
   type ProjectStarterDocument,
+  STARTER_LANGUAGES,
   type StarterEntry,
   type StarterInstall,
   type StarterText,
@@ -121,14 +119,8 @@ export function ProjectStartersWorkspace({
     onStateChange?.({ dirty, busy });
   }, [dirty, busy, onStateChange]);
   useEffect(() => () => onStateChange?.({ dirty: false, busy: false }), [onStateChange]);
-  // Until the catalog loads, shipped starters are not "missing" — they are still being read.
-  const [loaded, setLoaded] = useState(false);
   const refresh = async () => {
-    try {
-      setEntries(await listProjectStarters());
-    } finally {
-      setLoaded(true);
-    }
+    setEntries(await listProjectStarters());
   };
   // The catalog is loaded once; explicit refresh never replaces a dirty draft.
   // biome-ignore lint/correctness/useExhaustiveDependencies: mount-only catalog load
@@ -223,32 +215,8 @@ export function ProjectStartersWorkspace({
       await refresh();
       notify(t('starter.saved'));
     });
-  // Returns a shipped starter to its bundled state, overwriting local edits.
-  const restoreShipped = (id: string) =>
-    run(async () => {
-      if (await askConfirm(t('starter.restoreConfirm', { id }), t('starter.title'))) {
-        await restoreDefaultProjectStarters(id);
-        setDraft(null);
-        await refresh();
-      }
-    });
   const m = draft?.manifest;
-  const shipped = draft !== null && DEFAULT_STARTERS.some((doc) => doc.manifest.id === m?.id);
-  const missing = loaded
-    ? DEFAULT_STARTERS.filter((doc) => !entries.some((entry) => entry.id === doc.manifest.id))
-    : [];
   const idValid = m === undefined || /^[a-z0-9][a-z0-9_-]{0,47}$/.test(m.id);
-  // Editors of shipped packages offer "restore the bundled version" instead of a
-  // vague global action; deleted shipped packages are restored from the catalog.
-  const restoreInEditor = () =>
-    run(async () => {
-      if (!draft) return;
-      if (await askConfirm(t('starter.restoreConfirm', { id: m?.id ?? '' }), t('starter.title'))) {
-        await restoreDefaultProjectStarters(draft.manifest.id);
-        setDraft(null);
-        await refresh();
-      }
-    });
   const catalog = (
     <div className="starter-catalog">
       <h3>{t('starter.builtin')}</h3>
@@ -300,25 +268,6 @@ export function ProjectStartersWorkspace({
                 )}
               </span>
             )}
-          </CardButton>
-        ))}
-        {missing.map((doc) => (
-          <CardButton
-            variant="ghost"
-            type="button"
-            className="starter-card starter-card-missing"
-            key={doc.manifest.id}
-            disabled={busy}
-            onClick={() => void restoreShipped(doc.manifest.id)}
-          >
-            <span className="starter-card-head">
-              <RotateCcw size={14} />
-              <b>{starterText(doc.manifest.name, lang)}</b>
-            </span>
-            <small>{t('starter.missing')}</small>
-            <span className="starter-badges">
-              <code className="starter-badge">{t('starter.restoreShipped')}</code>
-            </span>
           </CardButton>
         ))}
       </div>
@@ -899,9 +848,9 @@ export function ProjectStartersWorkspace({
               value={language}
               onChange={(event) => setLanguage(event.target.value)}
             >
-              {Object.entries(LANG_NAMES).map(([code, label]) => (
+              {STARTER_LANGUAGES.map((code) => (
                 <option key={code} value={code}>
-                  {label}
+                  {new Intl.DisplayNames([code], { type: 'language' }).of(code)}
                 </option>
               ))}
             </Select>
@@ -1047,13 +996,7 @@ export function ProjectStartersWorkspace({
                   type="button"
                   className="secondary-button"
                   disabled={busy}
-                  onClick={() =>
-                    asset(
-                      `${engine}.conf`,
-                      DEFAULT_STARTERS.find((doc) => doc.manifest.id === m.id)?.assets[`${engine}.conf`] ??
-                        '',
-                    )
-                  }
+                  onClick={() => asset(`${engine}.conf`, '')}
                 >
                   <Plus size={14} />
                   {t('starter.createConf')}
@@ -1358,17 +1301,6 @@ export function ProjectStartersWorkspace({
                   <Copy size={15} />
                   {t('starter.duplicate')}
                 </Button>
-                {shipped && (
-                  <Button
-                    type="button"
-                    className="secondary-button"
-                    disabled={busy}
-                    onClick={() => void restoreInEditor()}
-                  >
-                    <RotateCcw size={15} />
-                    {t('starter.restore')}
-                  </Button>
-                )}
                 <Button
                   type="button"
                   className="secondary-button"

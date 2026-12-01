@@ -313,7 +313,6 @@ fn main() {
             project_starters::read_project_starter,
             project_starters::save_project_starter,
             project_starters::delete_project_starter,
-            project_starters::restore_default_project_starters,
             project_starters::open_project_starters_folder,
             starter_install::project_starter_module_statuses,
             starter_install::install_project_starter,

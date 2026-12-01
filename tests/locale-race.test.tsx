@@ -1,7 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
-import { LOCALES_UPDATED_EVENT } from '../src/i18n';
+import { LOCALES_UPDATED_EVENT, loadLocaleList } from '../src/i18n';
 import { selectOption } from './selectOption';
 
 const pending = new Map<
@@ -43,6 +43,19 @@ describe('locale loading request ordering', () => {
   });
 
   afterEach(() => cleanup());
+
+  it('switches to English when the saved language was deleted before launch', async () => {
+    vi.mocked(loadLocaleList).mockResolvedValueOnce([{ code: 'en', name: 'English' }]);
+    render(<App />);
+
+    await waitFor(() => expect(pending.get('en')).toHaveLength(1));
+    expect(localStorage.getItem('ospanel.lang')).toBe('en');
+    await resolveLocale('en', { 'nav.settings': 'Settings after deletion' });
+    await resolveLocale('ru', { 'nav.settings': 'Stale locale' });
+
+    expect(screen.getByRole('button', { name: 'Settings after deletion' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Stale locale' })).not.toBeInTheDocument();
+  });
 
   it('refreshes a mounted translator when the same dictionary object changes', async () => {
     const dict = { 'nav.settings': 'Settings before update' };

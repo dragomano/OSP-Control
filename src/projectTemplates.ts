@@ -118,14 +118,11 @@ export type ProjectTemplate = {
   settings: Record<string, string>;
   starter?: ProjectStarterDocument;
 };
-const manifests = import.meta.glob<StarterManifest>(
-  '../src-tauri/resources/{starters,builtin-starters}/*/starter.json',
-  {
-    eager: true,
-    import: 'default',
-  },
+const builtinManifests = import.meta.glob<StarterManifest>(
+  '../src-tauri/resources/builtin-starters/*/starter.json',
+  { eager: true, import: 'default' },
 );
-const assets = import.meta.glob<string>('../src-tauri/resources/{starters,builtin-starters}/**/*', {
+const builtinAssets = import.meta.glob<string>('../src-tauri/resources/builtin-starters/**/*', {
   eager: true,
   query: '?raw',
   import: 'default',
@@ -149,29 +146,51 @@ const withInstallDefaults = (install: StarterInstall): StarterInstall => ({
   configFiles: install.configFiles ?? [],
   configPatches: install.configPatches ?? [],
 });
-const packages = Object.entries(manifests)
-  .sort(([, a], [, b]) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id, 'en'))
-  .map(([path, manifest]): ProjectStarterDocument => {
-    const prefix = path.slice(0, -'starter.json'.length);
-    return {
-      manifest: {
-        ...manifest,
-        settings: manifest.settings ?? {},
-        directories: manifest.directories ?? [],
-        messages: manifest.messages ?? {},
-        install: manifest.install && withInstallDefaults(manifest.install),
-      },
-      assets: Object.fromEntries(
-        Object.entries(assets)
-          .filter(([asset]) => asset.startsWith(prefix) && asset !== path)
-          .map(([asset, value]) => [asset.slice(prefix.length), value]),
-      ),
-      revision: null,
-      builtin: path.startsWith('../src-tauri/resources/builtin-starters/'),
-    };
-  });
-export const DEFAULT_STARTERS = packages.filter((document) => !document.builtin);
-export const BUILTIN_STARTERS = packages.filter((document) => document.builtin);
+function starterDocuments(
+  manifests: Record<string, StarterManifest>,
+  assets: Record<string, string>,
+  builtin: boolean,
+): ProjectStarterDocument[] {
+  return Object.entries(manifests)
+    .sort(([, a], [, b]) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id, 'en'))
+    .map(([path, manifest]) => {
+      const prefix = path.slice(0, -'starter.json'.length);
+      return {
+        manifest: {
+          ...manifest,
+          settings: manifest.settings ?? {},
+          directories: manifest.directories ?? [],
+          messages: manifest.messages ?? {},
+          install: manifest.install && withInstallDefaults(manifest.install),
+        },
+        assets: Object.fromEntries(
+          Object.entries(assets)
+            .filter(([asset]) => asset.startsWith(prefix) && asset !== path)
+            .map(([asset, value]) => [asset.slice(prefix.length), value]),
+        ),
+        revision: null,
+        builtin,
+      };
+    });
+}
+// Desktop builds read editable packages through the native catalog.
+export const DEFAULT_STARTERS =
+  import.meta.env.DEV || import.meta.env.VITE_UI_WORKSHOP === '1'
+    ? starterDocuments(
+        import.meta.glob<StarterManifest>('../src-tauri/resources/starters/*/starter.json', {
+          eager: true,
+          import: 'default',
+        }),
+        import.meta.glob<string>('../src-tauri/resources/starters/**/*', {
+          eager: true,
+          query: '?raw',
+          import: 'default',
+          exhaustive: true,
+        }),
+        false,
+      )
+    : [];
+export const BUILTIN_STARTERS = starterDocuments(builtinManifests, builtinAssets, true);
 export function starterTemplate(starter: ProjectStarterDocument): ProjectTemplate {
   const m = starter.manifest;
   return {
@@ -207,9 +226,10 @@ export function compatibleStarterNodeEngines(template: ProjectTemplate, engines:
   });
 }
 
+export const STARTER_LANGUAGES = ['en', 'ru', 'be', 'es', 'uk'];
 export function starterLanguage(language: string): string {
   const base = language.toLowerCase().split(/[-_]/)[0];
-  return ['be', 'es', 'ru', 'uk'].includes(base) ? base : 'en';
+  return STARTER_LANGUAGES.includes(base) ? base : 'en';
 }
 export function starterFilePaths(template: ProjectTemplate, language: string): string[] {
   const locale = starterLanguage(language);

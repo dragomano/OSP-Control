@@ -141,10 +141,8 @@ impl<'a> Replacement<'a> {
             move_file(&shipped, &installed)?;
             resource.installed = true;
         }
-        // Starter folders belong to the user: deletions, edits and custom packages
-        // survive updates. A fresh installation without the folder gets the shipped
-        // set; new versions of shipped starters are applied per starter through
-        // "restore the bundled version".
+        // Preserve the installed catalog when it exists. An update of an installation
+        // without a starters folder receives the catalog from the release.
         let starters = parent.join("starters");
         if !starters.exists() && self.payload.join("starters").exists() {
             move_file(&self.payload.join("starters"), &starters)?;

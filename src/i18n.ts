@@ -1,9 +1,5 @@
 import { createContext, useContext } from 'react';
-import beJson from '../src-tauri/resources/locales/be.json';
 import enJson from '../src-tauri/resources/locales/en.json';
-import esJson from '../src-tauri/resources/locales/es.json';
-import ruJson from '../src-tauri/resources/locales/ru.json';
-import ukJson from '../src-tauri/resources/locales/uk.json';
 import { isDesktopApp } from './ospanel';
 import { displayProjectDomain } from './projectDomain';
 
@@ -44,15 +40,22 @@ export function flattenDict(raw: unknown): Dict {
   return dict;
 }
 
-// The base language is English: it doubles as the placeholder for incomplete
-// user-supplied files and for locale codes Intl does not know. Russian is not
-// used in that role — otherwise Russian strings would leak into other translations.
+// English is the desktop fallback. Browser demos have their own dictionaries.
+const demoLocales =
+  import.meta.env.DEV || import.meta.env.VITE_UI_WORKSHOP === '1'
+    ? import.meta.glob<RawDict>(
+        ['../src-tauri/resources/locales/*.json', '!../src-tauri/resources/locales/en.json'],
+        { eager: true, import: 'default' },
+      )
+    : {};
 const EMBEDDED: Record<string, Dict> = {
   en: flattenDict(enJson),
-  ru: flattenDict(ruJson),
-  be: flattenDict(beJson),
-  es: flattenDict(esJson),
-  uk: flattenDict(ukJson),
+  ...Object.fromEntries(
+    Object.entries(demoLocales).map(([path, raw]) => [
+      path.slice(path.lastIndexOf('/') + 1, -'.json'.length),
+      flattenDict(raw),
+    ]),
+  ),
 };
 
 export const BASE_LANG = 'en';
@@ -92,21 +95,19 @@ function parseDict(raw: string): Dict {
   return flattenDict(parsed);
 }
 
-// Reads locales/<lang>.json next to the exe; on a missing/broken file — the embedded dictionary.
-export async function loadLocaleDict(lang: string): Promise<{ dict: Dict; fileUsed: boolean }> {
+// A missing file is normal, including en.json when using the built-in fallback.
+export async function loadLocaleDict(
+  lang: string,
+): Promise<{ dict: Dict; fileUsed: boolean; broken?: boolean }> {
   if (!isDesktopApp()) return { dict: embeddedDict(lang), fileUsed: false };
 
   const { invoke } = await import('@tauri-apps/api/core');
+  const raw = await invoke<string | null>('read_locale', { lang });
+  if (raw === null) return { dict: embeddedDict(BASE_LANG), fileUsed: false };
   try {
-    return {
-      dict: parseDict(await invoke<string>('read_locale', { lang, allowFile: true })),
-      fileUsed: true,
-    };
+    return { dict: parseDict(raw), fileUsed: true };
   } catch {
-    return {
-      dict: parseDict(await invoke<string>('read_locale', { lang, allowFile: false })),
-      fileUsed: false,
-    };
+    return { dict: embeddedDict(BASE_LANG), fileUsed: false, broken: true };
   }
 }
 
@@ -122,7 +123,7 @@ export function langDisplayName(code: string): string {
   return LANG_NAMES[code] ?? EMBEDDED[code]?.['lang.name'] ?? code.toUpperCase();
 }
 
-// Language list: embedded ones + every valid *.json in the locales folder (picked up on the fly).
+// Desktop lists English and the valid files currently in locales/.
 export async function loadLocaleList(): Promise<LocaleInfo[]> {
   if (!isDesktopApp()) {
     return Object.keys(EMBEDDED).map((code) => ({ code, name: langDisplayName(code) }));

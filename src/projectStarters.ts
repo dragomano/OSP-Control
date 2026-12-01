@@ -26,11 +26,6 @@ export async function deleteProjectStarter(starter: ProjectStarterDocument): Pro
     return invoke('delete_project_starter', { id: starter.manifest.id, revision: starter.revision });
   demo.delete(starter.manifest.id);
 }
-export async function restoreDefaultProjectStarters(id?: string): Promise<void> {
-  if (isDesktopApp()) return invoke('restore_default_project_starters', { id: id ?? null });
-  for (const doc of DEFAULT_STARTERS)
-    if (!id || doc.manifest.id === id) demo.set(doc.manifest.id, structuredClone(doc));
-}
 export async function openProjectStartersFolder(): Promise<void> {
   if (isDesktopApp()) return invoke('open_project_starters_folder');
 }

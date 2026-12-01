@@ -14,7 +14,7 @@ fn invalid() -> CommandError {
 pub(crate) struct StarterLocale {
     pub(crate) language: &'static str,
     primary: Value,
-    bundled: Value,
+    fallback: Value,
 }
 impl StarterLocale {
     pub(crate) fn new(language: &str) -> Result<Self, CommandError> {
@@ -23,16 +23,14 @@ impl StarterLocale {
         }
         let base = language.split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();
         let language = LANGUAGES.into_iter().find(|code| *code == base).unwrap_or("en");
-        let bundled = serde_json::from_str(&crate::locales::read_locale(language.into(), false)?)
-            .map_err(|_| invalid())?;
-        let primary = crate::locales::read_locale(language.into(), true)
-            .ok()
+        let fallback = serde_json::from_str(crate::locales::LOCALE_EN).map_err(|_| invalid())?;
+        let primary = crate::locales::read_locale(language.into())?
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or(Value::Null);
-        Ok(Self { language, primary, bundled })
+        Ok(Self { language, primary, fallback })
     }
     fn text(&self, key: &str) -> Result<&str, CommandError> {
-        [&self.primary, &self.bundled]
+        [&self.primary, &self.fallback]
             .into_iter()
             .find_map(|dict| dict.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty()))
             .ok_or_else(invalid)

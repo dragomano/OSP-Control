@@ -207,7 +207,7 @@ if (dictionaries.length > 0) {
   console.log(`portable: locales/ — ${dictionaries.sort().join(', ')}`);
 } else {
   console.warn(
-    `make-portable: no locales/*.json in ${localesSource} — the embedded dictionaries will be used`,
+    `make-portable: no locales/*.json in ${localesSource} — the embedded English dictionary will be used`,
   );
 }
 console.log(`portable: ready — ${relative(target)}`);

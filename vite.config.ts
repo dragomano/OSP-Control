@@ -19,8 +19,7 @@ export default defineConfig({
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(readCargoPackage().version),
   },
   build: {
-    // The locales chunk carries all five embedded fallback dictionaries (~100 kB each).
-    // They stay one cacheable chunk: the desktop build loads assets from disk, so the
+    // The desktop build loads its frontend assets locally, so the
     // 500 kB default limit tuned for network delivery does not apply here.
     chunkSizeWarningLimit: 600,
     rolldownOptions: {

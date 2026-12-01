@@ -14,20 +14,17 @@ fn main() {
             }
         }
     }
-    let mut source = String::new();
-    for (name, directory) in [("STARTER_ASSETS", "starters"), ("BUILTIN_ASSETS", "builtin-starters")] {
-        let root = Path::new("resources").join(directory);
-        println!("cargo:rerun-if-changed={}", root.display());
-        let mut assets = Vec::new();
-        collect(&root, &root, &mut assets);
-        source.push_str(&format!("const {name}: &[(&str, &str)] = &[\n"));
-        for (name, path) in assets {
-            // The directory mtime alone misses edits deep in the tree.
-            println!("cargo:rerun-if-changed={path}");
-            source.push_str(&format!("({name:?}, include_str!({path:?})),\n"));
-        }
-        source.push_str("];\n");
+    let root = Path::new("resources/builtin-starters");
+    println!("cargo:rerun-if-changed={}", root.display());
+    let mut assets = Vec::new();
+    collect(root, root, &mut assets);
+    let mut source = String::from("const BUILTIN_ASSETS: &[(&str, &str)] = &[\n");
+    for (name, path) in assets {
+        // The directory mtime alone misses edits deep in the tree.
+        println!("cargo:rerun-if-changed={path}");
+        source.push_str(&format!("({name:?}, include_str!({path:?})),\n"));
     }
+    source.push_str("];\n");
     fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("starter_assets.rs"), source).unwrap();
     tauri_build::build();
 }

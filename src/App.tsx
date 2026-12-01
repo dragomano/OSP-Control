@@ -242,10 +242,6 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
   // current selection without crossing callback dependencies.
   const langRef = useRef(lang);
 
-  langRef.current = lang;
-
-  // The first dictionary is the settings language, not the base: otherwise English text
-  // flashes in a Russian UI until the locale file is loaded.
   const [dict, setDict] = useState<Dict>(() => embeddedDict(initialLang()));
   const [locales, setLocales] = useState<LocaleInfo[]>(() =>
     EMBEDDED_LANGS.map((code) => ({ code, name: langDisplayName(code) })),
@@ -733,6 +729,15 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
     applyUiScale(scale);
   }, [accent, font, scale, colorTheme, isLight]);
 
+  const changeLang = useCallback((code: string) => {
+    if (langRef.current !== code) {
+      langRef.current = code;
+      localeDictRequestRef.current++;
+      setLang(code);
+    }
+    settingsStorage.setItem('ospanel.lang', code);
+  }, []);
+
   const refreshLocales = useCallback(async () => {
     const request = ++localeListRequestRef.current;
 
@@ -742,20 +747,18 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
       if (request !== localeListRequestRef.current) return; // a newer list load (focus/reload) supersedes this one
 
       setLocales(list);
-      // If the saved language is no longer in the list of available ones (the user deleted the file),
-      // reset to the system language, and if that is missing too — to English, and save the choice.
-
       const current = langRef.current;
+      const available = list.map((item) => item.code);
 
-      if (list.length > 0 && !list.some((item) => item.code === current)) {
-        const fallback = preferredLang(list.map((item) => item.code)) ?? BASE_LANG;
-        setLang(fallback);
-        settingsStorage.setItem('ospanel.lang', fallback);
+      // Only the disk catalog can confirm which system or saved languages are installed.
+      if (!settingsStorage.getItem('ospanel.lang') || !available.includes(current)) {
+        const fallback = preferredLang(available) ?? BASE_LANG;
+        if (fallback !== current) changeLang(fallback);
       }
     } catch {
-      /* Keep the current locale list, initially populated from all embedded dictionaries. */
+      /* Keep the last available locale list. */
     }
-  }, []);
+  }, [changeLang]);
 
   // The locale file is added and edited by the user: report every structural defect
   // against the base dictionary — missing or unknown keys, renamed {var} placeholders,
@@ -791,13 +794,12 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
       const request = ++localeDictRequestRef.current;
 
       try {
-        const { dict: next, fileUsed } = await loadLocaleDict(lang);
+        const { dict: next, fileUsed, broken } = await loadLocaleDict(lang);
 
         // A rapid switch, a focus reload or a manual reload has started a newer load.
         if (request !== localeDictRequestRef.current) return;
         setDict(next);
-        // In the browser the embedded dictionary is the normal source; the file warning is desktop-only.
-        if (!fileUsed && isDesktopApp()) {
+        if (broken) {
           notify(makeTranslator(next, embeddedDict(BASE_LANG))('settings.toastLocaleBroken'));
         } else if (fileUsed) {
           reportLocaleIssues(lang, next);
@@ -845,10 +847,6 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
     document.documentElement.lang = localeTag(lang);
   }, [lang]);
 
-  const changeLang = useCallback((code: string) => {
-    setLang(code);
-    settingsStorage.setItem('ospanel.lang', code);
-  }, []);
   const changeTheme = useCallback((mode: ThemeMode) => {
     setThemeMode(mode);
     settingsStorage.setItem('ospanel.theme', mode);
@@ -866,20 +864,17 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
     const request = ++localeDictRequestRef.current;
 
     try {
-      const { dict: next, fileUsed } = await loadLocaleDict(activeLang);
+      const { dict: next, fileUsed, broken } = await loadLocaleDict(activeLang);
 
       // The user switched the language while the reload was in flight.
       if (request !== localeDictRequestRef.current) return;
 
       setDict(next);
-      // fileUsed: false in the browser is not a broken file but the normal embedded dictionary.
-      const localeBroken = !fileUsed && isDesktopApp();
-
       notify(
         makeTranslator(
           next,
           embeddedDict(BASE_LANG),
-        )(localeBroken ? 'settings.toastLocaleBroken' : 'settings.toastLocalesReloaded'),
+        )(broken ? 'settings.toastLocaleBroken' : 'settings.toastLocalesReloaded'),
       );
 
       if (fileUsed) reportLocaleIssues(activeLang, next);

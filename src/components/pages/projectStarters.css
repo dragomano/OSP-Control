@@ -70,10 +70,6 @@ button.starter-card:disabled {
   opacity: 0.75;
 }
 
-.starter-card-missing {
-  border-style: dashed;
-}
-
 .starter-card-head {
   display: flex;
   align-items: center;
