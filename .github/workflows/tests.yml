@@ -31,8 +31,14 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Check Tauri package versions
+        run: pnpm tauri:check-versions
 
       - name: Lint (Biome)
         run: pnpm lint

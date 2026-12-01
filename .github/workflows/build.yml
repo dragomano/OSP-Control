@@ -39,6 +39,9 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check Tauri package versions
+        run: pnpm tauri:check-versions
+
       - name: Build the portable distribution (tsc + vite + tauri build + make-portable)
         run: pnpm tauri:build
 
