@@ -1222,6 +1222,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
               panelStarting || moduleUpdating || panelRestarting || autostartBusy || pendingServices.size > 0
             }
             onBusy={onAppUpdateBusy}
+            onAutomaticCheckEnabled={showGithubStar}
             cornerNotices={
               <>
                 {githubStarVisible && (

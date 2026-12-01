@@ -41,7 +41,7 @@ const ReleaseNotes = lazy(() =>
   import('./components/widgets/ReleaseNotes').then((module) => ({ default: module.ReleaseNotes })),
 );
 
-const Context = createContext({ open: () => {} });
+const Context = createContext<{ open: () => void; onAutomaticCheckEnabled?: () => void }>({ open: () => {} });
 export const useAppUpdates = () => useContext(Context);
 
 export function AppUpdatesProvider({
@@ -49,11 +49,13 @@ export function AppUpdatesProvider({
   cornerNotices,
   blocked,
   onBusy,
+  onAutomaticCheckEnabled,
 }: {
   children: ReactNode;
   cornerNotices?: ReactNode;
   blocked: boolean;
   onBusy: (busy: boolean) => void;
+  onAutomaticCheckEnabled?: () => void;
 }) {
   const { t } = useI18n();
   const [update, setUpdate] = useState<AppUpdate | null>(null);
@@ -129,7 +131,7 @@ export function AppUpdatesProvider({
     if (!checked && !message) void check();
   };
   return (
-    <Context.Provider value={{ open }}>
+    <Context.Provider value={{ open, onAutomaticCheckEnabled }}>
       {children}
       <div className="corner-notices">
         {notice && update && !visible && (
@@ -344,6 +346,7 @@ export function AppUpdateButton() {
 
 export function AppUpdateSettings() {
   const { t } = useI18n();
+  const { onAutomaticCheckEnabled } = useAppUpdates();
   const [automatic, setAutomatic] = useState(
     () => settingsStorage.getItem('ospanel.checkAppUpdates') === '1',
   );
@@ -363,6 +366,7 @@ export function AppUpdateSettings() {
           const next = !automatic;
           setAutomatic(next);
           settingsStorage.setItem('ospanel.checkAppUpdates', next ? '1' : '0');
+          if (next) onAutomaticCheckEnabled?.();
         }}
       >
         <span />

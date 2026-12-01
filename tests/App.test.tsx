@@ -5,6 +5,7 @@ import { APP_NAME } from '../src/brand';
 import { embeddedDict } from '../src/i18n';
 import type { OsPanelSnapshot } from '../src/ospanel';
 import * as ospanel from '../src/ospanel';
+import { GITHUB_STAR_DISMISSED_KEY } from '../src/settingsStorage';
 import { selectOption } from './selectOption';
 
 // discoverOsPanel is mocked file-wide but delegates to the real adapter: the browser
@@ -166,6 +167,8 @@ describe('App (browser mode: adapter serves mocks)', () => {
   });
 
   it('opens updates from the brand icon and keeps only the startup toggle in settings', async () => {
+    const starTitle = embeddedDict('ru')['githubStar.title'];
+    localStorage.setItem('ospanel.checkAppUpdates', '1');
     render(<App />);
     const button = screen.getByRole('button', { name: 'Проверить обновления приложения' });
     expect(button.closest('.brand')).not.toBeNull();
@@ -186,12 +189,33 @@ describe('App (browser mode: adapter serves mocks)', () => {
       name: 'Проверять обновления приложения при запуске',
     });
     expect(toggle).toHaveClass('large-toggle');
+    expect(screen.queryByText(starTitle)).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(localStorage.getItem('ospanel.checkAppUpdates')).toBe('0');
+    expect(screen.queryByText(starTitle)).not.toBeInTheDocument();
     fireEvent.click(toggle);
     expect(localStorage.getItem('ospanel.checkAppUpdates')).toBe('1');
+    expect(screen.getByText(starTitle)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Свернуть панель' }));
     expect(button).toBeVisible();
     fireEvent.click(button);
     expect(await screen.findByRole('dialog', { name: 'Обновление приложения' })).toBeVisible();
+  });
+
+  it.each([
+    ['notifications are disabled', 'ospanel.notify', '0'],
+    ['the invitation was dismissed', GITHUB_STAR_DISMISSED_KEY, '1'],
+  ])('skips the GitHub invitation when enabling startup checks if %s', async (_reason, key, value) => {
+    const t = embeddedDict('ru');
+    localStorage.setItem(key, value);
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: t['nav.settings'] }));
+    fireEvent.click(await screen.findByRole('tab', { name: t['settings.navUpdates'] }));
+    fireEvent.click(screen.getByRole('button', { name: t['appUpdates.startup'] }));
+
+    expect(localStorage.getItem('ospanel.checkAppUpdates')).toBe('1');
+    expect(screen.queryByText(t['githubStar.title'])).not.toBeInTheDocument();
   });
 
   it.each(['close', 'open'] as const)(
