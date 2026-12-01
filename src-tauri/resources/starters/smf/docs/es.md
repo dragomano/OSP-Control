@@ -9,7 +9,10 @@ La raíz del proyecto es `{base_dir}`; OSPanel solo sirve `public/`.
 3. Si se seleccionó una base de datos al crear el proyecto, el módulo de
    MySQL/MariaDB/PostgreSQL debe estar en marcha antes de instalar, y la cuenta debe
    tener permiso CREATE DATABASE. Las bases de datos existentes con el nombre elegido
-   nunca se sobrescriben. La conexión se configura en el asistente de SMF.
+   nunca se sobrescriben. OSP Control rellena el módulo, el puerto, el nombre
+   de la base de datos y el usuario en el asistente de SMF. Durante la instalación
+   local, deja vacío el campo de contraseña para usar la que está guardada para
+   esa conexión. Rellena el campo si usas otra base de datos u otra contraseña.
 4. Reinicia OSPanel y abre el sitio. El asistente de SMF pedirá el idioma del foro,
    la conexión a la base de datos y la cuenta de administrador. El asistente solo
    ofrece idiomas cuyos paquetes ya estén descomprimidos en el directorio de

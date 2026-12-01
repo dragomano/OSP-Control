@@ -9,7 +9,10 @@ The project root is `{base_dir}`; only `public/` is served by OSPanel.
 3. If a database was selected when creating the project, that MySQL/MariaDB/
    PostgreSQL module must be running before installation, and the supplied account
    needs CREATE DATABASE permission. Existing databases with the selected name are
-   never overwritten. The connection itself is configured in the SMF setup wizard.
+   never overwritten. OSP Control fills in the database module, port, name and
+   username in the SMF wizard. During local setup, leave the password field empty
+   to use the password saved for that connection. Enter a password to use a
+   different one or to connect to another database.
 4. Restart OSPanel and open the site. The SMF setup wizard asks for the forum
    language, the database connection and the administrator account. The wizard
    only offers languages whose packs are already unpacked into the install

@@ -433,6 +433,7 @@ export function ProjectStartersWorkspace({
         consoleWithDb: [],
         randomHex: {},
         configFiles: [],
+        configPatches: [],
       },
     });
     setTab('install');
@@ -809,6 +810,13 @@ export function ProjectStartersWorkspace({
                 (files) => files.map(({ template, to }) => `${template}=${to}`).join('\n'),
                 (text) => Object.entries(parseMap(text)).map(([template, to]) => ({ template, to })),
                 (configFiles) => changeInstall({ configFiles }),
+              )}
+              {collectionArea(
+                'starter.configPatches',
+                install.configPatches,
+                (patches) => patches.map(({ template, to }) => `${template}=${to}`).join('\n'),
+                (text) => Object.entries(parseMap(text)).map(([template, to]) => ({ template, to })),
+                (configPatches) => changeInstall({ configPatches }),
               )}
             </>
           )}

@@ -266,6 +266,9 @@ pub(crate) struct InstallConfig {
     // configured (config files without credentials are written before installation).
     #[serde(default)]
     pub config_files: Vec<InstallConfigFile>,
+    // Patch assets map literal text in staged files to rendered replacement text.
+    #[serde(default)]
+    pub config_patches: Vec<InstallConfigFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<InstallSetup>,
 }
@@ -456,6 +459,18 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                 .config_files
                 .iter()
                 .all(|f| relative(&f.template) && relative(&f.to) && doc.assets.contains_key(&f.template))
+            && install.config_patches.len() <= 8
+            && install.config_patches.iter().all(|f| {
+                relative(&f.template)
+                    && relative(&f.to)
+                    && doc.assets.get(&f.template).is_some_and(|asset| {
+                        serde_json::from_str::<BTreeMap<String, String>>(asset).is_ok_and(|replacements| {
+                            !replacements.is_empty()
+                                && replacements.len() <= 32
+                                && !replacements.contains_key("")
+                        })
+                    })
+            })
             && install.setup.as_ref().is_none_or(|setup| {
                 let mut ids = BTreeSet::new();
                 m.database.enabled

@@ -186,43 +186,37 @@ fn payload(stage: &Path, doc: &Document) -> Result<PathBuf, CommandError> {
     Ok(application)
 }
 
-// Returns None when the template references a value that is not available
-// (for example a database placeholder without a configured database), so the
-// env key is skipped instead of being written with a literal placeholder.
 // Renders a configuration template: escaped database values plus raw hex salts.
 fn render_config(
     template: &str,
     escaped: &[(&'static str, String)],
     randoms: &[(String, String)],
 ) -> Result<String, CommandError> {
-    let mut text = template.to_string();
-    for (key, value) in escaped {
-        text = text.replace(&format!("{{{key}}}"), value);
+    let mut text = String::new();
+    let mut remaining = template;
+    while let Some((before, after)) = remaining.split_once('{') {
+        text.push_str(before);
+        let length = after.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
+        if length > 0 && after.as_bytes().get(length) == Some(&b'}') {
+            let key = &after[..length];
+            let value = escaped
+                .iter()
+                .map(|(key, value)| (*key, value))
+                .chain(randoms.iter().map(|(key, value)| (key.as_str(), value)))
+                .find_map(|(name, value)| (name == key).then_some(value))
+                .ok_or_else(|| error("err.installPayload"))?;
+            text.push_str(value);
+            remaining = &after[length + 1..];
+        } else {
+            text.push('{');
+            remaining = after;
+        }
     }
-    for (name, value) in randoms {
-        text = text.replace(&format!("{{{name}}}"), value);
-    }
+    text.push_str(remaining);
     Ok(text)
 }
 
-// Detects an unsubstituted "{name}" placeholder without touching PHP braces.
-fn has_unresolved_placeholder(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    for start in 0..bytes.len() {
-        if bytes[start] != b'{' {
-            continue;
-        }
-        let mut end = start + 1;
-        while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
-            end += 1;
-        }
-        if end > start + 1 && end < bytes.len() && bytes[end] == b'}' {
-            return true;
-        }
-    }
-    false
-}
-
+// Environment entries can be skipped when a database value is unavailable.
 fn expand(template: &str, values: &[(&'static str, String)]) -> Option<String> {
     let mut result = template.to_string();
     for (key, value) in values {
@@ -319,8 +313,72 @@ pub(crate) fn create_sqlite_file(application: &Path, dir: &str, name: &str) -> R
     Ok(format!("{dir}/{name}"))
 }
 
-// Applies the manifest environment maps to the application .env file, keeps the
-// manifest-declared scaffold files and runs the console steps.
+fn configure_files(
+    application: &Path,
+    doc: &Document,
+    install: &InstallConfig,
+    connection: &crate::project_database::Connection,
+    values: &[(&'static str, String)],
+) -> Result<(), CommandError> {
+    let host_port = if connection.host.contains(':') {
+        format!("[{}]:{}", connection.host, connection.port)
+    } else {
+        format!("{}:{}", connection.host, connection.port)
+    };
+    let driver = if connection.db.engine.starts_with("PostgreSQL-") {
+        "postgresql"
+    } else if connection.db.engine == "sqlite" {
+        "sqlite"
+    } else {
+        "mysql"
+    };
+    let escaped: Vec<_> = values
+        .iter()
+        .map(|(key, value)| (*key, crate::project_database::php_string(value)))
+        .chain([
+            ("dbHostPort", crate::project_database::php_string(&host_port)),
+            ("dbModule", crate::project_database::php_string(&connection.db.engine)),
+            ("dbDriver", crate::project_database::php_string(driver)),
+            ("dbPortNumber", connection.port.to_string()),
+        ])
+        .collect();
+    let randoms: Vec<_> = install
+        .random_hex
+        .iter()
+        .map(|(name, bytes)| Ok((name.clone(), hex(&random_bytes(*bytes)?))))
+        .collect::<Result<_, CommandError>>()?;
+    for file in &install.config_files {
+        let template = doc.assets.get(&file.template).ok_or_else(|| error("err.installPayload"))?;
+        let text = render_config(template, &escaped, &randoms)?;
+        let target = chain_dir(application, &file.to)?;
+        let mut output = fs::OpenOptions::new().write(true).create_new(true).open(target)?;
+        output.write_all(text.as_bytes())?;
+        output.sync_all()?;
+    }
+    for patch in &install.config_patches {
+        let asset = doc.assets.get(&patch.template).ok_or_else(|| error("err.installPayload"))?;
+        let replacements: BTreeMap<String, String> =
+            serde_json::from_str(asset).map_err(|_| error("err.installPayload"))?;
+        let target = chain_dir(application, &patch.to)?;
+        let mut text = crate::project_workspace::read(&target)?.ok_or_else(|| error("err.installPayload"))?;
+        let crlf = text.contains("\r\n");
+        for (search, template) in replacements {
+            let search = if crlf { search.replace('\n', "\r\n") } else { search };
+            let mut matches = text.match_indices(&search);
+            let (start, _) = matches.next().ok_or_else(|| error("err.installPayload"))?;
+            if matches.next().is_some() {
+                return Err(error("err.installPayload"));
+            }
+            let replacement = render_config(&template, &escaped, &randoms)?;
+            let replacement = if crlf { replacement.replace('\n', "\r\n") } else { replacement };
+            text.replace_range(start..start + search.len(), &replacement);
+        }
+        fs::write(target, text)?;
+    }
+    Ok(())
+}
+
+// Configure the staged application before it is published.
 fn setup(
     root: &Path,
     project: &Path,
@@ -424,50 +482,10 @@ fn setup_with_console(
     if write_env {
         fs::write(child(application, ".env")?, &console_env)?;
     }
-    // Configuration files render from package templates with PHP-escaped values;
-    // the randomHex placeholders are pure hex and stay raw. Written only when a
-    // database is configured (credentials must not point to a placeholder server).
-    if !install.config_files.is_empty() {
-        composer_installer::progress(channel, "configuring", String::new());
-        if let Some(connection) = &connection {
-            let host_port = if connection.host.contains(':') {
-                format!("[{}]:{}", connection.host, connection.port)
-            } else {
-                format!("{}:{}", connection.host, connection.port)
-            };
-            let escaped: Vec<(&'static str, String)> = values
-                .iter()
-                .map(|(key, value)| (*key, crate::project_database::php_string(value)))
-                .chain([("dbHostPort", crate::project_database::php_string(&host_port))])
-                .collect();
-            let randoms: Vec<(String, String)> = install
-                .random_hex
-                .iter()
-                .map(|(name, bytes)| Ok((name.clone(), hex(&random_bytes(*bytes)?))))
-                .collect::<Result<_, CommandError>>()?;
-            for file in &install.config_files {
-                let template = doc.assets.get(&file.template).ok_or_else(|| error("err.installPayload"))?;
-                let text = render_config(template, &escaped, &randoms)?;
-                // A leftover "{name}" pattern means the template references a
-                // value the engine does not provide; PHP code braces survive
-                // because only alphanumeric placeholder bodies are scanned.
-                if has_unresolved_placeholder(&text) {
-                    return Err(error("err.installPayload"));
-                }
-                let mut target = application.to_path_buf();
-                for part in file.to.split('/') {
-                    target = match child(&target, part) {
-                        Ok(path) => path,
-                        Err(_) => {
-                            fs::create_dir(&target)?;
-                            child(&target, part)?
-                        }
-                    };
-                }
-                let mut output = fs::OpenOptions::new().write(true).create_new(true).open(target)?;
-                output.write_all(text.as_bytes())?;
-                output.sync_all()?;
-            }
+    if let Some(connection) = &connection {
+        if !install.config_files.is_empty() || !install.config_patches.is_empty() {
+            composer_installer::progress(channel, "configuring", String::new());
+            configure_files(application, doc, install, connection, &values)?;
         }
     }
     if !install.console.is_empty() {
@@ -1664,10 +1682,50 @@ mod tests {
 
     #[test]
     fn unresolved_placeholders_are_detected_without_touching_php_braces() {
-        assert!(has_unresolved_placeholder("define('X', {missing});"));
-        assert!(!has_unresolved_placeholder("if (!defined('ABSPATH')) { define('ABSPATH', __DIR__); }"));
-        assert!(!has_unresolved_placeholder("{$var} is not a placeholder body without braces"));
-        assert!(has_unresolved_placeholder("{a_b123}"));
+        assert!(render_config("define('X', {missing});", &[], &[]).is_err());
+        assert!(render_config("{a_b123}", &[], &[]).is_err());
+        let template = "if ($enabled) { run({dbName}, {$var}); }";
+        let escaped = [("dbName", "'{a_b123}'".to_string())];
+        assert_eq!(
+            render_config(template, &escaped, &[]).unwrap(),
+            "if ($enabled) { run('{a_b123}', {$var}); }"
+        );
+    }
+
+    #[test]
+    fn config_patches_work_for_a_custom_starter_and_require_unique_matches() {
+        let f = Fixture::new("smf", "en");
+        let mut doc =
+            project_starters::defaults().unwrap().into_iter().find(|doc| doc.manifest.id == "smf").unwrap();
+        doc.manifest.id = "custom-db-example".into();
+        let install = doc.manifest.install.as_mut().unwrap();
+        install.config_patches = serde_json::from_value(serde_json::json!([
+            {"template": "connection.json", "to": "public/connection.php"}
+        ]))
+        .unwrap();
+        doc.assets.insert(
+            "connection.json".into(),
+            serde_json::json!({"$port = 0;\n$name = '';": "$port = {dbPortNumber};\n$name = {dbName};"})
+                .to_string(),
+        );
+        project_starters::validate(&doc).unwrap();
+        let install = install_of(&doc).unwrap();
+        let db = serde_json::from_str(
+            r#"{"engine":"MariaDB-11.8","name":"forum_data","username":"example_user"}"#,
+        )
+        .unwrap();
+        let connection = crate::project_database::Connection { db, host: "127.0.1.20".into(), port: 3307 };
+        let values = connection_values(&connection, &f.project, &f.project, install).unwrap();
+        let file = f.project.join("public/connection.php");
+        fs::write(&file, "<?php\r\n$port = 0;\r\n$name = '';\r\n").unwrap();
+        configure_files(&f.project, &doc, install, &connection, &values).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "<?php\r\n$port = 3307;\r\n$name = 'forum_data';\r\n");
+        for original in ["<?php\n", "<?php\n$port = 0;\n$name = '';\n$port = 0;\n$name = '';\n"] {
+            fs::write(&file, original).unwrap();
+            let result = configure_files(&f.project, &doc, install, &connection, &values);
+            assert_eq!(result.unwrap_err().code, "err.installPayload");
+            assert_eq!(fs::read_to_string(&file).unwrap(), original);
+        }
     }
 
     #[test]
@@ -1700,6 +1758,44 @@ mod tests {
         fs::rename(&unpacked, &dest).unwrap();
         // This is exactly what payload() runs on the staged application tree.
         crate::update_files::safe_tree(&application).unwrap();
+        let doc =
+            project_starters::defaults().unwrap().into_iter().find(|doc| doc.manifest.id == "smf").unwrap();
+        let install = install_of(&doc).unwrap();
+        let settings_path = dest.join("Settings.php");
+        let installer_path = dest.join("install.php");
+        let original_settings = fs::read(&settings_path).unwrap();
+        let original_installer = fs::read(&installer_path).unwrap();
+        for (engine, driver, port) in [("MariaDB-11.8", "mysql", 3307), ("PostgreSQL-17", "postgresql", 5433)]
+        {
+            let db = serde_json::from_value(serde_json::json!({
+                "engine": engine,
+                "name": "forum_data",
+                "username": "sample'{label}",
+                "password": "sample_password"
+            }))
+            .unwrap();
+            let connection = crate::project_database::Connection { db, host: "127.0.1.20".into(), port };
+            let mut values = connection_values(&connection, &application, &root, install).unwrap();
+            values.push(("url", "http://site.test:8080".into()));
+            fs::write(&settings_path, &original_settings).unwrap();
+            fs::write(&installer_path, &original_installer).unwrap();
+            configure_files(&application, &doc, install, &connection, &values).unwrap();
+            let settings = fs::read_to_string(&settings_path).unwrap();
+            assert!(settings.contains(&format!("$db_server = '{engine}';")));
+            assert!(settings.contains("$db_name = 'forum_data';"));
+            assert!(settings.contains(&format!("$db_type = '{driver}';")));
+            assert!(settings.contains(&format!("$db_port = {port};")));
+            assert!(settings.contains(r"$db_user = 'sample\'{label}';"));
+            let installer = fs::read_to_string(&installer_path).unwrap();
+            assert!(installer.contains(&format!("$incontext['db']['server'] = '{engine}';")));
+            assert!(installer.contains("$incontext['db']['name'] = 'forum_data';"));
+            assert!(installer.contains(&format!("$incontext['db']['type'] = '{driver}';")));
+            assert!(installer.contains(&format!("$incontext['db']['port'] = {port};")));
+            assert!(installer.contains("name=\"osp_db_token\""));
+            assert!(installer.contains("'/.osp/database.json'"));
+            assert!(installer.contains("'db_passwd' => $ospPassword,"));
+            assert!(!installer.contains("sample_password") && !settings.contains("sample_password"));
+        }
         fs::remove_dir_all(&root).unwrap();
     }
 

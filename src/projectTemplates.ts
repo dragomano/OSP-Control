@@ -83,6 +83,7 @@ export type StarterInstall = {
   consoleWithDb: string[][];
   randomHex: Record<string, number>;
   configFiles: { template: string; to: string }[];
+  configPatches: { template: string; to: string }[];
   setup?: {
     databaseHint: StarterText;
     done: StarterText;
@@ -146,6 +147,7 @@ const withInstallDefaults = (install: StarterInstall): StarterInstall => ({
   consoleWithDb: install.consoleWithDb ?? [],
   randomHex: install.randomHex ?? {},
   configFiles: install.configFiles ?? [],
+  configPatches: install.configPatches ?? [],
 });
 const packages = Object.entries(manifests)
   .sort(([, a], [, b]) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id, 'en'))

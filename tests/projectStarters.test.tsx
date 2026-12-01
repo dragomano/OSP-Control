@@ -226,6 +226,9 @@ describe('ProjectStartersWorkspace', () => {
     fireEvent.change(screen.getByLabelText('Config files (template=destination)'), {
       target: { value: 'config.php=public/config.php' },
     });
+    fireEvent.change(screen.getByLabelText('Config patches (JSON asset=destination)'), {
+      target: { value: 'defaults.json=public/setup.php' },
+    });
     fireEvent.change(screen.getByLabelText('Files kept from the scaffold'), {
       target: { value: '.gitignore' },
     });
@@ -242,6 +245,9 @@ describe('ProjectStartersWorkspace', () => {
     expect(archived.manifest.install.randomHex).toEqual({ appSalt: 32 });
     expect(archived.manifest.install.configFiles).toEqual([
       { template: 'config.php', to: 'public/config.php' },
+    ]);
+    expect(archived.manifest.install.configPatches).toEqual([
+      { template: 'defaults.json', to: 'public/setup.php' },
     ]);
     expect(archived.manifest.install.keep).toEqual(['.gitignore']);
     expect(archived.manifest.install.phases.preparing).toBe('Checking…');

@@ -182,6 +182,10 @@
         ]
       }
     },
+    "configPatches": [
+      { "template": "settings.patch.json", "to": "public/Settings.php" },
+      { "template": "installer.patch.json", "to": "public/install.php" }
+    ],
     "keep": [
       ".gitignore"
     ]
