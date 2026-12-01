@@ -5,11 +5,15 @@ import { DEFAULT_STARTERS, type ProjectStarterDocument, type StarterEntry } from
 const demo = new Map(DEFAULT_STARTERS.map((doc) => [doc.manifest.id, structuredClone(doc)]));
 export async function listProjectStarters(): Promise<StarterEntry[]> {
   if (isDesktopApp()) return invoke('list_project_starters');
-  return [...demo.values()].map((document) => ({
-    id: document.manifest.id,
-    document: structuredClone(document),
-    error: null,
-  }));
+  return [...demo.values()]
+    .sort(
+      ({ manifest: a }, { manifest: b }) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id, 'en'),
+    )
+    .map((document) => ({
+      id: document.manifest.id,
+      document: structuredClone(document),
+      error: null,
+    }));
 }
 export async function saveProjectStarter(starter: ProjectStarterDocument): Promise<ProjectStarterDocument> {
   if (isDesktopApp()) return invoke('save_project_starter', { starter });

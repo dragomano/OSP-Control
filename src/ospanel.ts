@@ -1079,7 +1079,7 @@ export async function saveProjectSettings(
   return { domain, ...override, fileExists: true };
 }
 
-import { DEFAULT_STARTERS } from './projectTemplates';
+import { BUILTIN_STARTERS } from './projectTemplates';
 
 const demoProjectFiles = new Map<string, string>();
 const demoProjectDatabases = new Map<string, WorkspaceDatabase>();
@@ -1221,7 +1221,12 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
       demoProjectFiles.set(`${prefix}.env.dev.local`, 'APP_DEBUG=0\n');
     }
   }
-  const declaredFiles = DEFAULT_STARTERS.flatMap((doc) => doc.manifest.applicationFiles ?? []);
+  const { listProjectStarters } = await import('./projectStarters');
+  const packages = [
+    ...BUILTIN_STARTERS,
+    ...(await listProjectStarters()).flatMap(({ document }) => (document ? [document] : [])),
+  ];
+  const declaredFiles = packages.flatMap((doc) => doc.manifest.applicationFiles ?? []);
   const applicationFiles = Array.from(demoProjectFiles.keys())
     .filter((path) => path.startsWith(prefix))
     .map((path) => path.slice(prefix.length))
@@ -1237,14 +1242,16 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
     baseDir: project.path,
     content: demoProjectFiles.get(key) ?? null,
     database: demoProjectDatabases.get(project.path),
-    nodeStarterId: DEFAULT_STARTERS.find(({ manifest }) =>
+    nodeStarterId: packages.find(({ manifest }) =>
       manifest.nodeTools?.configFiles.every((file) => demoProjectFiles.has(`${prefix}${file}`)),
     )?.manifest.id,
     installers: Object.fromEntries(
-      DEFAULT_STARTERS.filter((doc) => doc.manifest.install).map((doc) => [
-        doc.manifest.id,
-        demoProjectFiles.has(`${project.path}/${doc.manifest.id}.json`) ? 'pending' : null,
-      ]),
+      packages
+        .filter((doc) => doc.manifest.install)
+        .map((doc) => [
+          doc.manifest.id,
+          demoProjectFiles.has(`${project.path}/${doc.manifest.id}.json`) ? 'pending' : null,
+        ]),
     ),
     applicationFiles,
     files: [
@@ -1375,15 +1382,23 @@ export async function createProject(params: CreateProjectParams): Promise<Create
     return invoke<CreatedProject>('create_project', { params: { ...params, domain }, ...customPathArgs() });
 
   const projectPath = `C:\\OSPanel\\home\\${domain}`;
-  if (params.template && params.template !== 'empty') {
-    const { projectTemplate, starterLanguage, starterText } = await import('./projectTemplates');
-    const template = projectTemplate(params.template);
+  if (params.template) {
+    const { projectTemplate, starterLanguage, starterTemplate, starterText } = await import(
+      './projectTemplates'
+    );
+    const { listProjectStarters } = await import('./projectStarters');
+    const current = (await listProjectStarters()).find(({ id }) => id === params.template)?.document;
+    const template = current ? starterTemplate(current) : projectTemplate(params.template);
     const port = params.backendPort ?? 3000;
     if (template.node && (!Number.isInteger(port) || port < 1 || port > 65535))
       throw new Error('err.invalidSettingValue');
     const starter = template.starter;
     const language = starterLanguage(params.language ?? 'en');
-    for (const path of ['.osp/tasks.ini', ...(starter?.manifest.nodeTools?.configFiles ?? [])]) {
+    for (const path of [
+      '.osp/tasks.ini',
+      ...(starter?.manifest.applicationFiles ?? []),
+      ...(starter?.manifest.nodeTools?.configFiles ?? []),
+    ]) {
       const source = starter?.assets[`files/${path}`];
       if (source === undefined) continue;
       const variables = { DOMAIN: domain, PORT: String(port), LANGUAGE: language } as Record<string, string>;

@@ -1,5 +1,3 @@
-import catalog from '../src-tauri/resources/project-templates.json';
-
 export type ProjectTemplateId = string;
 export type StarterText = string | Record<string, string>;
 export type StarterManifest = {
@@ -12,6 +10,7 @@ export type StarterManifest = {
   httpPreference: string;
   php: boolean;
   node: boolean;
+  inheritEngines?: boolean;
   readmePath: string | null;
   database: {
     enabled: boolean;
@@ -33,6 +32,7 @@ export type StarterManifest = {
   createdMessage?: StarterText;
   // Manifest-driven one-click installer; absent means the starter has no button.
   install?: StarterInstall;
+  nodeToolsDisabled?: boolean;
   nodeTools?: {
     minVersion: [number, number];
     dependency: string;
@@ -109,6 +109,7 @@ export type ProjectTemplate = {
   nextStep?: StarterText;
   php: boolean;
   node: boolean;
+  inheritEngines?: boolean;
   projectRoot: string;
   webRoot: string | null;
   directories: string[];
@@ -116,11 +117,14 @@ export type ProjectTemplate = {
   settings: Record<string, string>;
   starter?: ProjectStarterDocument;
 };
-const manifests = import.meta.glob<StarterManifest>('../src-tauri/resources/starters/*/starter.json', {
-  eager: true,
-  import: 'default',
-});
-const assets = import.meta.glob<string>('../src-tauri/resources/starters/**/*', {
+const manifests = import.meta.glob<StarterManifest>(
+  '../src-tauri/resources/{starters,builtin-starters}/*/starter.json',
+  {
+    eager: true,
+    import: 'default',
+  },
+);
+const assets = import.meta.glob<string>('../src-tauri/resources/{starters,builtin-starters}/**/*', {
   eager: true,
   query: '?raw',
   import: 'default',
@@ -143,21 +147,29 @@ const withInstallDefaults = (install: StarterInstall): StarterInstall => ({
   randomHex: install.randomHex ?? {},
   configFiles: install.configFiles ?? [],
 });
-export const DEFAULT_STARTERS: ProjectStarterDocument[] = Object.values(manifests)
-  .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-  .map((manifest) => {
-    const prefix = `../src-tauri/resources/starters/${manifest.id}/`;
+const packages = Object.entries(manifests)
+  .sort(([, a], [, b]) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id, 'en'))
+  .map(([path, manifest]): ProjectStarterDocument => {
+    const prefix = path.slice(0, -'starter.json'.length);
     return {
-      manifest: { ...manifest, install: manifest.install && withInstallDefaults(manifest.install) },
+      manifest: {
+        ...manifest,
+        settings: manifest.settings ?? {},
+        directories: manifest.directories ?? [],
+        messages: manifest.messages ?? {},
+        install: manifest.install && withInstallDefaults(manifest.install),
+      },
       assets: Object.fromEntries(
         Object.entries(assets)
-          .filter(([path]) => path.startsWith(prefix) && !path.endsWith('/starter.json'))
-          .map(([path, value]) => [path.slice(prefix.length), value]),
+          .filter(([asset]) => asset.startsWith(prefix) && asset !== path)
+          .map(([asset, value]) => [asset.slice(prefix.length), value]),
       ),
       revision: null,
-      builtin: false,
+      builtin: path.startsWith('../src-tauri/resources/builtin-starters/'),
     };
   });
+export const DEFAULT_STARTERS = packages.filter((document) => !document.builtin);
+export const BUILTIN_STARTERS = packages.filter((document) => document.builtin);
 export function starterTemplate(starter: ProjectStarterDocument): ProjectTemplate {
   const m = starter.manifest;
   return {
@@ -175,14 +187,8 @@ export function starterTemplate(starter: ProjectStarterDocument): ProjectTemplat
     ],
   };
 }
-const builtinTexts = import.meta.glob<Pick<ProjectTemplate, 'name' | 'description' | 'nextStep'>>(
-  '../src-tauri/resources/builtin-starters/*/texts.json',
-  { eager: true, import: 'default' },
-);
-export const BUILTIN_TEMPLATES = (catalog as ProjectTemplate[]).map((template) => ({
-  ...template,
-  ...builtinTexts[`../src-tauri/resources/builtin-starters/${template.id}/texts.json`],
-}));
+export const BUILTIN_TEMPLATES = BUILTIN_STARTERS.map(starterTemplate);
+export const DEFAULT_TEMPLATE_ID = BUILTIN_TEMPLATES[0].id;
 export const PROJECT_TEMPLATES = [...BUILTIN_TEMPLATES, ...DEFAULT_STARTERS.map(starterTemplate)];
 export function compatibleStarterPhpEngines(template: ProjectTemplate, engines: string[]): string[] {
   const versions = Object.keys(template.starter?.manifest.install?.archive?.sha256ByPhpVersion ?? {});

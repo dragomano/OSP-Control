@@ -59,6 +59,72 @@ describe('ProjectStartersWorkspace', () => {
     expect(screen.queryByRole('button', { name: 'Empty project' })).toBeNull();
   });
 
+  it('duplicates a built-in package with editable assets and settings', async () => {
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate Static site' }));
+    fireEvent.change(await screen.findByLabelText('Template ID'), { target: { value: 'example-site' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Example site' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
+    fireEvent.change(screen.getByLabelText('Editable project configuration files'), {
+      target: { value: 'public/settings.ini' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
+    expect(mocks.saveProjectStarter.mock.calls[0][0]).toMatchObject({
+      builtin: false,
+      assets: { 'files/public/index.html': expect.any(String) },
+      manifest: { id: 'example-site', applicationFiles: ['public/settings.ini'] },
+    });
+  });
+
+  it('edits archive checksums and a database setup on a starter with a synthetic ID', async () => {
+    const doc = structuredClone(DEFAULT_STARTERS.find((item) => item.manifest.id === 'flarum'));
+    if (!doc) throw new Error('Missing archive setup fixture');
+    doc.manifest.id = 'example-forum';
+    doc.manifest.name = 'Example forum';
+    mocks.listProjectStarters.mockResolvedValue([{ id: doc.manifest.id, document: doc, error: null }]);
+
+    renderWorkspace();
+    fireEvent.click(await screen.findByRole('button', { name: /Example forum/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Install' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Engine' }));
+    const checksums = screen.getByLabelText('SHA-256 by PHP version (version=hash)');
+    const previous = (checksums as HTMLTextAreaElement).value;
+    const hash = 'a'.repeat(64);
+    fireEvent.change(checksums, { target: { value: `${previous}\n8.6` } });
+    expect(checksums).toHaveValue(`${previous}\n8.6`);
+    fireEvent.change(checksums, { target: { value: `${previous}\n8.6=${hash}` } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Application setup' }));
+    fireEvent.change(screen.getByLabelText('Setup result file'), { target: { value: 'example.php' } });
+    const request = screen.getByLabelText('Setup request JSON');
+    fireEvent.change(request, { target: { value: '{' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.change(request, { target: { value: '{"domain":"{domain}"}' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
+    expect(mocks.saveProjectStarter.mock.calls[0][0].manifest.install).toMatchObject({
+      archive: { sha256ByPhpVersion: { '8.6': hash } },
+      setup: { resultFile: 'example.php', request: { domain: '{domain}' } },
+    });
+  });
+
+  it('edits Node.js actions and package translations independently of the app language', async () => {
+    renderWorkspace();
+    fireEvent.click(await screen.findByRole('button', { name: /VitePress/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Node.js actions' }));
+    fireEvent.change(screen.getByLabelText('Minimum Node.js major version'), { target: { value: '24' } });
+    fireEvent.change(screen.getAllByLabelText('npm script')[0], { target: { value: 'compile' } });
+    fireEvent.change(screen.getByLabelText('Language of the texts'), { target: { value: 'es' } });
+    fireEvent.change(screen.getByLabelText('Port field label'), { target: { value: 'Puerto de prueba' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
+    expect(mocks.saveProjectStarter.mock.calls[0][0].manifest.nodeTools).toMatchObject({
+      minVersion: [24, expect.any(Number)],
+      actions: [expect.objectContaining({ script: 'compile' }), expect.anything()],
+      portLabel: { es: 'Puerto de prueba', en: expect.any(String) },
+    });
+  });
+
   it('reports a broken user folder without dropping the rest of the catalog', async () => {
     mocks.listProjectStarters.mockResolvedValue([
       { id: 'broken', document: null, error: { code: 'err.projectTemplateInvalid' } },

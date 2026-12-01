@@ -1,4 +1,7 @@
 {
+  "schemaVersion": 1,
+  "id": "static",
+  "order": 1,
   "name": {
     "en": "Static site",
     "ru": "Статический сайт",
@@ -20,11 +23,30 @@
     "be": "Перазапусціце OSPanel і адкрыйце сайт. Замяніце пачатковую старонку сваімі файламі.",
     "es": "Reinicia OSPanel y abre el sitio. Sustituye la página inicial por tus archivos."
   },
-  "ready": {
-    "en": "Your local site is ready. Replace this page with your project files.",
-    "ru": "Локальный сайт готов. Замените эту страницу файлами своего проекта.",
-    "uk": "Локальний сайт готовий. Замініть цю сторінку файлами свого проєкту.",
-    "be": "Лакальны сайт гатовы. Замяніце гэтую старонку файламі свайго праекта.",
-    "es": "Tu sitio local está listo. Sustituye esta página por los archivos de tu proyecto."
+  "httpPreference": "any",
+  "php": false,
+  "node": false,
+  "readmePath": "README.md",
+  "database": {
+    "enabled": false,
+    "engines": [],
+    "defaultEngine": "none"
+  },
+  "projectRoot": "{base_dir}",
+  "webRoot": "{base_dir}\\public",
+  "settings": {
+    "backend_enabled": "off"
+  },
+  "directories": [
+    "public"
+  ],
+  "messages": {
+    "STATIC_READY_HTML": {
+      "en": "Your local site is ready. Replace this page with your project files.",
+      "ru": "Локальный сайт готов. Замените эту страницу файлами своего проекта.",
+      "uk": "Локальний сайт готовий. Замініть цю сторінку файлами свого проєкту.",
+      "be": "Лакальны сайт гатовы. Замяніце гэтую старонку файламі свайго праекта.",
+      "es": "Tu sitio local está listo. Sustituye esta página por los archivos de tu proyecto."
+    }
   }
 }

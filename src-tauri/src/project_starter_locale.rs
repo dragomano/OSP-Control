@@ -37,25 +37,6 @@ impl StarterLocale {
             .find_map(|dict| dict.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty()))
             .ok_or_else(invalid)
     }
-    pub(crate) fn document(&self, kind: &str) -> Result<&'static str, CommandError> {
-        // Built-in documents are bundled separately from editable starter packages.
-        macro_rules! documents {
-            ($lang:literal) => {
-                [include_str!(concat!("../resources/builtin-starters/static/docs/", $lang, ".md"))]
-            };
-        }
-        let docs = match self.language {
-            "ru" => documents!("ru"),
-            "uk" => documents!("uk"),
-            "be" => documents!("be"),
-            "es" => documents!("es"),
-            _ => documents!("en"),
-        };
-        if kind == "static" {
-            return Ok(docs[0]);
-        }
-        Err(invalid())
-    }
     pub(crate) fn render(
         &self,
         source: &str,

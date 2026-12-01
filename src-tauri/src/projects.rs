@@ -871,11 +871,14 @@ fn create_project_with_modules(
 ) -> Result<CreatedProject, CommandError> {
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
     let domain = normalize_project_domain(&params.domain)?;
-    let template = crate::project_templates::template(params.template.as_deref().unwrap_or("empty"))?;
+    let template = match params.template.as_deref() {
+        Some(id) => crate::project_templates::template(id)?,
+        None => crate::project_templates::default_template()?,
+    };
     let options = scan_module_options(&root);
-    let scaffold = template.starter.as_ref().is_none_or(|starter| starter.manifest.install.is_none());
+    let scaffold = template.install.is_none();
     let approved_module_starts =
-        params.approved_module_starts.as_deref().filter(|_| template.id != "empty" && scaffold);
+        params.approved_module_starts.as_deref().filter(|_| !template.inherit_engines && scaffold);
     let _guard = approved_module_starts.map(|_| crate::module_updates::mutation()).transpose()?;
     let globals = global_project_engines(Some(root.to_string_lossy().into_owned())).ok();
     let choose = |input: Option<String>,
@@ -884,17 +887,13 @@ fn create_project_with_modules(
                   required: bool,
                   key: &str|
      -> Result<String, CommandError> {
-        let value = if template.id == "empty" {
+        let value = if template.inherit_engines {
             input.unwrap_or_else(|| ENGINE_AUTO.into())
         } else {
             match input.as_deref() {
                 Some(value) if value != "auto" => value.into(),
                 _ if required => if key == "http_engine" {
-                    let preference = template
-                        .starter
-                        .as_ref()
-                        .map(|starter| starter.manifest.http_preference.as_str())
-                        .unwrap_or("any");
+                    let preference = &template.http_preference;
                     crate::project_templates::preferred_http(preference, available, global)
                 } else {
                     crate::project_templates::preferred(available, global)
@@ -921,14 +920,10 @@ fn create_project_with_modules(
         params.http_engine,
         &options.http_engines,
         globals.as_ref().map(|g| g.http_engine.as_str()).unwrap_or(""),
-        template.id != "empty",
+        !template.inherit_engines,
         "http_engine",
     )?;
-    let archive = template
-        .starter
-        .as_ref()
-        .and_then(|starter| starter.manifest.install.as_ref())
-        .and_then(|install| install.archive.as_ref());
+    let archive = template.install.as_ref().and_then(|install| install.archive.as_ref());
     let php_engines: Vec<_> = options
         .php_engines
         .iter()
@@ -947,9 +942,7 @@ fn create_project_with_modules(
         template.php,
         "php_engine",
     )?;
-    let node_engines = if let Some(tools) =
-        template.starter.as_ref().and_then(|s| s.manifest.node_tools.as_ref())
-    {
+    let node_engines = if let Some(tools) = template.node_tools.as_ref() {
         let compatible: Vec<_> =
             options.node_engines.iter().filter(|engine| tools.version(engine).is_some()).cloned().collect();
         if compatible.is_empty()
@@ -976,10 +969,7 @@ fn create_project_with_modules(
         return Err(CommandError::new("err.invalidSettingValue").with("value", "0"));
     }
     // Only starters whose configurations embed __PHP_PORT__ need the live module port.
-    let needs_php_port = template
-        .starter
-        .as_ref()
-        .is_some_and(|starter| starter.assets.values().any(|content| content.contains("__PHP_PORT__")));
+    let needs_php_port = template.starter.assets.values().any(|content| content.contains("__PHP_PORT__"));
     let php_port = if template.php && needs_php_port {
         let snapshot = modules(&root).ok_or_else(|| CommandError::new("err.panelNotReady"))?;
         crate::project_templates::php_port(&snapshot, &php)?
@@ -997,13 +987,8 @@ fn create_project_with_modules(
     )?;
     if let Some(db) = &params.database {
         // Starters declare the database families they support; installers provision later.
-        let families: Vec<String> = template
-            .starter
-            .as_ref()
-            .map(|starter| starter.manifest.database.engines.clone())
-            .unwrap_or_default();
-        let references: Vec<&str> = families.iter().map(String::as_str).collect();
-        crate::project_database::validate(db, &references, &options.database_engines)?;
+        let families: Vec<&str> = template.database.engines.iter().map(String::as_str).collect();
+        crate::project_database::validate(db, &families, &options.database_engines)?;
     }
     if let Some(approved) = approved_module_starts {
         let home = crate::project_workspace::child(&root, "home")?;
@@ -1051,11 +1036,7 @@ fn create_project_with_modules(
         php: engine_display(&php, true),
         ssl: crate::composer_installer::project_tls_enabled(
             &root,
-            template
-                .starter
-                .as_ref()
-                .and_then(|starter| starter.manifest.settings.get("tls_enabled"))
-                .map(String::as_str),
+            template.settings.get("tls_enabled").map(String::as_str),
         ),
     })
 }

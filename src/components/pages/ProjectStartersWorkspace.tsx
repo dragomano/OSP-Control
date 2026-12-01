@@ -12,7 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { errorText, useI18n } from '../../i18n';
+import { errorText, LANG_NAMES, useI18n } from '../../i18n';
 import { askConfirm } from '../../ospanel';
 import {
   deleteProjectStarter,
@@ -22,12 +22,13 @@ import {
   saveProjectStarter,
 } from '../../projectStarters';
 import {
-  BUILTIN_TEMPLATES,
+  BUILTIN_STARTERS,
   DEFAULT_STARTERS,
   type ProjectStarterDocument,
   type StarterEntry,
   type StarterInstall,
   type StarterText,
+  starterLanguage,
   starterText,
 } from '../../projectTemplates';
 import type { Notify } from '../shared';
@@ -40,6 +41,7 @@ import {
   NoticeText,
   Panel,
   SectionHeader,
+  Select,
   Table,
   Tabs,
   Textarea,
@@ -48,16 +50,29 @@ import {
 import { ConfigEditor } from '../widgets/ConfigEditor';
 import { PageHeader } from '../widgets/PageHeader';
 import { ToggleSwitch } from '../widgets/ToggleSwitch';
+import { StarterMessagesEditor, StarterNodeEditor, StarterSetupEditor } from './StarterCapabilitiesEditor';
+import {
+  DraftTextarea,
+  editableStarterText,
+  editStarterText,
+  formatList as listText,
+  formatMap as mapText,
+  parseList,
+  parseMap,
+  StarterOptionSwitch,
+} from './StarterEditorFields';
 import './projectWorkspace.css';
 import './projectStarters.css';
 
-type Tab = 'general' | 'install' | 'web' | 'files' | 'database' | 'json';
+const EDITOR_TABS = ['general', 'install', 'web', 'files', 'database', 'node', 'messages', 'json'] as const;
+type Tab = (typeof EDITOR_TABS)[number];
 const INSTALL_SECTIONS = [
   ['texts', 'starter.texts'],
   ['phases', 'starter.phases'],
   ['engine', 'starter.engine'],
   ['environment', 'starter.envTitle'],
   ['files', 'starter.configTitle'],
+  ['setup', 'starter.setupTitle'],
 ] as const;
 type InstallSection = (typeof INSTALL_SECTIONS)[number][0];
 const ENGINES = ['nginx', 'apache', 'caddy'] as const;
@@ -93,7 +108,15 @@ export function ProjectStartersWorkspace({
   const [newFile, setNewFile] = useState('files/public/index.php');
   const [busy, setBusy] = useState(false);
   const [json, setJson] = useState('');
-  const dirty = draft !== null && JSON.stringify(draft) !== original;
+  const [jsonInvalid, setJsonInvalid] = useState(false);
+  const [objects, setObjects] = useState<
+    Partial<Record<'settings' | 'request', { text: string; invalid: boolean }>>
+  >({});
+  const [language, setLanguage] = useState(() => starterLanguage(lang));
+  const invalid =
+    jsonInvalid ||
+    Boolean(objects.settings?.invalid || (draft?.manifest.install?.setup && objects.request?.invalid));
+  const dirty = draft !== null && (JSON.stringify(draft) !== original || invalid);
   useEffect(() => {
     onStateChange?.({ dirty, busy });
   }, [dirty, busy, onStateChange]);
@@ -119,6 +142,8 @@ export function ProjectStartersWorkspace({
     setDraft(next);
     setOriginal(JSON.stringify(next));
     setJson(JSON.stringify(next.manifest, null, 2));
+    setJsonInvalid(false);
+    setObjects({});
     setTab('general');
     setInstallSection('texts');
     setFile(Object.keys(next.assets).find((p) => p.startsWith('files/')) ?? '');
@@ -128,6 +153,7 @@ export function ProjectStartersWorkspace({
     const next = { ...draft, manifest: { ...draft.manifest, ...patch } };
     setDraft(next);
     setJson(JSON.stringify(next.manifest, null, 2));
+    setJsonInvalid(false);
   };
   const asset = (path: string, value: string | null) => {
     if (!draft) return;
@@ -136,16 +162,42 @@ export function ProjectStartersWorkspace({
     else assets[path] = value;
     setDraft({ ...draft, assets });
   };
-  const create = async (copy = false) => {
+  const create = async (copy?: ProjectStarterDocument) => {
     if (busy || !(await discard())) return;
-    const next = structuredClone(copy && draft ? draft : DEFAULT_STARTERS[0]);
+    const next: ProjectStarterDocument = copy
+      ? structuredClone(copy)
+      : {
+          manifest: {
+            schemaVersion: 1,
+            id: '',
+            name: '',
+            description: '',
+            nextStep: '',
+            httpPreference: 'any',
+            php: false,
+            node: false,
+            projectRoot: '{base_dir}',
+            webRoot: null,
+            readmePath: null,
+            database: { enabled: false, engines: [], defaultEngine: 'none' },
+            directories: [],
+            settings: {},
+            messages: {},
+          },
+          assets: {},
+          revision: null,
+          builtin: false,
+        };
     next.manifest.id = '';
     next.manifest.name = '';
+    setFile(Object.keys(next.assets).find((p) => p.startsWith('files/')) ?? '');
     next.revision = null;
     next.builtin = false;
     setDraft(next);
     setOriginal('');
     setJson(JSON.stringify(next.manifest, null, 2));
+    setJsonInvalid(false);
+    setObjects({});
     setTab('general');
     setInstallSection('texts');
   };
@@ -161,9 +213,11 @@ export function ProjectStartersWorkspace({
   };
   const save = () =>
     run(async () => {
-      if (!draft) return;
+      if (!draft || invalid) return;
       const saved = await saveProjectStarter(draft);
       setDraft(saved);
+      setJson(JSON.stringify(saved.manifest, null, 2));
+      setObjects({});
       setOriginal(JSON.stringify(saved));
       if (original === '') onStarterCreated?.();
       await refresh();
@@ -181,9 +235,7 @@ export function ProjectStartersWorkspace({
   const m = draft?.manifest;
   const shipped = draft !== null && DEFAULT_STARTERS.some((doc) => doc.manifest.id === m?.id);
   const missing = loaded
-    ? DEFAULT_STARTERS.filter(
-        (doc) => doc.manifest.install && !entries.some((entry) => entry.id === doc.manifest.id),
-      )
+    ? DEFAULT_STARTERS.filter((doc) => !entries.some((entry) => entry.id === doc.manifest.id))
     : [];
   const idValid = m === undefined || /^[a-z0-9][a-z0-9_-]{0,47}$/.test(m.id);
   // Editors of shipped packages offer "restore the bundled version" instead of a
@@ -201,13 +253,23 @@ export function ProjectStartersWorkspace({
     <div className="starter-catalog">
       <h3>{t('starter.builtin')}</h3>
       <div className="starter-grid">
-        {BUILTIN_TEMPLATES.map(({ id, name }) => (
-          <Panel layout="column" key={id} className="starter-card starter-card-builtin">
+        {BUILTIN_STARTERS.map((doc) => (
+          <Panel layout="column" key={doc.manifest.id} className="starter-card starter-card-builtin">
             <span className="starter-card-head">
               <Lock size={14} />
-              <b>{starterText(name, lang)}</b>
+              <b>{starterText(doc.manifest.name, lang)}</b>
             </span>
             <small>{t('starter.readonly')}</small>
+            <Button
+              type="button"
+              className="secondary-button"
+              disabled={busy}
+              aria-label={t('starter.duplicateNamed', { name: starterText(doc.manifest.name, lang) })}
+              onClick={() => void create(doc)}
+            >
+              <Copy size={14} />
+              {t('starter.duplicate')}
+            </Button>
           </Panel>
         ))}
       </div>
@@ -295,6 +357,43 @@ export function ProjectStartersWorkspace({
   );
   // Older documents may carry an explicit null section; the editor works with the optional shape.
   const install = m?.install ?? undefined;
+  const optionalText = (current: StarterText | undefined, value: string) => {
+    const next = editStarterText(current, language, value);
+    return (typeof next === 'string' ? next.trim() : Object.values(next).some((text) => text.trim()))
+      ? next
+      : undefined;
+  };
+  const objectEditor = (
+    key: 'settings' | 'request',
+    label: string,
+    value: object,
+    update: (value: Record<string, unknown>) => void,
+  ) => (
+    <div className="workspace-file-section">
+      <div className="workspace-file-head">
+        <div>
+          <FileCode2 size={13} />
+          <b>{label}</b>
+        </div>
+      </div>
+      <ConfigEditor
+        file={`${key}.json`}
+        label={label}
+        value={objects[key]?.text ?? JSON.stringify(value, null, 2)}
+        disabled={busy}
+        onChange={(text) => {
+          try {
+            const parsed: unknown = JSON.parse(text);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+            update(parsed as Record<string, unknown>);
+            setObjects((previous) => ({ ...previous, [key]: { text, invalid: false } }));
+          } catch {
+            setObjects((previous) => ({ ...previous, [key]: { text, invalid: true } }));
+          }
+        }}
+      />
+    </div>
+  );
   const engineKind = install?.archive ? 'archive' : 'composer';
   const changeInstall = (patch: Partial<StarterInstall>) => {
     if (!draft?.manifest.install) return;
@@ -355,42 +454,18 @@ export function ProjectStartersWorkspace({
     }
   };
   type InstallTextKey = 'title' | 'pending' | 'button' | 'hint' | 'unsaved' | 'done' | 'log' | 'backup';
-  const installText = (key: InstallTextKey) => starterText(install?.[key], lang);
+  const installText = (key: InstallTextKey) => editableStarterText(install?.[key], language);
   const changeInstallText = (key: InstallTextKey, value: string) => {
     const current: StarterText | undefined = install?.[key];
-    const next: StarterText =
-      typeof current === 'string' || current === undefined ? value : { ...current, [lang]: value };
+    const next = editStarterText(current, language, value);
     changeInstall({ [key]: next });
   };
-  const phaseValue = (key: string) => starterText(install?.phases[key] ?? '', lang);
+  const phaseValue = (key: string) => editableStarterText(install?.phases[key] ?? '', language);
   const changePhase = (key: string, value: string) => {
     const current = install?.phases[key];
-    const next: StarterText =
-      typeof current === 'string' || current === undefined ? value : { ...current, [lang]: value };
+    const next = editStarterText(current, language, value);
     changeInstall({ phases: { ...install?.phases, [key]: next } });
   };
-  const mapText = (map: Record<string, string>) =>
-    Object.entries(map)
-      .map(([key, value]) => `${key}=${value}`)
-      .join('\n');
-  const parseMap = (value: string): Record<string, string> =>
-    Object.fromEntries(
-      value
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => {
-          const split = line.indexOf('=');
-          return split > 0 ? [line.slice(0, split).trim(), line.slice(split + 1).trim()] : ['__', '__'];
-        })
-        .filter(([key]) => key !== '__'),
-    );
-  const listText = (items: string[]) => items.join('\n');
-  const parseList = (value: string): string[] =>
-    value
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
   const commandText = (steps: string[][]) => steps.map((args) => args.join(' ')).join('\n');
   const parseCommands = (value: string): string[][] => parseList(value).map((line) => line.split(/\s+/));
   const installField = (labelKey: string, value: string, onChange: (value: string) => void) => (
@@ -417,6 +492,25 @@ export function ProjectStartersWorkspace({
         onChange={(event) => onChange(event.target.value)}
       />
     </FormRow>
+  );
+  const collectionArea = <T,>(
+    label: string,
+    value: T,
+    format: (value: T) => string,
+    parse: (value: string) => T,
+    update: (value: T) => void,
+  ) => (
+    <DraftTextarea
+      key={label}
+      label={t(label)}
+      value={format(value)}
+      disabled={busy}
+      onChange={(text) => {
+        const next = parse(text);
+        update(next);
+        return format(next);
+      }}
+    />
   );
   const installSwitch = (key: 'scripts' | 'sqliteFallback', labelKey: string) => (
     <FormRow className="workspace-setting">
@@ -560,21 +654,19 @@ export function ProjectStartersWorkspace({
                   {installField('starter.payloadName', install.payload.composerName ?? '', (value) =>
                     changeInstall({ payload: { ...install.payload, composerName: value || undefined } }),
                   )}
-                  {installArea('starter.payloadFiles', listText(install.payload.files), (value) =>
-                    changeInstall({ payload: { ...install.payload, files: parseList(value) } }),
+                  {collectionArea(
+                    'starter.payloadFiles',
+                    install.payload.files,
+                    listText,
+                    parseList,
+                    (files) => changeInstall({ payload: { ...install.payload, files } }),
                   )}
-                  {installArea('starter.then', commandText(install.then), (value) => {
+                  {collectionArea('starter.then', install.then, commandText, parseCommands, (steps) => {
                     const patch: Partial<StarterInstall> = {};
                     // biome-ignore lint/suspicious/noThenProperty: the Composer step list is named "then" by the starter manifest
-                    (patch as { then?: string[][] }).then = parseCommands(value);
+                    (patch as { then?: string[][] }).then = steps;
                     changeInstall(patch);
                   })}
-                  {installArea('starter.console', commandText(install.console), (value) =>
-                    changeInstall({ console: parseCommands(value) }),
-                  )}
-                  {installArea('starter.consoleWithDb', commandText(install.consoleWithDb), (value) =>
-                    changeInstall({ consoleWithDb: parseCommands(value) }),
-                  )}
                 </>
               ) : (
                 install.archive &&
@@ -592,22 +684,30 @@ export function ProjectStartersWorkspace({
                           },
                         }),
                       )}
-                      {installField('starter.releasePath', archive.release?.path.join('.') ?? '', (value) =>
-                        changeInstall({
-                          archive: {
-                            ...archive,
-                            release: {
-                              url: archive.release?.url ?? '',
-                              path: parseList(value).map((part) => part.replace(/^\.+|\.$/g, '')),
-                            },
-                          },
-                        }),
-                      )}
+                      {archive.release &&
+                        collectionArea(
+                          'starter.releasePath',
+                          archive.release.path,
+                          listText,
+                          parseList,
+                          (path) =>
+                            changeInstall({
+                              archive: { ...archive, release: { url: archive.release?.url ?? '', path } },
+                            }),
+                        )}
                       {installField('starter.archiveUrl', archive.url, (value) =>
                         changeInstall({ archive: { ...archive, url: value } }),
                       )}
                       {installField('starter.checksumUrl', archive.checksumUrl ?? '', (value) =>
                         changeInstall({ archive: { ...archive, checksumUrl: value || undefined } }),
+                      )}
+                      {collectionArea(
+                        'starter.archivePhpChecksums',
+                        archive.sha256ByPhpVersion ?? {},
+                        mapText,
+                        parseMap,
+                        (sha256ByPhpVersion) =>
+                          changeInstall({ archive: { ...archive, sha256ByPhpVersion } }),
                       )}
                       {installField('starter.maxArchiveBytes', String(archive.maxArchiveBytes), (value) =>
                         changeInstall({ archive: { ...archive, maxArchiveBytes: Number(value) || 0 } }),
@@ -622,20 +722,29 @@ export function ProjectStartersWorkspace({
                           archive: { ...archive, extract: { ...archive.extract, to: value } },
                         }),
                       )}
-                      {installArea(
+                      {collectionArea(
                         'starter.requiredFiles',
-                        listText(archive.extract.requiredFiles),
-                        (value) =>
+                        archive.extract.requiredFiles,
+                        listText,
+                        parseList,
+                        (requiredFiles) =>
                           changeInstall({
-                            archive: {
-                              ...archive,
-                              extract: { ...archive.extract, requiredFiles: parseList(value) },
-                            },
+                            archive: { ...archive, extract: { ...archive.extract, requiredFiles } },
                           }),
                       )}
                     </>
                   );
                 })()
+              )}
+              {collectionArea('starter.console', install.console, commandText, parseCommands, (console) =>
+                changeInstall({ console }),
+              )}
+              {collectionArea(
+                'starter.consoleWithDb',
+                install.consoleWithDb,
+                commandText,
+                parseCommands,
+                (consoleWithDb) => changeInstall({ consoleWithDb }),
               )}
             </>
           )}
@@ -648,14 +757,14 @@ export function ProjectStartersWorkspace({
               {installField('starter.envSource', install.envSource ?? '', (value) =>
                 changeInstall({ envSource: value || undefined }),
               )}
-              {installArea('workspace.variables', mapText(install.env), (value) =>
-                changeInstall({ env: parseMap(value) }),
+              {collectionArea('workspace.variables', install.env, mapText, parseMap, (env) =>
+                changeInstall({ env }),
               )}
-              {installArea('starter.envSqlite', mapText(install.envSqlite), (value) =>
-                changeInstall({ envSqlite: parseMap(value) }),
+              {collectionArea('starter.envSqlite', install.envSqlite, mapText, parseMap, (envSqlite) =>
+                changeInstall({ envSqlite }),
               )}
-              {installArea('starter.envServer', mapText(install.envServer), (value) =>
-                changeInstall({ envServer: parseMap(value) }),
+              {collectionArea('starter.envServer', install.envServer, mapText, parseMap, (envServer) =>
+                changeInstall({ envServer }),
               )}
               {installField('starter.sqliteDir', install.sqliteDir ?? '', (value) =>
                 changeInstall({ sqliteDir: value || undefined }),
@@ -669,24 +778,24 @@ export function ProjectStartersWorkspace({
                 <h2>{t('starter.keepTitle')}</h2>
                 <p>{t('starter.keepHint')}</p>
               </SectionHeader>
-              {installArea('starter.keep', listText(install.keep ?? []), (value) =>
-                changeInstall({ keep: parseList(value) }),
+              {collectionArea('starter.keep', install.keep, listText, parseList, (keep) =>
+                changeInstall({ keep }),
               )}
               <SectionHeader className="workspace-section-head">
                 <h2>{t('starter.randomTitle')}</h2>
                 <p>{t('starter.randomHint')}</p>
               </SectionHeader>
-              {installArea(
+              {collectionArea(
                 'starter.randomHex',
-                Object.entries(install.randomHex)
-                  .map(([name, bytes]) => `${name}=${bytes}`)
-                  .join('\n'),
+                Object.fromEntries(
+                  Object.entries(install.randomHex).map(([name, bytes]) => [name, String(bytes)]),
+                ),
+                mapText,
+                parseMap,
                 (value) =>
                   changeInstall({
                     randomHex: Object.fromEntries(
-                      Object.entries(parseMap(value)).map(
-                        ([name, bytes]) => [name, Number(bytes) || 0] as const,
-                      ),
+                      Object.entries(value).map(([name, bytes]) => [name, Number(bytes)]),
                     ),
                   }),
               )}
@@ -694,15 +803,54 @@ export function ProjectStartersWorkspace({
                 <h2>{t('starter.configTitle')}</h2>
                 <p>{t('starter.configHint')}</p>
               </SectionHeader>
-              {installArea(
+              {collectionArea(
                 'starter.configFiles',
-                install.configFiles.map((file) => `${file.template}=${file.to}`).join('\n'),
-                (value) =>
+                install.configFiles,
+                (files) => files.map(({ template, to }) => `${template}=${to}`).join('\n'),
+                (text) => Object.entries(parseMap(text)).map(([template, to]) => ({ template, to })),
+                (configFiles) => changeInstall({ configFiles }),
+              )}
+            </>
+          )}
+          {installSection === 'setup' && (
+            <>
+              <StarterOptionSwitch
+                label={t('starter.setupEnabled')}
+                checked={Boolean(install.setup)}
+                disabled={busy}
+                onChange={(enabled) => {
+                  setObjects(({ settings }) => ({ settings }));
                   changeInstall({
-                    configFiles: Object.entries(parseMap(value)).map(
-                      ([template, to]) => ({ template, to }) as const,
-                    ),
-                  }),
+                    setup: enabled
+                      ? {
+                          databaseHint: '',
+                          done: '',
+                          invalidInput: '',
+                          fields: [],
+                          drivers: Object.fromEntries(m.database.engines.map((engine) => [engine, engine])),
+                          command: [],
+                          request: {},
+                          resultFile: '',
+                        }
+                      : undefined,
+                  });
+                }}
+              />
+              {install.setup && (
+                <StarterSetupEditor
+                  value={install.setup}
+                  change={(setup) => changeInstall({ setup })}
+                  language={language}
+                  disabled={busy}
+                  requestEditor={objectEditor(
+                    'request',
+                    t('starter.setupRequest'),
+                    install.setup.request,
+                    (request) => {
+                      if (install.setup) changeInstall({ setup: { ...install.setup, request } });
+                    },
+                  )}
+                />
               )}
             </>
           )}
@@ -720,7 +868,7 @@ export function ProjectStartersWorkspace({
   const editor = draft && m && (
     <>
       <Tabs className="workspace-tabs" role="tablist">
-        {(['general', 'install', 'web', 'files', 'database', 'json'] as Tab[]).map((item) => (
+        {EDITOR_TABS.map((item) => (
           <UITab
             type="button"
             role="tab"
@@ -734,6 +882,29 @@ export function ProjectStartersWorkspace({
         ))}
       </Tabs>
       <Panel layout="column" className="workspace-card starter-panel">
+        {['general', 'install', 'database', 'node', 'messages'].includes(tab) && (
+          <FormRow className="workspace-setting">
+            <b>{t('starter.textLanguage')}</b>
+            <Select
+              aria-label={t('starter.textLanguage')}
+              disabled={busy}
+              value={language}
+              onChange={(event) => setLanguage(event.target.value)}
+            >
+              {Object.entries(LANG_NAMES).map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </FormRow>
+        )}
+        {invalid && (
+          <NoticeText className="workspace-error" role="alert">
+            {t('starter.invalidJson')}
+          </NoticeText>
+        )}
+
         {tab === 'general' && (
           <>
             <SectionHeader className="workspace-section-head">
@@ -746,22 +917,27 @@ export function ProjectStartersWorkspace({
               </NoticeText>
             )}
             {field('id', m.id, (id) => change({ id }), !!draft.revision)}
-            {field('name', starterText(m.name, lang), (name) =>
-              change({ name: typeof m.name === 'string' ? name : { ...m.name, [lang]: name } }),
+            {field('name', editableStarterText(m.name, language), (value) =>
+              change({ name: editStarterText(m.name, language, value) }),
             )}
+            {field('order', String(m.order ?? 0), (order) => change({ order: Number(order) }))}
             {field('projectRoot', m.projectRoot, (projectRoot) => change({ projectRoot }))}
             {field('webRoot', m.webRoot ?? '', (webRoot) => change({ webRoot: webRoot || null }))}
-            {area('description', starterText(m.description, lang), (description) =>
-              change({
-                description:
-                  typeof m.description === 'string' ? description : { ...m.description, [lang]: description },
-              }),
+            {area('description', editableStarterText(m.description, language), (value) =>
+              change({ description: editStarterText(m.description, language, value) }),
             )}
-            {area('nextStep', starterText(m.nextStep, lang), (nextStep) =>
-              change({
-                nextStep: typeof m.nextStep === 'string' ? nextStep : { ...m.nextStep, [lang]: nextStep },
-              }),
+            {area('nextStep', editableStarterText(m.nextStep, language), (value) =>
+              change({ nextStep: editStarterText(m.nextStep, language, value) }),
             )}
+            {area('createdMessage', editableStarterText(m.createdMessage, language), (value) =>
+              change({ createdMessage: optionalText(m.createdMessage, value) }),
+            )}
+            <StarterOptionSwitch
+              label={t('starter.inheritEngines')}
+              checked={Boolean(m.inheritEngines)}
+              disabled={busy}
+              onChange={(inheritEngines) => change({ inheritEngines })}
+            />
             <FormRow className="workspace-setting">
               <b>{t('starter.httpPreference')}</b>
               <div className="starter-chips">
@@ -798,28 +974,9 @@ export function ProjectStartersWorkspace({
                 ))}
               </div>
             </FormRow>
-            {/* Not a <label>: ConfigEditor's textarea is named through its own aria-label. */}
-            <div className="workspace-file-section">
-              <div className="workspace-file-head">
-                <div>
-                  <FileCode2 size={13} />
-                  <b>{t('starter.settings')}</b>
-                </div>
-              </div>
-              <ConfigEditor
-                file="settings.json"
-                label={t('starter.settings')}
-                value={JSON.stringify(m.settings, null, 2)}
-                disabled={busy}
-                onChange={(value) => {
-                  try {
-                    change({ settings: JSON.parse(value) });
-                  } catch {
-                    /* Keep the last valid settings; advanced JSON supports incomplete drafts. */
-                  }
-                }}
-              />
-            </div>
+            {objectEditor('settings', t('starter.settings'), m.settings, (settings) =>
+              change({ settings: settings as Record<string, string> }),
+            )}
           </>
         )}
         {tab === 'install' && installTab}
@@ -885,9 +1042,8 @@ export function ProjectStartersWorkspace({
                   onClick={() =>
                     asset(
                       `${engine}.conf`,
-                      DEFAULT_STARTERS.find((doc) => doc.assets[`${engine}.conf`])?.assets[
-                        `${engine}.conf`
-                      ] ?? '',
+                      DEFAULT_STARTERS.find((doc) => doc.manifest.id === m.id)?.assets[`${engine}.conf`] ??
+                        '',
                     )
                   }
                 >
@@ -925,17 +1081,19 @@ export function ProjectStartersWorkspace({
               <h2>{t('starter.tab.files')}</h2>
               <p>{t('starter.filesHint')}</p>
             </SectionHeader>
-            <FormRow className="workspace-setting">
-              <b>{t('starter.directories')}</b>
-              <Textarea
-                className="starter-textarea"
-                aria-label={t('starter.directories')}
-                rows={2}
-                value={m.directories.join('\n')}
-                disabled={busy}
-                onChange={(e) => change({ directories: e.target.value.split('\n') })}
-              />
-            </FormRow>
+            {field('readmePath', m.readmePath ?? '', (readmePath) =>
+              change({ readmePath: readmePath || null }),
+            )}
+            {collectionArea('starter.directories', m.directories, listText, parseList, (directories) =>
+              change({ directories }),
+            )}
+            {collectionArea(
+              'starter.applicationFiles',
+              m.applicationFiles ?? [],
+              listText,
+              parseList,
+              (applicationFiles) => change({ applicationFiles }),
+            )}
             <div className="starter-file-row">
               <Input
                 aria-label={t('starter.path')}
@@ -959,7 +1117,7 @@ export function ProjectStartersWorkspace({
             </div>
             <div className="workspace-file-tabs">
               {Object.keys(draft.assets)
-                .filter((p) => p.startsWith('files/') || p.startsWith('docs/'))
+                .filter((path) => !ENGINES.some((server) => path === `${server}.conf`))
                 .map((path) => (
                   <Button
                     selected={Boolean(file === path)}
@@ -1018,6 +1176,12 @@ export function ProjectStartersWorkspace({
                 onChange={(value) => change({ database: { ...m.database, enabled: value } })}
               />
             </FormRow>
+            {area('databaseSqliteHint', editableStarterText(m.database.sqliteHint, language), (value) =>
+              change({ database: { ...m.database, sqliteHint: optionalText(m.database.sqliteHint, value) } }),
+            )}
+            {area('databaseMissing', editableStarterText(m.database.missing, language), (value) =>
+              change({ database: { ...m.database, missing: optionalText(m.database.missing, value) } }),
+            )}
             <FormRow className="workspace-setting">
               <b>{t('starter.databaseEngines')}</b>
               <div className="starter-chips">
@@ -1036,6 +1200,8 @@ export function ProjectStartersWorkspace({
                           engines: m.database.engines.includes(name)
                             ? m.database.engines.filter((item) => item !== name)
                             : [...m.database.engines, name],
+                          defaultEngine:
+                            m.database.defaultEngine === name ? 'none' : m.database.defaultEngine,
                         },
                       })
                     }
@@ -1065,6 +1231,49 @@ export function ProjectStartersWorkspace({
             </FormRow>
           </>
         )}
+        {tab === 'node' && (
+          <>
+            <StarterOptionSwitch
+              label={t('starter.nodeToolsEnabled')}
+              checked={Boolean(m.nodeTools)}
+              disabled={busy}
+              onChange={(enabled) =>
+                change({
+                  node: m.node || enabled,
+                  nodeToolsDisabled: !enabled || undefined,
+                  nodeTools: enabled
+                    ? {
+                        minVersion: [0, 0],
+                        dependency: '',
+                        configFiles: [],
+                        portLabel: '',
+                        runtimeHint: '',
+                        actions: [],
+                      }
+                    : undefined,
+                })
+              }
+            />
+            {m.nodeTools && (
+              <StarterNodeEditor
+                value={m.nodeTools}
+                change={(nodeTools) => change({ nodeTools })}
+                language={language}
+                disabled={busy}
+                messages={m.messages}
+              />
+            )}
+          </>
+        )}
+        {tab === 'messages' && (
+          <StarterMessagesEditor
+            value={Object.entries(m.messages)}
+            change={(value) => change({ messages: Object.fromEntries(value) })}
+            language={language}
+            disabled={busy}
+            referenced={m.nodeTools?.actions.map(({ labelKey }) => labelKey) ?? []}
+          />
+        )}
         {tab === 'json' && (
           <>
             <SectionHeader className="workspace-section-head">
@@ -1079,9 +1288,20 @@ export function ProjectStartersWorkspace({
               onChange={(value) => {
                 setJson(value);
                 try {
-                  setDraft({ ...draft, manifest: JSON.parse(value) });
+                  const manifest = JSON.parse(value);
+                  if (
+                    !manifest ||
+                    typeof manifest !== 'object' ||
+                    typeof manifest.id !== 'string' ||
+                    !manifest.database ||
+                    !Array.isArray(manifest.directories)
+                  )
+                    throw new Error();
+                  setDraft({ ...draft, manifest });
+                  setObjects({});
+                  setJsonInvalid(false);
                 } catch {
-                  /* Incomplete JSON stays in the editor until corrected. */
+                  setJsonInvalid(true);
                 }
               }}
             />
@@ -1125,7 +1345,7 @@ export function ProjectStartersWorkspace({
                   type="button"
                   className="secondary-button"
                   disabled={busy}
-                  onClick={() => void create(true)}
+                  onClick={() => void create(draft)}
                 >
                   <Copy size={15} />
                   {t('starter.duplicate')}
@@ -1162,7 +1382,7 @@ export function ProjectStartersWorkspace({
                   variant="primary"
                   type="button"
                   className="primary-button"
-                  disabled={busy || !dirty || !idValid}
+                  disabled={busy || !dirty || !idValid || invalid}
                   onClick={() => void save()}
                 >
                   <Save size={15} />

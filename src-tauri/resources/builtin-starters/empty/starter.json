@@ -1,4 +1,7 @@
 {
+  "schemaVersion": 1,
+  "id": "empty",
+  "order": 0,
   "name": {
     "en": "Empty project",
     "ru": "Пустой проект",
@@ -12,5 +15,19 @@
     "uk": "Буде створено лише .osp/project.ini. Додайте файли застосунку й налаштуйте каталоги самостійно.",
     "be": "Будзе створаны толькі .osp/project.ini. Дадайце файлы праграмы і наладзьце каталогі самастойна.",
     "es": "Solo se crea .osp/project.ini. Añade los archivos de la aplicación y configura los directorios."
-  }
+  },
+  "httpPreference": "any",
+  "php": false,
+  "node": false,
+  "readmePath": null,
+  "database": {
+    "enabled": false,
+    "engines": [],
+    "defaultEngine": "none"
+  },
+  "projectRoot": "",
+  "webRoot": null,
+  "settings": {},
+  "directories": [],
+  "inheritEngines": true
 }

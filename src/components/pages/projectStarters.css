@@ -1,6 +1,26 @@
 /* The project template editor: a catalog of starter cards plus a full-width
    editor that reuses the workspace classes (projectWorkspace.css). */
 
+.starter-workspace {
+  container: starter-editor / inline-size;
+}
+
+.starter-workspace .page-header h1 {
+  overflow-wrap: anywhere;
+}
+
+.starter-workspace .page-header .row-actions {
+  flex-wrap: wrap;
+}
+
+:where(.starter-workspace) :is(.workspace-tabs, .workspace-file-tabs) button {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .starter-catalog {
   display: flex;
   flex-direction: column;
@@ -18,7 +38,7 @@
 
 .starter-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -48,10 +68,6 @@ button.starter-card:hover:not(:disabled) {
 button.starter-card:disabled {
   cursor: default;
   opacity: 0.75;
-}
-
-.starter-card-builtin {
-  opacity: 0.7;
 }
 
 .starter-card-missing {
@@ -116,6 +132,16 @@ button.starter-card:disabled {
   flex-direction: column;
   gap: 15px;
   min-width: 0;
+}
+
+.starter-panel .workspace-setting > b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.starter-panel .workspace-setting > :is(input, select, textarea, .starter-chips) {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .workspace-setting .starter-input {
@@ -190,12 +216,13 @@ button.starter-card:disabled {
 
 .starter-file-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
 }
 
 .starter-file-row input {
-  flex: 1;
+  flex: 1 1 14rem;
   min-width: 0;
   height: 36px;
   padding: 0 10px;
@@ -217,9 +244,15 @@ button.starter-card:disabled {
   color: var(--text);
 }
 
-@media (max-width: 900px) {
-  .workspace-setting .starter-input,
-  .workspace-setting .starter-textarea {
+@container starter-editor (max-width: 660px) {
+  .starter-panel .workspace-setting:has(> :is(input, select, textarea, .starter-chips)) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 7px;
+    padding-block: 11px;
+  }
+
+  .starter-panel .workspace-setting > :is(input, select, textarea) {
     width: 100%;
   }
 
@@ -263,4 +296,27 @@ button.starter-card:disabled {
 .starter-token-table tbody tr:last-child td {
   border-bottom: 0;
   padding-bottom: 0;
+}
+
+.starter-rows,
+.starter-edit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.starter-edit-row {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.starter-rows h3 {
+  margin: 0;
+}
+
+.starter-rows > button,
+.starter-edit-row > button,
+.starter-card-builtin > button {
+  align-self: flex-start;
 }

@@ -284,11 +284,15 @@ pub(crate) struct Manifest {
     pub http_preference: String,
     pub php: bool,
     pub node: bool,
+    #[serde(default)]
+    pub inherit_engines: bool,
     // Manifest-driven one-click installer; absent means the starter has no button.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install: Option<InstallConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_tools: Option<NodeTools>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub node_tools_disabled: bool,
     pub readme_path: Option<String>,
     pub database: DatabaseOptions,
     pub project_root: String,
@@ -528,6 +532,7 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
     let invalid_node_tools = m.node_tools.as_ref().is_some_and(|tools| {
         let mut ids = BTreeSet::new();
         !m.node
+            || m.node_tools_disabled
             || !valid_id(&tools.dependency)
             || tools.config_files.is_empty()
             || tools.config_files.len() > MAX_FILES
@@ -617,17 +622,29 @@ pub(crate) fn directory() -> Result<PathBuf, CommandError> {
     Ok(std::env::current_exe()?.parent().ok_or_else(invalid)?.join("starters"))
 }
 pub(crate) fn defaults() -> Result<Vec<Document>, CommandError> {
+    embedded(STARTER_ASSETS, false)
+}
+pub(crate) fn builtins() -> Result<Vec<Document>, CommandError> {
+    embedded(BUILTIN_ASSETS, true)
+}
+fn builtin_id(id: &str) -> bool {
+    BUILTIN_ASSETS.iter().any(|(path, _)| path.strip_suffix("/starter.json") == Some(id))
+}
+fn embedded(source: &[(&str, &str)], builtin: bool) -> Result<Vec<Document>, CommandError> {
     let mut packages: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-    for (path, content) in STARTER_ASSETS {
+    for (path, content) in source {
         let (id, path) = path.split_once('/').ok_or_else(invalid)?;
         packages.entry(id.into()).or_default().insert(path.into(), (*content).into());
     }
     packages
-        .into_values()
-        .map(|mut assets| {
+        .into_iter()
+        .map(|(id, mut assets)| {
             let manifest = serde_json::from_str(&assets.remove("starter.json").ok_or_else(invalid)?)
                 .map_err(|_| invalid())?;
-            let doc = Document { manifest, assets, revision: None, builtin: false };
+            let doc = Document { manifest, assets, revision: None, builtin };
+            if doc.manifest.id != id {
+                return Err(invalid());
+            }
             validate(&doc)?;
             Ok(doc)
         })
@@ -671,7 +688,7 @@ fn read_at(dir: &Path, id: &str) -> Result<Document, CommandError> {
         return Err(invalid());
     }
     // Older editable packages may predate their bundled action declaration.
-    if manifest.node && manifest.node_tools.is_none() {
+    if manifest.node && !manifest.node_tools_disabled && manifest.node_tools.is_none() {
         manifest.node_tools = bundled_node_tools().remove(id);
     }
     let mut doc = Document { manifest, assets, revision: None, builtin: false };
@@ -680,6 +697,9 @@ fn read_at(dir: &Path, id: &str) -> Result<Document, CommandError> {
     Ok(doc)
 }
 pub(crate) fn load(id: &str) -> Result<Document, CommandError> {
+    if builtin_id(id) {
+        return builtins()?.into_iter().find(|d| d.manifest.id == id).ok_or_else(invalid);
+    }
     let dir = directory()?;
     if dir.exists() {
         read_at(&dir, id)
@@ -700,7 +720,7 @@ pub(crate) fn list() -> Result<Vec<Entry>, CommandError> {
     for entry in fs::read_dir(&dir)? {
         let entry = entry?;
         let id = entry.file_name().to_string_lossy().into_owned();
-        if !entry.path().is_dir() || !valid_id(&id) || matches!(id.as_str(), "empty" | "static") {
+        if !entry.path().is_dir() || !valid_id(&id) || builtin_id(&id) {
             continue;
         }
         let (document, error) = match read_at(&dir, &id) {
@@ -723,18 +743,27 @@ fn bundled_node_tools() -> BTreeMap<String, NodeTools> {
         .collect()
 }
 
+pub(crate) fn available_documents() -> impl Iterator<Item = Document> {
+    builtins()
+        .unwrap_or_default()
+        .into_iter()
+        .chain(list().unwrap_or_default().into_iter().filter_map(|entry| entry.document))
+}
 pub(crate) fn project_node_tools() -> BTreeMap<String, NodeTools> {
     let mut tools = bundled_node_tools();
     for entry in list().unwrap_or_default() {
+        tools.remove(&entry.id);
         if let Some(spec) = entry.document.and_then(|doc| doc.manifest.node_tools) {
             tools.insert(entry.id, spec);
-        } else {
-            tools.remove(&entry.id);
+        }
+    }
+    for doc in builtins().unwrap_or_default() {
+        if let Some(spec) = doc.manifest.node_tools {
+            tools.insert(doc.manifest.id, spec);
         }
     }
     tools
 }
-
 #[tauri::command]
 pub(crate) fn list_project_starters() -> Result<Vec<Entry>, CommandError> {
     list()
@@ -754,7 +783,7 @@ fn ensure_dir() -> Result<PathBuf, CommandError> {
 fn save_at(dir: &Path, doc: &Document, overwrite: bool) -> Result<Document, CommandError> {
     validate(doc)?;
     let id = &doc.manifest.id;
-    if matches!(id.as_str(), "empty" | "static") {
+    if builtin_id(&id) {
         return Err(invalid());
     }
     let target = child(dir, id)?;
@@ -813,7 +842,7 @@ pub(crate) fn save_project_starter(starter: Document) -> Result<Document, Comman
 #[tauri::command]
 pub(crate) fn delete_project_starter(id: String, revision: String) -> Result<(), CommandError> {
     let _guard = MUTATION.lock().map_err(|_| invalid())?;
-    if matches!(id.as_str(), "empty" | "static") {
+    if builtin_id(&id) {
         return Err(invalid());
     }
     let dir = ensure_dir()?;
@@ -933,6 +962,16 @@ mod tests {
     }
 
     #[test]
+    fn disabled_node_tools_do_not_reappear_on_read() {
+        let dir = Dir::new("node-tools");
+        let mut doc = defaults().unwrap().into_iter().find(|d| d.manifest.node_tools.is_some()).unwrap();
+        doc.manifest.node_tools = None;
+        doc.manifest.node_tools_disabled = true;
+        let doc = save_at(&dir.0, &doc, false).unwrap();
+        assert!(read_at(&dir.0, &doc.manifest.id).unwrap().manifest.node_tools.is_none());
+    }
+
+    #[test]
     fn save_roundtrip_revision_conflicts_and_reserved_ids_are_enforced() {
         let dir = Dir::new("save");
         let mut doc = sample("custom");
@@ -1006,7 +1045,7 @@ mod tests {
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
             let id = entry.file_name().to_string_lossy().into_owned();
-            if !entry.path().is_dir() || !valid_id(&id) || matches!(id.as_str(), "empty" | "static") {
+            if !entry.path().is_dir() || !valid_id(&id) || builtin_id(&id) {
                 continue;
             }
             let (document, error) = match read_at(dir, &id) {
@@ -1021,7 +1060,7 @@ mod tests {
         Ok(list)
     }
     fn delete_at(dir: &Path, id: &str, revision: String) -> Result<(), CommandError> {
-        if matches!(id, "empty" | "static") {
+        if builtin_id(id) {
             return Err(invalid());
         }
         if read_at(dir, id)?.revision.as_deref() != Some(revision.as_str()) {

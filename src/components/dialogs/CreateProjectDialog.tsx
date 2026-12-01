@@ -17,6 +17,7 @@ import {
   BUILTIN_TEMPLATES,
   compatibleStarterNodeEngines,
   compatibleStarterPhpEngines,
+  DEFAULT_TEMPLATE_ID,
   PROJECT_TEMPLATES,
   type ProjectTemplate,
   type ProjectTemplateId,
@@ -101,7 +102,7 @@ export function CreateProjectDialog({
   const { t, lang } = useI18n();
   const [options, setOptions] = useState<ProjectModuleOptions | null>(null);
   const [domain, setDomain] = useState('');
-  const [templateId, setTemplateId] = useState<ProjectTemplateId>('empty');
+  const [templateId, setTemplateId] = useState<ProjectTemplateId>(DEFAULT_TEMPLATE_ID);
   const [globalEngines, setGlobalEngines] = useState<GlobalProjectEngines | null>(null);
   useProjectEngineUpdates(setOptions, setGlobalEngines);
   const [backendPort, setBackendPort] = useState('3000');
@@ -110,7 +111,7 @@ export function CreateProjectDialog({
   const [databaseUser, setDatabaseUser] = useState('root');
   const [databasePassword, setDatabasePassword] = useState('');
   const [templates, setTemplates] = useState(PROJECT_TEMPLATES);
-  const template = templates.find((item) => item.id === templateId) ?? projectTemplate('empty');
+  const template = templates.find((item) => item.id === templateId) ?? projectTemplate(DEFAULT_TEMPLATE_ID);
   const filePaths = starterFilePaths(template, lang);
   const nodeTools = template.starter?.manifest.nodeTools;
   const portLabel = starterText(nodeTools?.portLabel, lang) || t('templates.backendPort');
@@ -174,7 +175,7 @@ export function CreateProjectDialog({
   const unavailable = (engine: string, available: string[]) =>
     !engine || (engine === 'auto' ? available.length === 0 : !available.includes(engine));
   const missingModule =
-    templateId !== 'empty' && options
+    !template.inheritEngines && options
       ? unavailable(httpEngine, options.httpEngines) ||
         (template.php && unavailable(phpEngine, phpEngines)) ||
         (template.node && unavailable(nodeEngine, nodeEngines))
@@ -187,7 +188,7 @@ export function CreateProjectDialog({
     phpEngine,
     ...(hasDatabase ? [databaseEngine] : []),
   ]);
-  const startOnCreate = templateId !== 'empty' && !hasInstaller && modulesToStart.length > 0;
+  const startOnCreate = !template.inheritEngines && !hasInstaller && modulesToStart.length > 0;
 
   // Focus after mounting — otherwise the browser returns it to the previous element.
   const loaded = options !== null;
@@ -253,17 +254,16 @@ export function CreateProjectDialog({
       projectDatabaseEngines(next, options?.databaseEngines ?? []),
       statuses,
     );
+    const defaultEngine = next.starter?.manifest.database.defaultEngine;
     const engine =
-      id === 'empty'
-        ? 'none'
-        : next.starter?.manifest.database.defaultEngine === 'sqlite'
-          ? 'sqlite'
-          : preferredDatabaseEngine(next, engines) || preferredTemplateEngine(engines, '') || 'none';
+      defaultEngine === 'sqlite' || defaultEngine === 'none'
+        ? defaultEngine
+        : preferredDatabaseEngine(next, engines) || preferredTemplateEngine(engines, '') || 'none';
     setDatabaseEngine(engine);
     setDatabaseUser(engine.startsWith('PostgreSQL-') ? 'postgres' : 'root');
     if (!options) return;
     setHttpEngine(
-      id === 'empty'
+      next.inheritEngines
         ? 'auto'
         : preferredTemplateHttpEngine(
             next,
@@ -272,7 +272,7 @@ export function CreateProjectDialog({
           ),
     );
     setPhpEngine(
-      id === 'empty'
+      next.inheritEngines
         ? 'auto'
         : next.php
           ? preferredTemplateEngine(
@@ -282,7 +282,7 @@ export function CreateProjectDialog({
           : '',
     );
     setNodeEngine(
-      id === 'empty'
+      next.inheritEngines
         ? 'auto'
         : next.node
           ? preferredTemplateEngine(
@@ -320,10 +320,10 @@ export function CreateProjectDialog({
             }
           : {}),
         nodeEngine: nodeEngine === 'auto' ? undefined : nodeEngine,
-        ...(templateId !== 'empty' && !hasInstaller && statuses
+        ...(!template.inheritEngines && !hasInstaller && statuses
           ? { approvedModuleStarts: modulesToStart }
           : {}),
-        ...(templateId === 'empty'
+        ...(template.id === DEFAULT_TEMPLATE_ID
           ? {}
           : { template: templateId, ...(template.node ? { backendPort: +backendPort } : {}) }),
       });
@@ -332,10 +332,9 @@ export function CreateProjectDialog({
       if (hasDatabase || nodeTools) onConfigure?.(created);
       const domain = displayProjectDomain(created.domain);
       // Starter packages carry their own created message; the generic fallback stays in the dictionary.
-      const message = template.starter
-        ? starterText(template.starter.manifest.createdMessage, lang).replace('{domain}', domain) ||
-          t('templates.created', { domain })
-        : t(templateId === 'empty' ? 'projects.toastCreated' : 'templates.created', { domain });
+      const message =
+        starterText(template.starter?.manifest.createdMessage, lang).replace('{domain}', domain) ||
+        t(template.inheritEngines ? 'projects.toastCreated' : 'templates.created', { domain });
       notify(message, {
         label: t('projects.restartPanel'),
         run: onRestartPanel,
@@ -343,7 +342,7 @@ export function CreateProjectDialog({
       onClose();
     } catch (error) {
       const message = errorText(t, error, 'projects.toastCreateFailed');
-      if (templateId === 'empty') notify(message);
+      if (template.inheritEngines) notify(message);
       else {
         setCreateError(message);
         await getProjectModuleOptions()
@@ -437,7 +436,7 @@ export function CreateProjectDialog({
                 <p>
                   <PathText text={starterText(template.description, lang)} />
                 </p>
-                {templateId !== 'empty' && (
+                {(template.projectRoot || template.webRoot || template.nextStep) && (
                   <>
                     <dl>
                       <div>
@@ -479,7 +478,7 @@ export function CreateProjectDialog({
                   options={options.httpEngines}
                   optionLabel={moduleLabel}
                   autoLabel={defaultLabel(globalEngines?.httpEngine ?? '')}
-                  includeAuto={templateId === 'empty'}
+                  includeAuto={template.inheritEngines}
                   globalHint={null}
                   onChange={setHttpEngine}
                 />
@@ -489,9 +488,9 @@ export function CreateProjectDialog({
                   options={phpEngines}
                   optionLabel={moduleLabel}
                   autoLabel={defaultLabel(globalEngines?.phpEngine ?? '')}
-                  includeAuto={templateId === 'empty'}
+                  includeAuto={template.inheritEngines}
                   globalHint={null}
-                  noneLabel={templateId === 'empty' || template.php ? undefined : t('templates.unused')}
+                  noneLabel={template.inheritEngines || template.php ? undefined : t('templates.unused')}
                   onChange={setPhpEngine}
                 />
                 {(!template.node || nodeEngines.length > 0) && (
@@ -503,9 +502,9 @@ export function CreateProjectDialog({
                       statuses ? `${engine} · ${t('projectModules.installed')}` : engine
                     }
                     autoLabel={defaultLabel(globalEngines?.nodeEngine ?? '')}
-                    includeAuto={templateId === 'empty'}
+                    includeAuto={template.inheritEngines}
                     globalHint={null}
-                    noneLabel={templateId === 'empty' || template.node ? undefined : t('templates.unused')}
+                    noneLabel={template.inheritEngines || template.node ? undefined : t('templates.unused')}
                     onChange={setNodeEngine}
                   />
                 )}
@@ -645,7 +644,7 @@ export function CreateProjectDialog({
                   {t('templates.invalidPort')}
                 </p>
               )}
-              {templateId !== 'empty' && modulesToStart.length > 0 && (
+              {!template.inheritEngines && modulesToStart.length > 0 && (
                 <p className="modal-hint">
                   {t(hasInstaller ? 'projectModules.startBeforeInstall' : 'projectModules.toStart', {
                     modules: modulesToStart.join(', '),

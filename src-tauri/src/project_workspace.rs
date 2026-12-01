@@ -228,10 +228,8 @@ fn is_environment_file(filename: &str) -> bool {
 // Include the conventional environment files and any paths declared by a starter.
 fn application_file_names() -> BTreeSet<String> {
     let mut names = BTreeSet::from([".env".into(), ".env.example".into()]);
-    for entry in crate::project_starters::list().unwrap_or_default() {
-        if let Some(doc) = entry.document {
-            names.extend(doc.manifest.application_files.iter().cloned());
-        }
+    for doc in crate::project_starters::available_documents() {
+        names.extend(doc.manifest.application_files);
     }
     names
 }
@@ -241,11 +239,9 @@ fn application_file_names() -> BTreeSet<String> {
 fn readme_candidates() -> BTreeSet<String> {
     let mut candidates = BTreeSet::new();
     candidates.insert("README.md".into());
-    for entry in crate::project_starters::list().unwrap_or_default() {
-        if let Some(doc) = entry.document {
-            if let Some(readme) = doc.manifest.readme_path {
-                candidates.insert(readme);
-            }
+    for doc in crate::project_starters::available_documents() {
+        if let Some(readme) = doc.manifest.readme_path {
+            candidates.insert(readme);
         }
     }
     candidates
@@ -385,11 +381,8 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
     files.extend(application.iter().cloned());
     // Installers are declared by starter packages; markers hold their readiness.
     let mut has_setup = false;
-    let installers = crate::project_starters::list()
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|entry| {
-            let document = entry.document?;
+    let installers = crate::project_starters::available_documents()
+        .filter_map(|document| {
             let install = document.manifest.install?;
             let state = crate::starter_install::state(&dir, &document.manifest.id)?;
             has_setup |= install.setup.is_some();

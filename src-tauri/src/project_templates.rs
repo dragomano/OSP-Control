@@ -1,56 +1,33 @@
-//! Built-in scaffolds. All paths and commands come from bundled assets; no installers are run.
+//! Project scaffolds rendered from starter packages.
 use crate::project_starter_locale::{StarterLocale, html};
 use crate::{error::CommandError, paths::external_path, project_workspace::child};
-use serde::Deserialize;
 use std::{
-    collections::BTreeMap,
     fs,
     io::Write,
     path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub(crate) struct Template {
-    pub(crate) id: String,
-    pub(crate) php: bool,
-    pub(crate) node: bool,
-    project_root: String,
-    web_root: Option<String>,
-    directories: Vec<String>,
-    settings: BTreeMap<String, String>,
-    files: Vec<TemplateFile>,
-    #[serde(skip)]
-    pub(crate) starter: Option<crate::project_starters::Document>,
+    pub(crate) starter: crate::project_starters::Document,
 }
-#[derive(Debug, Deserialize)]
-struct TemplateFile {
-    path: String,
-    source: String,
+impl std::ops::Deref for Template {
+    type Target = crate::project_starters::Manifest;
+
+    fn deref(&self) -> &Self::Target {
+        &self.starter.manifest
+    }
 }
 pub(crate) fn template(id: &str) -> Result<Template, CommandError> {
-    if !matches!(id, "empty" | "static") {
-        let starter = crate::project_starters::load(id)?;
-        let m = &starter.manifest;
-        return Ok(Template {
-            id: m.id.clone(),
-            php: m.php,
-            node: m.node,
-            project_root: m.project_root.clone(),
-            web_root: m.web_root.clone(),
-            directories: m.directories.clone(),
-            settings: m.settings.clone(),
-            files: Vec::new(),
-            starter: Some(starter),
-        });
-    }
-    let templates: Vec<Template> = serde_json::from_str(include_str!("../resources/project-templates.json"))
-        .map_err(|_| CommandError::new("err.projectTemplateInvalid"))?;
-    templates
+    crate::project_starters::load(id).map(|starter| Template { starter })
+}
+pub(crate) fn default_template() -> Result<Template, CommandError> {
+    let starter = crate::project_starters::builtins()?
         .into_iter()
-        .find(|template| template.id == id)
-        .ok_or_else(|| CommandError::new("err.projectTemplateInvalid"))
+        .min_by(|a, b| (a.manifest.order, &a.manifest.id).cmp(&(b.manifest.order, &b.manifest.id)))
+        .ok_or_else(crate::project_starters::invalid)?;
+    Ok(Template { starter })
 }
 pub(crate) fn preferred(options: &[String], global: &str) -> Option<String> {
     if options.iter().any(|option| option == global) {
@@ -97,40 +74,6 @@ pub(crate) fn php_port(modules: &serde_json::Value, engine: &str) -> Result<u16,
 }
 
 impl Template {
-    fn content(
-        &self,
-        source: &str,
-        domain: &str,
-        php: &str,
-        port: u16,
-        php_port: u16,
-        ini: &str,
-        locale: &StarterLocale,
-    ) -> Result<String, CommandError> {
-        let mut texts = Vec::new();
-        let text = match source {
-            "ini" => return Ok(ini.into()),
-            "html" => {
-                let package: BTreeMap<String, crate::project_starters::Text> =
-                    serde_json::from_str(include_str!("../resources/builtin-starters/static/texts.json"))
-                        .map_err(|_| crate::project_starters::invalid())?;
-                let ready = package.get("ready").ok_or_else(crate::project_starters::invalid)?;
-                texts.push(("__STATIC_READY__", html(&ready.resolve(locale.language))));
-                include_str!("../resources/builtin-starters/static/index.html")
-            }
-            "css" => include_str!("../resources/builtin-starters/static/styles.css"),
-            "static-readme" => locale.document("static")?,
-            _ => return Err(CommandError::new("err.projectTemplateInvalid")),
-        };
-        Ok(locale
-            .render(text, texts)?
-            .replace("__DOMAIN__", domain)
-            .replace("__PHP_ENGINE__", php)
-            .replace("__PHP_PORT__", &php_port.to_string())
-            .replace("__PORT__", &port.to_string())
-            .replace("\r\n", "\n")
-            .replace('\n', "\r\n"))
-    }
     pub(crate) fn files(
         &self,
         domain: &str,
@@ -145,27 +88,16 @@ impl Template {
         let mut ini = format!(
             "\u{feff}[{domain}]\r\n\r\nhttp_engine       = {http}\r\nphp_engine        = {php}\r\nnode_engine       = {node}\r\n"
         );
-        if self.id != "empty" {
+        if !self.project_root.is_empty() {
             ini.push_str(&format!("project_root      = {}\r\n", self.project_root));
-            if let Some(root) = &self.web_root {
-                ini.push_str(&format!("web_root          = {root}\r\n"));
-            }
-            for (key, value) in &self.settings {
-                ini.push_str(&format!("{key:<17} = {}\r\n", value.replace("{port}", &port.to_string())));
-            }
         }
-        if let Some(starter) = &self.starter {
-            return starter_files(starter, domain, php, php_port, port, &ini, &locale);
+        if let Some(root) = &self.web_root {
+            ini.push_str(&format!("web_root          = {root}\r\n"));
         }
-        self.files
-            .iter()
-            .map(|file| {
-                Ok((
-                    file.path.replace("{domain}", domain),
-                    self.content(&file.source, domain, php, port, php_port, &ini, &locale)?,
-                ))
-            })
-            .collect()
+        for (key, value) in &self.settings {
+            ini.push_str(&format!("{key:<17} = {}\r\n", value.replace("{port}", &port.to_string())));
+        }
+        starter_files(&self.starter, domain, php, php_port, port, &ini, &locale)
     }
     pub(crate) fn create(
         &self,
@@ -179,7 +111,7 @@ impl Template {
 
 // Renders the file set of an editable starter package. Package-owned texts
 // (manifest "messages") are substituted first: keys ending in _JSON become
-// JSON string literals, the rest are inserted as-is. What remains is resolved
+// JSON string literals, _HTML keys are escaped and the rest are inserted as-is. Remaining tokens are resolved
 // by the shared locale renderer (application UI labels) and the direct
 // creation placeholders.
 fn starter_files(
@@ -193,28 +125,32 @@ fn starter_files(
 ) -> Result<Vec<(String, String)>, CommandError> {
     let mut files = vec![(".osp/project.ini".into(), ini.to_string())];
     let render = |text: &str| -> Result<String, CommandError> {
-        let mut text = text.to_string();
-        for (key, value) in &starter.manifest.messages {
-            let token = format!("__{key}__");
-            if !text.contains(&token) {
+        let tokens: Vec<_> = starter
+            .manifest
+            .messages
+            .iter()
+            .map(|(key, value)| (format!("__{key}__"), value.resolve(locale.language)))
+            .collect();
+        let mut values = vec![
+            ("__DOMAIN__", domain.into()),
+            ("__PHP_ENGINE__", php.into()),
+            ("__PHP_PORT__", php_port.to_string()),
+            ("__PORT__", port.to_string()),
+        ];
+        for (token, value) in &tokens {
+            if !text.contains(token) {
                 continue;
             }
-            let value = value.resolve(locale.language);
-            let value = if key.ends_with("_JSON") {
-                serde_json::to_string(&value).map_err(|_| CommandError::new("err.projectTemplateInvalid"))?
+            let value = if token.ends_with("_JSON__") {
+                serde_json::to_string(value).map_err(|_| crate::project_starters::invalid())?
+            } else if token.ends_with("_HTML__") {
+                html(value)
             } else {
-                value
+                value.clone()
             };
-            text = text.replace(&token, &value);
+            values.push((token.as_str(), value));
         }
-        Ok(locale
-            .render(&text, vec![])?
-            .replace("__DOMAIN__", domain)
-            .replace("__PHP_ENGINE__", php)
-            .replace("__PHP_PORT__", &php_port.to_string())
-            .replace("__PORT__", &port.to_string())
-            .replace("\r\n", "\n")
-            .replace('\n', "\r\n"))
+        Ok(locale.render(text, values)?.replace("\r\n", "\n").replace('\n', "\r\n"))
     };
     for (path, content) in &starter.assets {
         if let Some(path) = path.strip_prefix("files/") {
@@ -428,6 +364,22 @@ mod tests {
     }
 
     #[test]
+    fn a_copied_scaffold_renders_package_assets_with_its_own_id() {
+        let mut template = default_template().unwrap();
+        template.starter.manifest.id = "example-scaffold".into();
+        template.starter.manifest.project_root = "{base_dir}".into();
+        template.starter.manifest.messages.insert(
+            "GREETING_HTML".into(),
+            crate::project_starters::Text::Plain("<hello> __DOMAIN__".into()),
+        );
+        template.starter.assets.insert("files/index.html".into(), "<p>__GREETING_HTML__</p>".into());
+        let files = template.files("example.test", "auto", "auto", "auto", 3000, 0, "en").unwrap();
+        assert!(template.inherit_engines);
+        assert!(files[0].1.contains("project_root      = {base_dir}"));
+        assert_eq!(files[1], ("index.html".into(), "<p>&lt;hello&gt; __DOMAIN__</p>".into()));
+    }
+
+    #[test]
     fn vitepress_outputs_to_web_root_and_scaffolds_only_the_requested_translation() {
         let template = template("vitepress").unwrap();
         for (language, secondary) in [
@@ -447,7 +399,7 @@ mod tests {
                 serde_json::from_str(&fs::read_to_string(project.join("package.json")).unwrap()).unwrap();
             assert_eq!(package["devDependencies"]["vitepress"], "2.0.0-alpha.21");
             let readme = fs::read_to_string(project.join("README.md")).unwrap();
-            let title = template.starter.as_ref().unwrap().manifest.name.resolve(secondary.unwrap_or("en"));
+            let title = template.starter.manifest.name.resolve(secondary.unwrap_or("en"));
             assert!(readme.starts_with(&format!("# {title}\r\n")));
             assert!(readme.contains("`example.test`"));
             assert!(project.join("public").is_dir());

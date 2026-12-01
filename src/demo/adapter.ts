@@ -18,7 +18,7 @@ import {
   refreshService as refreshBrowserService,
   runStarterNodeAction as runBrowserStarterNodeAction,
 } from '../ospanel';
-import { projectTemplate } from '../projectTemplates';
+import { listProjectStarters } from '../projectStarters';
 import { demoNodeReleases, getDemoNodeVersions, updateDemoNodeVersions } from './nodeVersions';
 import { demoText } from './runtime';
 
@@ -30,9 +30,8 @@ export const runStarterNodeAction: typeof runBrowserStarterNodeAction = async (
   actionId,
 ) => {
   const result = await runBrowserStarterNodeAction(project, starterId, actionId);
-  const action = projectTemplate(starterId).starter?.manifest.nodeTools?.actions.find(
-    (item) => item.id === actionId,
-  );
+  const starter = (await listProjectStarters()).find(({ id }) => id === starterId)?.document;
+  const action = starter?.manifest.nodeTools?.actions.find((item) => item.id === actionId);
   if (action?.outputDir)
     result.stdout = [
       `> npm run ${action.script}`,
