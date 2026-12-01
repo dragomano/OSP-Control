@@ -11,42 +11,22 @@ const { productName } = JSON.parse(readFileSync(path('./src-tauri/tauri.conf.jso
   productName: string;
 };
 
-// Adapt the existing application only for this entry point; production sources stay unchanged.
-function workshop(): Plugin {
+function demoAdapter(): Plugin {
   return {
-    name: 'osp-daisyui-workshop',
+    name: 'osp-demo-adapter',
     enforce: 'pre',
     resolveId(source, importer) {
       if (
         /^(?:\.\.?\/)+ospanel(?:\.ts)?$/.test(source) &&
-        !importer?.replaceAll('\\', '/').endsWith('/demo/adapter.ts')
+        !importer?.replaceAll('\\', '/').includes('/src/demo/')
       )
         return path('./src/demo/adapter.ts');
-    },
-    transform(code, id) {
-      const normalized = id.split('?')[0].replaceAll('\\', '/');
-      if (!normalized.includes('/src/') || normalized.includes('/src/demo/')) return;
-      if (normalized.endsWith('/settingsStorage.ts') || normalized.endsWith('/ospanel.ts'))
-        return {
-          code: `import { demoStorage } from '/src/demo/runtime';\n${code.replace(/\blocalStorage\b/g, 'demoStorage')}`,
-          map: null,
-        };
-      if (normalized.endsWith('/App.tsx')) {
-        const state = "const [page, setPage] = useState<Page>('overview');";
-        const root = 'return (\n    <I18nContext.Provider';
-        if (!code.includes(state) || !code.includes(root))
-          throw new Error('Update the workshop bridge for the current App.tsx');
-        return {
-          code: `import { initialDemoPage, useDemoBridge } from '/src/demo/runtime';\n${code.replace(state, 'const [page, setPage] = useState<Page>(initialDemoPage);').replace(root, 'useDemoBridge({ page, theme: themeMode, palette: colorTheme, lang, navigate: navigateTo, changeTheme, changeLang, changePalette: changeColorTheme });\n  return (\n    <I18nContext.Provider')}`,
-          map: null,
-        };
-      }
     },
   };
 }
 
 export default defineConfig({
-  plugins: [workshop(), daisyUIStyles(), preact(), tailwindcss()],
+  plugins: [demoAdapter(), daisyUIStyles(), preact(), tailwindcss()],
   define: {
     'import.meta.env.VITE_APP_NAME': JSON.stringify(productName),
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(readCargoPackage().version),

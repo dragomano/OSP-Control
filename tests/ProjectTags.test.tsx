@@ -267,7 +267,11 @@ describe('project tags UI', () => {
     expect(shop.getByRole('button', { name: 'Filter by tag Client' })).toBeVisible();
     expect(shop.getByRole('button', { name: 'Filter by tag API' })).toBeVisible();
     expect(shop.queryByRole('button', { name: 'Filter by tag Documentation' })).not.toBeInTheDocument();
-    expect(shop.getByRole('button', { name: 'Tags for shop.test' })).toBeVisible();
+    const edit = shop.getByRole('button', { name: 'Tags for shop.test' });
+    expect(edit).toBeVisible();
+    expect(edit).toHaveAttribute('title', 'Tags for shop.test');
+    expect(edit.textContent).toBe('');
+    expect(row('empty.test').getByRole('button', { name: 'Tags for empty.test' })).toHaveTextContent('tag');
 
     const more = shop.getByRole('button', { name: 'Hidden tags for shop.test (1)' });
     expect(more).toHaveTextContent('+1');

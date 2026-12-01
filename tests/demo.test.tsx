@@ -1,12 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AppView } from '../src/App';
 import { ConfirmDialog } from '../src/components/dialogs/ConfirmDialog';
 import { Addons } from '../src/components/pages/Addons';
 import {
   checkModuleUpdates,
   deleteBackup,
   discoverOsPanel,
+  fetchOverviewMetrics,
   getGlobalProjectEngines,
+  getProjectActivity,
   getProjectModuleOptions,
   installModuleUpdate,
   listModuleProfiles,
@@ -16,10 +19,20 @@ import {
 import DemoApp from '../src/demo/DemoApp';
 import en from '../src/demo/locales/en.json';
 import ru from '../src/demo/locales/ru.json';
+import { demoDicts, demoLanguages, demoTitle } from '../src/demo/localization';
 import { getDemoNodeVersions, updateDemoNodeVersions } from '../src/demo/nodeVersions';
-import { type DemoBridge, demoDicts, demoLanguages, demoStorage, useDemoBridge } from '../src/demo/runtime';
+import { DemoViewSync, demoStorage } from '../src/demo/runtime';
 import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i18n';
-import { openAddonFolder, openInBrowser } from '../src/ospanel';
+import { openAddonFolder, openInBrowser, readProjectFile, readProjectWorkspace } from '../src/ospanel';
+import {
+  colorForTag,
+  knownProjectTags,
+  PROJECT_TAGS_KEY,
+  readProjectTagColors,
+  readProjectTags,
+} from '../src/projectTags';
+import { PROJECT_TEMPLATES } from '../src/projectTemplates';
+import { setBrowserStorage, settingsStorage } from '../src/settingsStorage';
 
 const initialNodeVersions = getDemoNodeVersions();
 
@@ -45,14 +58,11 @@ afterEach(() => {
   document.documentElement.removeAttribute('data-theme');
   document.documentElement.removeAttribute('data-ui-palette');
   document.documentElement.style.cssText = '';
+  document.title = '';
+  setBrowserStorage();
   localStorage.removeItem('workshop-test');
   demoStorage.removeItem('workshop-test');
 });
-
-function Bridge({ state }: { state: DemoBridge }) {
-  useDemoBridge(state);
-  return null;
-}
 
 function renderAddons() {
   const dict = { ...embeddedDict('en'), ...en };
@@ -65,7 +75,7 @@ function renderAddons() {
   );
 }
 
-describe('workshop isolation and navigation', () => {
+describe('demo isolation and navigation', () => {
   it('shows the add-on version and opens the documentation for that add-on', async () => {
     renderAddons();
     const nvm = (await screen.findByText('Node.js (NVM)')).closest<HTMLElement>('.addon-row');
@@ -194,16 +204,97 @@ describe('workshop isolation and navigation', () => {
 
   it('keeps preview preferences separate from persistent browser settings', () => {
     localStorage.setItem('workshop-test', 'persistent');
-    demoStorage.setItem('workshop-test', 'preview');
-    expect(demoStorage.getItem('workshop-test')).toBe('preview');
+    setBrowserStorage(demoStorage);
+    settingsStorage.setItem('workshop-test', 'preview');
+    expect(settingsStorage.getItem('workshop-test')).toBe('preview');
     expect(localStorage.getItem('workshop-test')).toBe('persistent');
     demoStorage.removeItem('workshop-test');
     expect(demoStorage.getItem('workshop-test')).toBeNull();
     expect(localStorage.getItem('workshop-test')).toBe('persistent');
   });
 
+  it('creates exactly one project from every bundled starter', async () => {
+    const { projects } = await discoverOsPanel();
+    expect(projects.map(({ domain }) => domain)).toEqual(PROJECT_TEMPLATES.map(({ id }) => `${id}.test`));
+    await expect(fetchOverviewMetrics()).resolves.toMatchObject({ projectsTotal: projects.length });
+    await expect(getProjectActivity(['empty.test', 'static.test'])).resolves.toEqual([
+      { domain: 'empty.test', status: 'empty', modifiedAt: null, lastFile: null },
+      {
+        domain: 'static.test',
+        status: 'ready',
+        modifiedAt: expect.any(Number),
+        lastFile: expect.any(String),
+      },
+    ]);
+    for (const [index, template] of PROJECT_TEMPLATES.entries()) {
+      const { content, installers, nodeStarterId } = await readProjectWorkspace(projects[index]);
+      expect(content).toContain(`project_root = ${template.projectRoot}\n`);
+      if (template.starter?.manifest.install) expect(installers?.[template.id]).toBe('pending');
+      if (template.starter?.manifest.nodeTools) expect(nodeStarterId).toBe(template.id);
+    }
+  });
+
+  it('gives every demo project English tags with distinct colors in the Russian interface', async () => {
+    setBrowserStorage(demoStorage);
+    const { projects } = await discoverOsPanel();
+    const tags = readProjectTags(PROJECT_TAGS_KEY);
+    const colors = readProjectTagColors(PROJECT_TAGS_KEY);
+    expect(Object.keys(tags).sort()).toEqual(projects.map(({ domain }) => domain).sort());
+    expect(demoStorage.getItem('ospanel.lang')).toBe('ru');
+    const names = knownProjectTags(tags);
+    expect(names).toEqual([
+      'API',
+      'Backend',
+      'Blog',
+      'Client',
+      'Development',
+      'Docs',
+      'Forum',
+      'Landing page',
+      'Maintenance',
+      'Prototype',
+      'Sandbox',
+      'Store',
+    ]);
+    const assignedColors = names.map((tag) => colorForTag(colors, tag));
+    expect(assignedColors).not.toContain(undefined);
+    expect(new Set(assignedColors).size).toBe(assignedColors.length);
+    expect(tags['flarum.test']).toContain('Forum');
+    expect(tags['smf.test']).toContain('Forum');
+  });
+
+  it.each([
+    ['flarum.test', 'config.php', 'flarum_demo.sqlite'],
+    ['laravel.test', '.env.example', 'APP_ENV=local'],
+    ['smf.test', 'public/Settings.php', "$boardurl = 'http://smf.test';"],
+    ['symfony.test', '.env', 'APP_ENV=dev'],
+    ['vitepress.test', '.vitepress/config.ts', 'defineConfig'],
+    ['wordpress.test', 'public/wp-config.php', "define('DB_NAME', 'wordpress_demo');"],
+  ])('exposes the populated application file for %s', async (domain, file, expectedContent) => {
+    const { projects } = await discoverOsPanel();
+    const project = projects.find((item) => item.domain === domain);
+    if (!project) throw new Error(`Missing demo project ${domain}`);
+    await expect(readProjectWorkspace(project)).resolves.toMatchObject({
+      applicationFiles: expect.arrayContaining([file]),
+    });
+    await expect(readProjectFile(project, file)).resolves.toContain(expectedContent);
+  });
+
+  it('uses stable activity timestamps across several dates and times of day', async () => {
+    const { projects } = await discoverOsPanel();
+    const domains = projects.map(({ domain }) => domain);
+    const activity = await getProjectActivity(domains);
+    const dates = activity.flatMap(({ modifiedAt }) =>
+      modifiedAt === null ? [] : [new Date(modifiedAt * 1000)],
+    );
+    expect(dates.every((date) => date.getTime() <= Date.now())).toBe(true);
+    expect(new Set(dates.map((date) => date.toDateString())).size).toBeGreaterThanOrEqual(3);
+    expect(new Set(dates.map((date) => date.getHours() * 60 + date.getMinutes())).size).toBeGreaterThan(3);
+    await expect(getProjectActivity(domains)).resolves.toEqual(activity);
+  });
+
   it('accepts only known pages and themes from the same-origin parent', () => {
-    const state: DemoBridge = {
+    const state: AppView = {
       page: 'overview',
       theme: 'light',
       palette: 'custom',
@@ -213,7 +304,8 @@ describe('workshop isolation and navigation', () => {
       changeTheme: vi.fn(),
       changeLang: vi.fn(),
     };
-    render(<Bridge state={state} />);
+    render(<DemoViewSync state={state} />);
+    expect(document.title).toBe(demoTitle('ru'));
     const send = (origin: string, data: Record<string, string>) =>
       fireEvent(
         window,
@@ -232,7 +324,7 @@ describe('workshop isolation and navigation', () => {
     expect(state.navigate).toHaveBeenCalledWith('projects');
     expect(state.changeTheme).toHaveBeenCalledWith('dark');
     expect(state.changeLang).toHaveBeenCalledWith('en');
-    for (const lang of Object.keys(demoLanguages)) {
+    for (const lang of demoLanguages) {
       send(window.location.origin, { lang, palette: 'night' });
       expect(state.changeLang).toHaveBeenCalledWith(lang);
       expect(state.changePalette).toHaveBeenCalledWith('night');
@@ -242,6 +334,8 @@ describe('workshop isolation and navigation', () => {
   it('loads the actual application entry for each comparison theme', () => {
     window.history.replaceState(null, '', '/#page=projects&lang=en&mode=compare');
     const { container } = render(<DemoApp />);
+    expect(screen.getByRole('heading', { name: demoTitle('en') })).toBeInTheDocument();
+    expect(document.title).toBe(demoTitle('en'));
     const frames = Array.from(container.querySelectorAll('iframe'));
     expect(frames).toHaveLength(2);
     expect(frames.map((frame) => frame.getAttribute('src'))).toEqual([
@@ -297,10 +391,14 @@ describe('workshop isolation and navigation', () => {
     send('https://untrusted.example', frames[0].contentWindow, 'ru');
     send(window.location.origin, window, 'ru');
     send(window.location.origin, frames[0].contentWindow, 'unknown');
-    expect(screen.getByRole('combobox', { name: en['demo.language'] })).toHaveValue('en');
+    const englishLanguageLabel = embeddedDict('en')['settings.languageTitle'];
+    const russianLanguageLabel = embeddedDict('ru')['settings.languageTitle'];
+    expect(screen.getByRole('combobox', { name: englishLanguageLabel })).toHaveValue('en');
 
     send(window.location.origin, frames[0].contentWindow, 'ru');
-    expect(screen.getByRole('combobox', { name: ru['demo.language'] })).toHaveValue('ru');
+    expect(screen.getByRole('combobox', { name: russianLanguageLabel })).toHaveValue('ru');
+    expect(screen.getByRole('heading', { name: demoTitle('ru') })).toBeInTheDocument();
+    expect(document.title).toBe(demoTitle('ru'));
     expect(window.location.hash).toContain('lang=ru');
     expect(window.location.hash).toContain('page=projects');
     expect(document.documentElement.lang).toBe('ru');
@@ -321,10 +419,10 @@ describe('workshop isolation and navigation', () => {
       './demo-app.html?page=projects&theme=light&lang=ru&palette=default',
     );
 
-    fireEvent.change(screen.getByRole('combobox', { name: ru['demo.language'] }), {
+    fireEvent.change(screen.getByRole('combobox', { name: russianLanguageLabel }), {
       target: { value: 'en' },
     });
-    expect(screen.getByRole('combobox', { name: en['demo.language'] })).toHaveValue('en');
+    expect(screen.getByRole('combobox', { name: englishLanguageLabel })).toHaveValue('en');
     for (const post of posts)
       expect(post).toHaveBeenLastCalledWith(
         expect.objectContaining({ type: 'osp-demo-control', lang: 'en' }),

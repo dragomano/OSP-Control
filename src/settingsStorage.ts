@@ -40,6 +40,7 @@ const scopeSuffix = (path: string | undefined) =>
 const scopeName = (name: string) => name.replace(/^v1:/, '');
 const migratedKey = (key: string) => keys.has(key) || scopedKey(key) !== key;
 let desktopValues: Record<string, string> | null = null;
+let browserOverride: Pick<Storage, 'getItem' | 'setItem'> | undefined;
 const pending: Record<string, string> = {};
 let running: Promise<boolean> | null = null;
 let failure: SettingsError | null = null;
@@ -117,13 +118,21 @@ export async function initializeSettings(): Promise<void> {
   }
 }
 
+export function setBrowserStorage(storage?: Pick<Storage, 'getItem' | 'setItem'>): void {
+  browserOverride = storage;
+}
+
+export function browserStorage(): Pick<Storage, 'getItem' | 'setItem'> {
+  return browserOverride ?? window.localStorage;
+}
+
 export const settingsStorage = {
   getItem(key: string): string | null {
-    return desktopValues === null ? localStorage.getItem(key) : (desktopValues[key] ?? null);
+    return desktopValues === null ? browserStorage().getItem(key) : (desktopValues[key] ?? null);
   },
   setItem(key: string, value: string): void {
     if (desktopValues === null) {
-      localStorage.setItem(key, value);
+      browserStorage().setItem(key, value);
       return;
     }
     if (desktopValues[key] === value) return;

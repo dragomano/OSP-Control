@@ -1,5 +1,14 @@
 {
-  "client": "#972626",
-  "development": "#3e55cc",
-  "api": "#e8be26"
+  "API": "#e8be26",
+  "Backend": "#30425c",
+  "Blog": "#be4984",
+  "Client": "#972626",
+  "Development": "#3e55cc",
+  "Docs": "#0e7490",
+  "Forum": "#7c3aed",
+  "Landing page": "#d65b18",
+  "Maintenance": "#6e512f",
+  "Prototype": "#0a7d55",
+  "Sandbox": "#607185",
+  "Store": "#9dbb3c"
 }

@@ -41,7 +41,7 @@ afterEach(() => {
 
 async function openBackupsWithDraft() {
   render(<App />);
-  await screen.findByText('6.0.0');
+  await screen.findByRole('button', { name: 'Open OSPanel folder' });
   fireEvent.click(screen.getByRole('button', { name: 'Menu editor' }));
   fireEvent.change(await screen.findByRole('textbox', { name: 'Name' }), {
     target: { value: 'Unsaved draft' },

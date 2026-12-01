@@ -9,7 +9,7 @@ import {
   type ProjectWorkspace,
   type WorkspaceDatabase,
 } from './projectWorkspace';
-import { flushSettings, settingsFailure, settingsStorage } from './settingsStorage';
+import { browserStorage, flushSettings, settingsFailure, settingsStorage } from './settingsStorage';
 
 export type ServiceStatus = 'running' | 'stopped' | 'warning' | 'unknown';
 export type ProjectModuleStatuses = Record<string, ServiceStatus>;
@@ -129,7 +129,7 @@ export type OverviewMetrics = {
 const mockSnapshot: OsPanelSnapshot = {
   detected: true,
   panelRunning: true,
-  version: '6.0.0',
+  version: 'v6.5.1',
   path: 'C:\\OSPanel',
   checkedAt: new Date().toISOString(),
   source: 'mock',
@@ -324,7 +324,7 @@ const browserMenu = (): OsPanelMenuItem[] => [
 ];
 
 function browserMenuDocument(): OsPanelMenuDocument {
-  const content = localStorage.getItem('ospanel.demoMenu');
+  const content = browserStorage().getItem('ospanel.demoMenu');
   try {
     const stored = content ? (JSON.parse(content) as OsPanelMenuDocument) : null;
     if (stored && Array.isArray(stored.items) && typeof stored.revision === 'string') return stored;
@@ -356,7 +356,7 @@ export async function writeMenu(
     });
   if (browserMenuDocument().revision !== expectedRevision) throw new Error('err.menuConflict');
   const document = { items, revision: crypto.randomUUID() };
-  localStorage.setItem('ospanel.demoMenu', JSON.stringify(document));
+  browserStorage().setItem('ospanel.demoMenu', JSON.stringify(document));
   return { document, backupPath: null };
 }
 

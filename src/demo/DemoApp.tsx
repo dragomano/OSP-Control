@@ -1,13 +1,13 @@
 import { Columns2, ExternalLink, Moon, RotateCcw, Sun } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { APP_NAME } from '../brand';
 import { applyColorTheme, COLOR_THEMES, colorThemeId, colorThemeIsLight } from '../colorThemes';
 import type { Page } from '../components/shared';
 import { Button, ButtonLink, Field, Select } from '../components/ui';
 import { embeddedDict, langDisplayName, makeTranslator } from '../i18n';
 import { applyAccentTheme, useSystemPrefersLight } from '../theme';
 import en from './locales/en.json';
-import { demoDicts, demoLang, demoLanguages, demoPages } from './runtime';
+import { demoDicts, demoLang, demoLanguages, demoTitle } from './localization';
+import { demoPages } from './runtime';
 
 function Frame({
   theme,
@@ -46,7 +46,7 @@ function Frame({
         return;
       if (demoPages.includes(event.data.page)) onNavigate(event.data.page);
       if (colorThemeId(event.data.palette) === event.data.palette) onPalette(event.data.palette);
-      if (Object.keys(demoLanguages).includes(event.data.lang)) onLang(event.data.lang);
+      if (demoLanguages.includes(event.data.lang)) onLang(event.data.lang);
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
@@ -88,6 +88,7 @@ export default function DemoApp() {
     applyAccentTheme('blue');
     applyColorTheme(palette, nativeMode === 'light');
     document.documentElement.lang = lang;
+    document.title = demoTitle(lang);
     window.history.replaceState(
       null,
       '',
@@ -98,12 +99,7 @@ export default function DemoApp() {
   return (
     <div className="workshop">
       <header className="workshop-header">
-        <div>
-          <strong>
-            {APP_NAME} <span>DaisyUI 5</span>
-          </strong>
-          <p>{t('demo.actualApp')}</p>
-        </div>
+        <h1>{demoTitle(lang)}</h1>
         <div className="workshop-controls">
           <Field>
             {t('demo.page')}
@@ -128,8 +124,8 @@ export default function DemoApp() {
           <div className="join">
             {(
               [
-                { id: 'light', icon: Sun, key: 'demo.light' },
-                { id: 'dark', icon: Moon, key: 'demo.dark' },
+                { id: 'light', icon: Sun, key: 'settings.themeLight' },
+                { id: 'dark', icon: Moon, key: 'settings.themeDark' },
                 { id: 'compare', icon: Columns2, key: 'demo.compare' },
               ] as const
             ).map(({ id, icon: Icon, key }) => (
@@ -147,9 +143,9 @@ export default function DemoApp() {
             ))}
           </div>
           <Field>
-            {t('demo.language')}
+            {t('settings.languageTitle')}
             <Select value={lang} onChange={(event) => setLang(event.target.value)}>
-              {Object.keys(demoLanguages).map((id) => (
+              {demoLanguages.map((id) => (
                 <option key={id} value={id}>
                   {langDisplayName(id)}
                 </option>
@@ -172,32 +168,31 @@ export default function DemoApp() {
           </ButtonLink>
         </div>
       </header>
-      <div className="workshop-notice">
-        <p>{t('demo.notice')}</p>
-        <p>{t('demo.review')}</p>
-      </div>
       <main className={`workshop-previews ${mode === 'compare' ? 'comparing' : ''}`}>
         {(mode === 'compare'
           ? (['light', 'dark'] as const)
           : ([mode === 'dark' ? 'dark' : 'light'] as const)
-        ).map((theme) => (
-          <div className="workshop-lane" key={`${theme}-${generation}`}>
-            <div className="workshop-theme-label">
-              {theme === 'light' ? <Sun size={14} /> : <Moon size={14} />}
-              {t(`demo.${theme}`)}
+        ).map((theme) => {
+          const label = t(theme === 'light' ? 'settings.themeLight' : 'settings.themeDark');
+          return (
+            <div className="workshop-lane" key={`${theme}-${generation}`}>
+              <div className="workshop-theme-label">
+                {theme === 'light' ? <Sun size={14} /> : <Moon size={14} />}
+                {label}
+              </div>
+              <Frame
+                theme={theme}
+                page={page}
+                lang={lang}
+                palette={palette}
+                onPalette={setPalette}
+                onNavigate={setPage}
+                onLang={setLang}
+                label={t('demo.appFrame', { theme: label })}
+              />
             </div>
-            <Frame
-              theme={theme}
-              page={page}
-              lang={lang}
-              palette={palette}
-              onPalette={setPalette}
-              onNavigate={setPage}
-              onLang={setLang}
-              label={t('demo.appFrame', { theme: t(`demo.${theme}`) })}
-            />
-          </div>
-        ))}
+          );
+        })}
       </main>
     </div>
   );

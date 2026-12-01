@@ -1,38 +1,30 @@
 import { useEffect, useRef } from 'react';
+import type { AppView } from '../App';
 import { colorThemeId } from '../colorThemes';
-import type { Page } from '../components/shared';
-import type { ThemeMode } from '../theme';
-import be from './locales/be.json';
-import en from './locales/en.json';
-import es from './locales/es.json';
-import ru from './locales/ru.json';
-import uk from './locales/uk.json';
+import { navItems, type Page } from '../components/shared';
+import { PROJECT_TAGS_KEY, projectTagKey } from '../projectTags';
+import { demoLanguages, demoTitle, initialDemoLanguage } from './localization';
 import projectTagColors from './projectTagColors.defaults.json';
 
-export const demoPages: Page[] = [
-  'overview',
-  'services',
-  'projects',
-  'addons',
-  'configs',
-  'menu',
-  'logs',
-  'backups',
-  'settings',
-];
+const demoProjectTags: Record<string, (keyof typeof projectTagColors)[]> = {
+  'bitrix.test': ['Store', 'Client'],
+  'empty.test': ['Sandbox'],
+  'flarum.test': ['Forum', 'Development'],
+  'laravel.test': ['Client', 'Development'],
+  'node.test': ['Backend', 'API'],
+  'php.test': ['Prototype'],
+  'smf.test': ['Forum', 'Maintenance'],
+  'static.test': ['Landing page'],
+  'symfony.test': ['API', 'Development'],
+  'vitepress.test': ['Docs'],
+  'wordpress.test': ['Blog', 'Client'],
+};
+
+export const demoPages: Page[] = [...navItems.map(({ id }) => id), 'backups', 'settings'];
 const params = new URLSearchParams(window.location.search);
-export const demoLanguages = Object.fromEntries(
-  ['ru', 'en', 'uk', 'be', 'es'].map((id) => {
-    return [id, id];
-  }),
-);
-export const demoDicts: Record<string, typeof en> = { en, ru, uk, be, es };
-export const demoLang = (id: string | null) => (id && Object.keys(demoLanguages).includes(id) ? id : 'ru');
-const t = (key: keyof typeof en) => demoDicts[demoLang(params.get('lang'))][key];
-export const demoText = t;
 const themeParam = params.get('theme');
 const values = new Map<string, string>([
-  ['ospanel.lang', demoLang(params.get('lang'))],
+  ['ospanel.lang', initialDemoLanguage],
   ['ospanel.colorTheme', colorThemeId(params.get('palette') ?? 'default')],
   ['ospanel.theme', themeParam === 'dark' || themeParam === 'light' ? themeParam : 'system'],
   ['ospanel.accent', 'blue'],
@@ -40,23 +32,18 @@ const values = new Map<string, string>([
   ['ospanel.scale', '100'],
   ['ospanel.checkServiceUpdates', '1'],
   [
-    'ospanel.projectTags',
+    PROJECT_TAGS_KEY,
     JSON.stringify({
       version: 1,
-      projects: {
-        'my-shop.test': [t('demo.tagClient'), t('demo.tagDevelopment')],
-        'api.test': [t('demo.tagApi'), t('demo.tagDevelopment')],
-      },
-      colors: {
-        [t('demo.tagClient').toLowerCase()]: projectTagColors.client,
-        [t('demo.tagDevelopment').toLowerCase()]: projectTagColors.development,
-        [t('demo.tagApi').toLowerCase()]: projectTagColors.api,
-      },
+      projects: demoProjectTags,
+      colors: Object.fromEntries(
+        Object.entries(projectTagColors).map(([tag, color]) => [projectTagKey(tag), color]),
+      ),
     }),
   ],
 ]);
 
-// Vite substitutes this storage only in the workshop build. Each iframe owns its data.
+// Every preview window owns its settings and discards them on reload.
 export const demoStorage = {
   getItem: (key: string) => values.get(key) ?? null,
   setItem: (key: string, value: string) => {
@@ -65,10 +52,6 @@ export const demoStorage = {
   removeItem: (key: string) => {
     values.delete(key);
   },
-  key: (index: number) => [...values.keys()][index] ?? null,
-  get length() {
-    return values.size;
-  },
 };
 
 export function initialDemoPage(): Page {
@@ -76,18 +59,7 @@ export function initialDemoPage(): Page {
   return demoPages.find((page) => page === candidate) ?? 'overview';
 }
 
-export type DemoBridge = {
-  page: Page;
-  theme: ThemeMode;
-  palette: string;
-  lang: string;
-  navigate: (page: Page) => void;
-  changeTheme: (theme: ThemeMode) => void;
-  changePalette: (id: string) => void;
-  changeLang: (lang: string) => void;
-};
-
-export function useDemoBridge(state: DemoBridge) {
+export function DemoViewSync({ state }: { state: AppView }) {
   const current = useRef(state);
   current.current = state;
   useEffect(() => {
@@ -101,13 +73,16 @@ export function useDemoBridge(state: DemoBridge) {
       const message = event.data;
       if (demoPages.includes(message.page)) current.current.navigate(message.page);
       if (message.theme === 'light' || message.theme === 'dark') current.current.changeTheme(message.theme);
-      if (Object.keys(demoLanguages).includes(message.lang)) current.current.changeLang(message.lang);
+      if (demoLanguages.includes(message.lang)) current.current.changeLang(message.lang);
       if (typeof message.palette === 'string' && colorThemeId(message.palette) === message.palette)
         current.current.changePalette(message.palette);
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
   }, []);
+  useEffect(() => {
+    document.title = demoTitle(state.lang);
+  }, [state.lang]);
   useEffect(() => {
     const theme =
       state.theme === 'system'
@@ -127,4 +102,5 @@ export function useDemoBridge(state: DemoBridge) {
         window.location.origin,
       );
   }, [state.page, state.theme, state.palette, state.lang]);
+  return null;
 }

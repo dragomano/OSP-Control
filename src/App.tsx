@@ -20,7 +20,17 @@ import {
   Settings2,
   Sun,
 } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentType,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { AppUpdateButton, AppUpdatesProvider } from './appUpdates';
 import { APP_NAME, APP_VERSION } from './brand';
 import { applyColorTheme, colorThemeId, colorThemeIsLight } from './colorThemes';
@@ -147,8 +157,21 @@ const isTypingTarget = (target: EventTarget | null): boolean =>
   target instanceof HTMLSelectElement ||
   (target instanceof HTMLElement && target.isContentEditable);
 
-function App() {
-  const [page, setPage] = useState<Page>('overview');
+export type AppView = {
+  page: Page;
+  theme: ThemeMode;
+  palette: string;
+  lang: string;
+  navigate: (page: Page) => void;
+  changeTheme: (theme: ThemeMode) => void;
+  changePalette: (id: string) => void;
+  changeLang: (lang: string) => void;
+};
+
+export type AppProps = { initialPage?: Page; ViewSync?: ComponentType<{ state: AppView }> };
+
+function App({ initialPage = 'overview', ViewSync }: AppProps) {
+  const [page, setPage] = useState<Page>(initialPage);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState<{ id: string }>();
   const [profileService, setProfileService] = useState<Service | null>(null);
@@ -192,8 +215,6 @@ function App() {
     if (page === 'menu') setMenuVisited(true);
   }, [page]);
   const [services, setServices] = useState<Service[]>([]);
-  // Demo list for the browser comes from mockSnapshot (ospanel.ts); on desktop
-  // the list is filled only from the panel's data — no hardcoded projects.
   const [projects, setProjects] = useState<OsPanelProject[]>([]);
   const [snapshot, setSnapshot] = useState<OsPanelSnapshot | null>(null);
   const [query, setQuery] = useState('');
@@ -1149,6 +1170,20 @@ function App() {
 
   return (
     <I18nContext.Provider value={i18n}>
+      {ViewSync && (
+        <ViewSync
+          state={{
+            page,
+            theme: themeMode,
+            palette: colorTheme,
+            lang,
+            navigate: navigateTo,
+            changeTheme,
+            changePalette: changeColorTheme,
+            changeLang,
+          }}
+        />
+      )}
       <ModuleUpdatesProvider
         refresh={loadSnapshot}
         startupReady={!panelStarting}

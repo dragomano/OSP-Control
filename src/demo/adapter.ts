@@ -1,6 +1,7 @@
 // Reuse the real browser adapter with synthetic backup and update records for UI review.
 export * from '../ospanel';
 export { requestAppConfirm as askConfirm } from '../ospanel';
+export { getProjectActivity } from './projects';
 
 import {
   type AddonsState,
@@ -8,19 +9,24 @@ import {
   type BackupEntry,
   type BackupKind,
   discoverOsPanel as discoverBrowserPanel,
+  fetchOverviewMetrics as fetchBrowserMetrics,
   getGlobalProjectEngines as getBrowserGlobalProjectEngines,
   getProjectModuleOptions as getBrowserProjectModuleOptions,
+  getProjectSettings as getBrowserProjectSettings,
   type ModuleUpdate,
   type ModuleUpdateProgress,
   type NodeRelease,
   type NodeVersionAction,
   type OsPanelService,
+  readProjectFile,
   refreshService as refreshBrowserService,
   runStarterNodeAction as runBrowserStarterNodeAction,
 } from '../ospanel';
 import { listProjectStarters } from '../projectStarters';
+import { projectDomains } from '../projectWorkspace';
+import { demoText } from './localization';
 import { demoNodeReleases, getDemoNodeVersions, updateDemoNodeVersions } from './nodeVersions';
-import { demoText } from './runtime';
+import { getDemoProjects } from './projects';
 
 const nodeEngine = (version: string) => `Node-${version}`;
 
@@ -193,7 +199,7 @@ const archivedServices = new Map([[previewArchiveId, previewRemovedService]]);
 const restoredServices = new Map([[previewRemovedService.name, previewRemovedService]]);
 
 export async function discoverOsPanel() {
-  const panel = await discoverBrowserPanel();
+  const [panel, projects] = await Promise.all([discoverBrowserPanel(), getDemoProjects()]);
   const installed = [...panel.services.filter(({ name }) => name !== 'MySQL'), ...databaseServices.values()];
   const services = new Map(installed.map((service) => [service.name, service]));
   for (const [name, service] of restoredServices) services.set(name, service);
@@ -205,10 +211,37 @@ export async function discoverOsPanel() {
   }
   return {
     ...panel,
+    projects,
     services: [...services.values()].filter(({ name }) => !removedNames.has(name)),
     removedModules: [...removedModules].map(([name, backupId]) => ({ name, backupId })),
   };
 }
+
+export const fetchOverviewMetrics: typeof fetchBrowserMetrics = async () => {
+  const [metrics, { projects, services }] = await Promise.all([fetchBrowserMetrics(), discoverOsPanel()]);
+  return {
+    ...metrics,
+    projectsTotal: projects.length,
+    servicesTotal: services.length,
+    servicesRunning: services.filter(({ status }) => status === 'running').length,
+  };
+};
+
+export const getProjectSettings: typeof getBrowserProjectSettings = async (domain) => {
+  const project = (await getDemoProjects()).find((item) => item.domain === domain);
+  if (!project) return getBrowserProjectSettings(domain);
+
+  const content = await readProjectFile(project, 'project.ini');
+  const values = projectDomains(content, domain).find((item) => item.domain === domain)?.values;
+  return {
+    domain,
+    fileExists: content !== null,
+    httpEngine: values?.http_engine ?? 'auto',
+    phpEngine: values?.php_engine ?? '',
+    nodeEngine: values?.node_engine ?? '',
+    tlsEnabled: values?.tls_enabled === 'on' ? 'on' : values?.tls_enabled === 'off' ? 'off' : 'auto',
+  };
+};
 
 export async function refreshService(name: string, action: 'start' | 'stop' | 'restart') {
   const service = databaseServices.get(name);
@@ -288,7 +321,7 @@ let backups: BackupEntry[] = [
   {
     id: 'demo-project.zip',
     kind: 'project',
-    subject: 'my-shop.test',
+    subject: 'laravel.test',
     createdAt: 1768470800,
     sizeBytes: 18600000,
     files: 64,
@@ -361,5 +394,5 @@ export async function restoreDbBackup(id: string) {
   await addBackup('db', backup.subject, backup.profile);
 }
 export async function restoreProjectBackup() {
-  await addBackup('project', 'my-shop.test');
+  await addBackup('project', 'laravel.test');
 }

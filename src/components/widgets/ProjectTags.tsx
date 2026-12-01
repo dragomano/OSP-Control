@@ -66,6 +66,7 @@ export function ProjectTagList({
   onFilter: (tag: string) => void;
 }) {
   const { t } = useI18n();
+  const editLabel = t('projects.tagsEditFor', { domain });
   const listRef = useRef<HTMLDivElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -158,12 +159,13 @@ export function ProjectTagList({
           variant="ghost"
           type="button"
           className="project-tag-add"
-          aria-label={t('projects.tagsEditFor', { domain })}
+          aria-label={editLabel}
           aria-expanded={editing}
+          title={editLabel}
           onClick={onEdit}
         >
           <Plus size={12} />
-          {t('projects.tagsTag')}
+          {tags.length === 0 && t('projects.tagsTag')}
         </Button>
         {tags.length > 0 && (
           <Button

@@ -153,13 +153,15 @@ describe('App (browser mode: adapter serves mocks)', () => {
   afterEach(() => cleanup());
 
   it('renders brand, navigation and status from the mock snapshot', async () => {
+    const { version } = await ospanel.discoverOsPanel();
+    if (!version) throw new Error('Expected a version in the demo snapshot');
     render(<App />);
     // The brand also appears in the breadcrumbs — take the sidebar element specifically (<strong>).
     expect(screen.getByText(APP_NAME, { selector: 'strong' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Модули' })).toBeInTheDocument();
     // The snapshot loads asynchronously: the version in the sidebar appears after discoverOsPanel.
     expect(screen.getByText('OSPanel', { selector: 'b' })).toBeInTheDocument();
-    expect(await screen.findByText('6.0.0')).toBeInTheDocument();
+    expect(await screen.findByText(version)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Открыть папку OSPanel' })).toBeInTheDocument();
   });
 
