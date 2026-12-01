@@ -318,6 +318,7 @@ fn main() {
             starter_install::project_starter_module_statuses,
             starter_install::install_project_starter,
             projects::delete_project,
+            projects::project_database_for_deletion,
             projects::rename_project,
             project_activity::project_activity,
             project_editors::list_project_editors,

@@ -5,7 +5,11 @@ use crate::{
     project_workspace::child,
 };
 use serde::{Deserialize, Serialize};
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -18,15 +22,11 @@ pub(crate) struct Database {
     pub(crate) password: String,
     #[serde(default)]
     created: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    profile: Option<String>,
 }
 fn error(code: &str) -> CommandError {
     CommandError::new(code)
-}
-impl Database {
-    // Only creation-time provisioning marks a database as ready; installers use provision().
-    pub(crate) fn set_created(&mut self, created: bool) {
-        self.created = created;
-    }
 }
 pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
@@ -62,6 +62,7 @@ pub(crate) fn validate(db: &Database, families: &[&str], available: &[String]) -
             || engine.starts_with("PostgreSQL-") && families.contains(&"postgresql")
     };
     if db.created
+        || db.profile.is_some()
         || !(db.engine == "none"
             || (db.engine == "sqlite" && families.contains(&"sqlite"))
             || (available.contains(&db.engine) && family_allowed(&db.engine)))
@@ -97,7 +98,11 @@ pub(crate) fn read(project: &Path) -> Result<Option<Database>, CommandError> {
         serde_json::from_slice(&fs::read(path)?).map_err(|_| error("err.projectDatabaseInvalid"))?;
     let mut input = db.clone();
     input.created = false;
+    input.profile = None;
     validate(&input, &["sqlite", "mysql", "mariadb", "postgresql"], &[db.engine.clone()])?;
+    if db.profile.as_ref().is_some_and(|profile| !db.created || !is_valid_module_name(profile)) {
+        return Err(error("err.projectDatabaseInvalid"));
+    }
     Ok(Some(db))
 }
 pub(crate) fn permitted_status_update(before: Option<&[u8]>, after: Option<&[u8]>) -> bool {
@@ -105,10 +110,15 @@ pub(crate) fn permitted_status_update(before: Option<&[u8]>, after: Option<&[u8]
         return false;
     };
     let Some(after) = after.and_then(|b| serde_json::from_slice::<Database>(b).ok()) else { return false };
-    if before.created || !after.created || matches!(before.engine.as_str(), "none" | "sqlite") {
+    if before.created
+        || !after.created
+        || matches!(before.engine.as_str(), "none" | "sqlite")
+        || after.profile.as_ref().is_some_and(|profile| !is_valid_module_name(profile))
+    {
         return false;
     }
     before.created = true;
+    before.profile.clone_from(&after.profile);
     before == after
 }
 #[derive(Debug)]
@@ -251,19 +261,14 @@ pub(crate) fn provision(
     if db.engine == "sqlite" {
         return Ok(Some(Connection { db, host: String::new(), port: 0 }));
     }
-    let (running, profile) = crate::db::db_module_state(root, &db.engine)
-        .ok_or_else(|| error("err.projectDatabaseStopped").with("module", &db.engine))?;
-    if !running {
-        return Err(error("err.projectDatabaseStopped").with("module", &db.engine));
-    }
-    let endpoint = module_endpoint(root, &db, &profile)?;
-    let mut connection = Connection { db: db.clone(), host: endpoint.host, port: endpoint.port };
+    let (mut connection, profile) = running_connection(root, &db)?;
     ensure_database(&db, |sql| query(root, stage, &connection, None, sql))?;
     if !db.created {
         if read(project)?.as_ref() != Some(&db) {
             return Err(error("err.projectWorkspaceConflict"));
         }
         db.created = true;
+        db.profile = Some(profile);
         let osp = child(project, ".osp")?;
         let path = child(&osp, "database.json")?;
         let temp = child(&osp, "database-created.json")?;
@@ -310,13 +315,8 @@ pub(crate) fn module_endpoint(
 
 // Creates the database of a scaffold project during creation (no installer follows).
 // Fails before any project file is written when the module is stopped or unreachable.
-pub(crate) fn create_database(root: &Path, db: &Database) -> Result<(), CommandError> {
-    let (running, profile) = crate::db::db_module_state(root, &db.engine)
-        .ok_or_else(|| error("err.projectDatabaseStopped").with("module", &db.engine))?;
-    if !running {
-        return Err(error("err.projectDatabaseStopped").with("module", &db.engine));
-    }
-    let endpoint = module_endpoint(root, db, &profile)?;
+pub(crate) fn create_database(root: &Path, db: &mut Database) -> Result<(), CommandError> {
+    let (connection, profile) = running_connection(root, db)?;
     // Client credentials never stay on disk: the stage is removed right after the run.
     let stage = std::env::temp_dir().join(format!(
         "osp-db-create-{}-{}",
@@ -324,10 +324,188 @@ pub(crate) fn create_database(root: &Path, db: &Database) -> Result<(), CommandE
         crate::paths::unix_now()
     ));
     fs::create_dir(&stage)?;
-    let connection = Connection { db: db.clone(), host: endpoint.host, port: endpoint.port };
     let result = ensure_database(db, |sql| query(root, &stage, &connection, None, sql));
     let _ = fs::remove_dir_all(&stage);
-    result
+    result?;
+    db.created = true;
+    db.profile = Some(profile);
+    Ok(())
+}
+
+fn active_profile(root: &Path, engine: &str) -> (bool, String) {
+    let (running, profile) = crate::db::db_module_state(root, engine).unwrap_or_default();
+    (running, if is_valid_module_name(&profile) { profile } else { "default".into() })
+}
+
+fn running_connection(root: &Path, db: &Database) -> Result<(Connection, String), CommandError> {
+    let (running, profile) = active_profile(root, &db.engine);
+    if !running {
+        return Err(error("err.projectDatabaseStopped").with("module", &db.engine));
+    }
+    if db.profile.as_ref().is_some_and(|expected| expected != &profile) {
+        return Err(error("err.projectDatabaseProfile")
+            .with("module", &db.engine)
+            .with("profile", db.profile.as_deref().unwrap_or_default()));
+    }
+    let endpoint = module_endpoint(root, db, &profile)?;
+    Ok((Connection { db: db.clone(), host: endpoint.host, port: endpoint.port }, profile))
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub(crate) struct DeletionTarget {
+    pub(crate) engine: String,
+    pub(crate) name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) profile: Option<String>,
+}
+
+pub(crate) enum ProjectDatabase {
+    Server(Database),
+    Sqlite { name: String, file: PathBuf },
+}
+
+impl ProjectDatabase {
+    pub(crate) fn deletion_target(&self, root: &Path) -> DeletionTarget {
+        match self {
+            Self::Server(db) => DeletionTarget {
+                engine: db.engine.clone(),
+                name: db.name.clone(),
+                profile: Some(db.profile.clone().unwrap_or_else(|| active_profile(root, &db.engine).1)),
+            },
+            Self::Sqlite { name, .. } => {
+                DeletionTarget { engine: "sqlite".into(), name: name.clone(), profile: None }
+            }
+        }
+    }
+}
+
+pub(crate) fn for_deletion(project: &Path) -> Result<Option<ProjectDatabase>, CommandError> {
+    let db = read(project)?;
+    if let Some(db) = &db {
+        if db.engine != "sqlite" {
+            return Ok((db.engine != "none" && db.created).then(|| ProjectDatabase::Server(db.clone())));
+        }
+    }
+    sqlite_for_deletion(project, db.as_ref(), crate::project_starters::available_documents())
+}
+
+fn sqlite_for_deletion(
+    project: &Path,
+    db: Option<&Database>,
+    documents: impl IntoIterator<Item = crate::project_starters::Document>,
+) -> Result<Option<ProjectDatabase>, CommandError> {
+    let name = db.map_or("database", |db| db.name.as_str());
+    let mut file = None;
+    for doc in documents {
+        let Some(install) = doc.manifest.install else { continue };
+        if (db.is_none() && !install.sqlite_fallback)
+            || crate::starter_install::state(project, &doc.manifest.id).as_deref() != Some("installed")
+        {
+            continue;
+        }
+        let dir = crate::starter_install::chain_dir(project, install.sqlite_dir.as_deref().unwrap_or("var"))?;
+        let candidate = child(&dir, &format!("{name}.sqlite"))?;
+        if !candidate.is_file() {
+            continue;
+        }
+        let relative = candidate.strip_prefix(project).map_err(|_| error("err.accessDenied"))?;
+        if file.as_deref().is_some_and(|path| path != relative) {
+            return Err(error("err.projectDatabaseInvalid"));
+        }
+        file = Some(relative.to_path_buf());
+    }
+    Ok(file.map(|file| ProjectDatabase::Sqlite { name: name.into(), file }))
+}
+
+fn drop_sql(db: &Database) -> Result<String, CommandError> {
+    let postgres = db.engine.starts_with("PostgreSQL-");
+    let reserved: &[&str] = if postgres {
+        &["postgres", "template0", "template1"]
+    } else {
+        &["information_schema", "mysql", "performance_schema", "sys"]
+    };
+    if !db.created || !valid_name(&db.name) || reserved.iter().any(|name| db.name.eq_ignore_ascii_case(name))
+    {
+        return Err(error("err.projectDatabaseInvalid"));
+    }
+    Ok(if postgres {
+        format!("DROP DATABASE IF EXISTS \"{}\";", db.name)
+    } else {
+        format!("DROP DATABASE IF EXISTS `{}`;", db.name)
+    })
+}
+
+fn verify_drop_ownership(root: &Path, db: &Database, profile: &str) -> Result<(), CommandError> {
+    let ownership = || error("err.projectDeleteDatabaseOwnership").with("name", &db.name);
+    // Older metadata has no profile; an active name alone cannot identify the original database.
+    if db.profile.is_none() {
+        let data = child(&child(root, "data")?, &db.engine)?;
+        let profiles = fs::read_dir(data).map_err(|_| ownership())?;
+        let mut found = false;
+        for entry in profiles {
+            let entry = entry?;
+            if entry.path().is_dir() {
+                if !entry.file_name().to_string_lossy().eq_ignore_ascii_case(profile) {
+                    return Err(ownership());
+                }
+                found = true;
+            }
+        }
+        if !found {
+            return Err(ownership());
+        }
+    }
+
+    // The deleting project has already been moved out of home.
+    let home = child(root, "home")?;
+    for entry in fs::read_dir(&home)? {
+        let entry = entry?;
+        let Some(name) = entry.file_name().into_string().ok() else { continue };
+        if !crate::paths::is_valid_domain(&name) {
+            continue;
+        }
+        if let Some(other) = child(&home, &name).ok().and_then(|path| read(&path).ok().flatten()) {
+            if other.created
+                && other.engine == db.engine
+                && other.name.eq_ignore_ascii_case(&db.name)
+                && other
+                    .profile
+                    .as_deref()
+                    .is_none_or(|other_profile| other_profile.eq_ignore_ascii_case(profile))
+            {
+                return Err(ownership());
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn drop_database(
+    root: &Path,
+    stage: &Path,
+    db: &Database,
+    target: &DeletionTarget,
+) -> Result<(), CommandError> {
+    let sql = drop_sql(db)?;
+    let (connection, profile) = running_connection(root, db).map_err(|err| {
+        if err.code == "err.projectDatabaseStopped" {
+            error("err.projectDatabaseDropStopped").with("module", &db.engine)
+        } else {
+            err
+        }
+    })?;
+    if target.profile.as_deref() != Some(profile.as_str()) {
+        return Err(error("err.projectDeleteDatabaseChanged"));
+    }
+    verify_drop_ownership(root, db, &profile)?;
+    query(root, stage, &connection, None, &sql).map_err(|err| {
+        if err.code == "err.projectDatabaseConnect" {
+            error("err.projectDatabaseDropFailed").with("name", &db.name)
+        } else {
+            err
+        }
+    })?;
+    Ok(())
 }
 
 fn env_value(value: &str) -> String {
@@ -370,6 +548,7 @@ mod tests {
             username: "".into(),
             password: "".into(),
             created: false,
+            profile: None,
         };
         assert!(validate(&db, &["sqlite", "mysql"], &[]).is_ok());
         assert!(validate(&db, &["mysql"], &[]).is_err());
@@ -422,6 +601,55 @@ mod tests {
         .unwrap();
         assert_eq!(calls[1], "CREATE DATABASE \"site_test\";");
     }
+
+    #[test]
+    fn drop_queries_quote_only_valid_non_system_databases_created_for_the_project() {
+        let mut db: Database =
+            serde_json::from_str(r#"{"engine":"MySQL-8.4","name":"sample_db","username":"demo"}"#).unwrap();
+        assert!(drop_sql(&db).is_err());
+        db.created = true;
+        assert_eq!(drop_sql(&db).unwrap(), "DROP DATABASE IF EXISTS `sample_db`;");
+        db.engine = "MariaDB-11.8".into();
+        assert_eq!(drop_sql(&db).unwrap(), "DROP DATABASE IF EXISTS `sample_db`;");
+        db.engine = "PostgreSQL-17".into();
+        assert_eq!(drop_sql(&db).unwrap(), "DROP DATABASE IF EXISTS \"sample_db\";");
+        for name in ["Template1", "sample_db\";"] {
+            db.name = name.into();
+            assert!(drop_sql(&db).is_err());
+        }
+    }
+
+    #[test]
+    fn sqlite_detection_uses_the_installed_starters_declared_directory() {
+        let root = std::env::temp_dir().join(format!(
+            "osp-sqlite-deletion-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir_all(root.join(".osp")).unwrap();
+        fs::create_dir(root.join("example-storage")).unwrap();
+        let root = fs::canonicalize(root).unwrap();
+        let mut doc = crate::project_starters::defaults()
+            .unwrap()
+            .into_iter()
+            .find(|doc| doc.manifest.id == "laravel")
+            .unwrap();
+        doc.manifest.id = "example-starter".into();
+        doc.manifest.install.as_mut().unwrap().sqlite_dir = Some("example-storage".into());
+        let locale = crate::project_starter_locale::StarterLocale::new("en").unwrap();
+        let marker =
+            crate::project_starter_locale::installed_marker(locale.marker("fixture").unwrap().as_bytes())
+                .unwrap();
+        fs::write(root.join(".osp/example-starter.json"), marker).unwrap();
+        fs::write(root.join("example-storage/database.sqlite"), []).unwrap();
+
+        let db = sqlite_for_deletion(&root, None, [doc]).unwrap().unwrap();
+        assert!(
+            matches!(db, ProjectDatabase::Sqlite { file, .. } if file == Path::new("example-storage").join("database.sqlite"))
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn database_client_keeps_passwords_out_of_arguments_and_connection_configuration() {
         let root = std::env::temp_dir().join(format!(

@@ -3125,6 +3125,17 @@ button {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.confirm-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.confirm-option-checkbox {
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
 .confirm-foot {
   justify-content: flex-end;
 }

@@ -8,6 +8,7 @@ import {
   type AppUpdate,
   type BackupEntry,
   type BackupKind,
+  type deleteProject as deleteBrowserProject,
   discoverOsPanel as discoverBrowserPanel,
   fetchOverviewMetrics as fetchBrowserMetrics,
   getGlobalProjectEngines as getBrowserGlobalProjectEngines,
@@ -359,6 +360,12 @@ export const createDbBackup = (module: string) =>
       : undefined,
   );
 export const createProjectBackup = (domain: string) => addBackup('project', domain);
+export const deleteProject: typeof deleteBrowserProject = async (domain, choice) => ({
+  preservedDatabasePath:
+    choice?.target.engine === 'sqlite' && !choice.remove
+      ? `C:\\Demo\\OSPanel\\backups\\${domain}-sqlite\\${choice.target.name}.sqlite`
+      : null,
+});
 export async function deleteBackup(id: string) {
   backups = backups.filter((entry) => entry.id !== id);
   archivedServices.delete(id);

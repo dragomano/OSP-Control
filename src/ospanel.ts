@@ -928,7 +928,8 @@ export async function getUserInfo(): Promise<UserInfo> {
 export type ConfirmRequest = {
   message: string;
   title: string;
-  resolve: (confirmed: boolean) => void;
+  option?: string;
+  resolve: (confirmed: boolean, checked?: boolean) => void;
 };
 
 let confirmHost: ((request: ConfirmRequest) => void) | null = null;
@@ -943,6 +944,18 @@ export async function requestAppConfirm(message: string, title?: string): Promis
   const host = confirmHost;
   if (!host) return false;
   return new Promise<boolean>((resolve) => host({ message, title: title ?? '', resolve }));
+}
+
+export async function requestAppConfirmWithOption(
+  message: string,
+  title: string,
+  option: string,
+): Promise<boolean | null> {
+  const host = confirmHost;
+  if (!host) return null;
+  return new Promise((resolve) =>
+    host({ message, title, option, resolve: (confirmed, checked) => resolve(confirmed ? !!checked : null) }),
+  );
 }
 
 export async function askConfirm(message: string, title?: string): Promise<boolean> {
@@ -1415,7 +1428,7 @@ export async function createProject(params: CreateProjectParams): Promise<Create
         `${projectPath}/${template.id}.json`,
         JSON.stringify({ version: 2, status: 'pending', language: params.language ?? 'en' }),
       );
-    if (template.starter?.manifest.install?.setup && params.database && params.database.engine !== 'none') {
+    if (params.database && params.database.engine !== 'none') {
       const { engine, name } = params.database;
       demoProjectDatabases.set(projectPath, { engine, name });
     }
@@ -1562,11 +1575,28 @@ export async function waitForPanelReady(
   return false;
 }
 
-// Deletes the home/<domain> directory entirely (the frontend must ask for confirmation first).
-export async function deleteProject(domain: string): Promise<void> {
+export type ProjectDeletionDatabase = WorkspaceDatabase & { profile?: string };
+export type ProjectDatabaseChoice = { target: ProjectDeletionDatabase; remove: boolean };
+export type ProjectDeletionResult = { preservedDatabasePath?: string | null; cleanupPath?: string | null };
+
+export async function getProjectDatabaseForDeletion(
+  project: Pick<OsPanelProject, 'domain' | 'path'>,
+): Promise<ProjectDeletionDatabase | null> {
   if (isTauri()) {
-    await invoke('delete_project', { domain, ...customPathArgs() });
-    return;
+    return invoke('project_database_for_deletion', projectFileArgs(project));
+  }
+  const database = demoProjectDatabases.get(project.path);
+  if (!database) return null;
+  return database.engine === 'sqlite' ? database : { ...database, profile: 'default' };
+}
+
+export async function deleteProject(
+  domain: string,
+  database?: ProjectDatabaseChoice,
+  baseDir?: string,
+): Promise<ProjectDeletionResult> {
+  if (isTauri()) {
+    return invoke('delete_project', { domain, database, baseDir, ...customPathArgs() });
   }
 
   throw new Error('err.desktopOnly');

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmDialog } from '../src/components/dialogs/ConfirmDialog';
 import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i18n';
-import { askConfirm, requestAppConfirm } from '../src/ospanel';
+import { askConfirm, requestAppConfirm, requestAppConfirmWithOption } from '../src/ospanel';
 
 const t = makeTranslator(embeddedDict('en'), embeddedDict('en'));
 const plural = makePlural(t, 'en', embeddedDict('en'));
@@ -107,5 +107,26 @@ describe('ConfirmDialog', () => {
     await vi.waitFor(() => expect(first()).toBe(true));
     await vi.waitFor(() => expect(second()).toBe(false));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('distinguishes keeping the database, deleting it, and canceling the project deletion', async () => {
+    render(<Harness />);
+    const option = 'Also delete database example_db';
+    const answers: Promise<boolean | null>[] = [];
+    await act(async () => {
+      for (let index = 0; index < 3; index += 1) {
+        answers.push(requestAppConfirmWithOption('Delete example.test?', 'Confirmation', option));
+      }
+    });
+
+    expect(screen.getByRole('checkbox', { name: option })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: option }));
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    expect(screen.getByRole('checkbox', { name: option })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: option }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(await Promise.all(answers)).toEqual([false, true, null]);
   });
 });

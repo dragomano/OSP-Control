@@ -87,6 +87,7 @@ import {
   discoverOsPanel,
   fetchLogTail,
   fetchOverviewMetrics,
+  getProjectDatabaseForDeletion,
   getUserInfo,
   isDesktopApp,
   type LogSource,
@@ -97,10 +98,12 @@ import {
   openDocumentation as openDocumentationWindow,
   openInBrowser,
   openPanelFolder,
+  type ProjectDatabaseChoice,
   panelOnline,
   readProjectWorkspace,
   refreshService,
   removeModule,
+  requestAppConfirmWithOption,
   restartOsPanel,
   restoreModule,
   saveProjectFile,
@@ -278,6 +281,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
   // so created and deleted domains diverge from the API data until a restart.
   const localAddedRef = useRef(new Map<string, OsPanelProject>());
   const localDeletedRef = useRef(new Set<string>());
+  const deletingProjectsRef = useRef(new Set<string>());
   // Local TLS toggles: project.ini is written immediately, but the panel API keeps the old
   // tls_enabled until a restart, so the chosen state is kept here until the API catches up.
   const localSslRef = useRef(new Map<string, boolean>());
@@ -482,24 +486,46 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
   // Project deletion: the home/<domain> directory is wiped entirely, and the panel
   // learns about it after a restart — until then the domain is kept out of the list locally.
   const removeProject = async (domain: string) => {
-    if (
-      !(await askConfirm(
-        t('projects.deleteConfirm', { domain: displayProjectDomain(domain) }),
-        t('common.confirmTitle'),
-      ))
-    )
-      return;
+    const key = domain.toLowerCase();
+    const project = projects.find((item) => item.domain.toLowerCase() === key);
+    if (!project || deletingProjectsRef.current.has(key)) return;
+    deletingProjectsRef.current.add(key);
     try {
-      await deleteProject(domain);
-      localDeletedRef.current.add(domain.toLowerCase());
-      localAddedRef.current.delete(domain.toLowerCase());
-      setProjects((current) => current.filter((item) => item.domain.toLowerCase() !== domain.toLowerCase()));
+      const target = await getProjectDatabaseForDeletion(project);
+      const message = t('projects.deleteConfirm', { domain: displayProjectDomain(domain) });
+      const title = t('common.confirmTitle');
+      let choice: ProjectDatabaseChoice | undefined;
+      if (target) {
+        const { name, engine, profile } = target;
+        const option =
+          engine === 'sqlite'
+            ? t('projects.deleteSqliteOption', { name })
+            : t('projects.deleteDatabaseOption', { name, engine, profile: profile ?? '' });
+        const remove = await requestAppConfirmWithOption(message, title, option);
+        if (remove === null) return;
+        choice = { target, remove };
+      } else if (!(await askConfirm(message, title))) {
+        return;
+      }
+
+      const result = await deleteProject(domain, choice, project.path);
+      localDeletedRef.current.add(key);
+      localAddedRef.current.delete(key);
+      setProjects((current) => current.filter((item) => item.domain.toLowerCase() !== key));
       notify(t('projects.toastDeleted', { domain: displayProjectDomain(domain) }), {
         label: t('projects.restartPanel'),
         run: () => void restartPanel(),
       });
+      const details = [
+        result.preservedDatabasePath &&
+          t('projects.toastDatabasePreserved', { path: result.preservedDatabasePath }),
+        result.cleanupPath && t('projects.toastDeleteCleanup', { path: result.cleanupPath }),
+      ].filter(Boolean);
+      if (details.length) notify(details.join(' '));
     } catch (error) {
       notify(errorText(t, error, 'projects.toastDeleteFailed'));
+    } finally {
+      deletingProjectsRef.current.delete(key);
     }
   };
 
