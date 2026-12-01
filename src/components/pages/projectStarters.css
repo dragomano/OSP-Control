@@ -61,13 +61,13 @@ button.starter-card {
   transition: border-color 0.15s ease;
 }
 
-button.starter-card:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-
 button.starter-card:disabled {
   cursor: default;
   opacity: 0.75;
+}
+
+button.starter-card:hover:not(:disabled) {
+  border-color: var(--accent);
 }
 
 .starter-card-head {
@@ -186,13 +186,13 @@ button.starter-card:disabled {
   color: var(--accent);
 }
 
-.starter-chip:hover:not(:disabled) {
-  color: var(--text);
-}
-
 .starter-chip:disabled {
   cursor: default;
   opacity: 0.5;
+}
+
+.starter-chip:hover:not(:disabled) {
+  color: var(--text);
 }
 
 .starter-empty-config {

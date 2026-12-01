@@ -40,7 +40,9 @@ export default defineConfig({
       input: { demo: path('./demo.html'), app: path('./demo-app.html') },
       output: {
         codeSplitting: {
-          groups: [{ name: 'locales', test: /[\\/]resources[\\/]locales[\\/][^\\/]+\.json$/ }],
+          groups: [
+            { name: 'locales', test: /[\\/]resources[\\/]locales[\\/][^\\/]+\.json$/, maxSize: 500_000 },
+          ],
         },
       },
     },

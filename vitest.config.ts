@@ -12,6 +12,7 @@ export default defineConfig({
   define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(readCargoPackage().version) },
   test: {
     environment: 'jsdom',
+    pool: 'vmThreads',
     setupFiles: ['./tests/setup.ts'],
     include: ['tests/**/*.test.{ts,tsx}'],
     clearMocks: true,

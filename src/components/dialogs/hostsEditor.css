@@ -106,12 +106,12 @@
   font-size: 12px;
   vertical-align: middle;
 }
-.hosts-table tr:last-child td {
-  border-bottom: 0;
-}
 .hosts-table td:nth-child(3) {
   min-width: 150px;
   overflow-wrap: anywhere;
+}
+.hosts-table tr:last-child td {
+  border-bottom: 0;
 }
 .hosts-toggle {
   width: 32px;

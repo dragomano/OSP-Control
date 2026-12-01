@@ -396,11 +396,11 @@ select.ui-select {
     text-align: start;
     cursor: pointer;
   }
-  select.ui-select option:is(:hover, :focus-visible, :checked) {
-    background: color-mix(in oklab, var(--color-primary) 14%, var(--panel, var(--color-base-100)));
-  }
   select.ui-select option + option {
     margin-block-start: 3px;
+  }
+  select.ui-select option:is(:hover, :focus-visible, :checked) {
+    background: color-mix(in oklab, var(--color-primary) 14%, var(--panel, var(--color-base-100)));
   }
   select.ui-select option::checkmark {
     order: 2;

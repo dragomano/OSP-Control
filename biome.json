@@ -10,7 +10,6 @@
       "!documentation/dist",
       "!documentation/.sources",
       "!coverage",
-      "!.sharrowkin",
       "!src-tauri",
       "!tsconfig.tsbuildinfo"
     ]

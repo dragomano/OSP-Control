@@ -57,12 +57,12 @@
   color: var(--accent);
   background: var(--k-332a1e);
 }
-.profiles-item:hover:not(:disabled) {
-  background: var(--panel2);
-}
 .profiles-item:disabled {
   opacity: 0.6;
   cursor: default;
+}
+.profiles-item:hover:not(:disabled) {
+  background: var(--panel2);
 }
 .profiles-create {
   width: 100%;

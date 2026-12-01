@@ -259,7 +259,7 @@ button {
   background: currentColor;
   mask: url("@fortawesome/fontawesome-free/svgs/solid/terminal.svg") center / contain no-repeat;
 }
-.workspace-switcher > div:nth-child(2) {
+.workspace-switcher > div:where(:nth-child(2)) {
   flex: 1;
   min-width: 0;
 }
@@ -336,7 +336,7 @@ button {
 .nav-item:where(.active) svg {
   color: var(--k-eda75f);
 }
-.nav-item span:nth-child(2) {
+.nav-item span:where(:nth-child(2)) {
   flex: 1;
 }
 .nav-badge {
@@ -827,6 +827,14 @@ button {
   border-radius: 50%;
   transition: 0.18s;
 }
+.large-toggle {
+  width: 33px;
+  height: 18px;
+}
+.large-toggle span {
+  height: 14px;
+  width: 14px;
+}
 .mini-toggle.on,
 .large-toggle.on {
   background: var(--k-b0762a);
@@ -937,7 +945,7 @@ button {
   color: var(--k-e8b877);
   flex-shrink: 0;
 }
-.tip-panel > div:last-child {
+.tip-panel > div:where(:last-child) {
   position: relative;
 }
 .tip-panel h3 {
@@ -1240,9 +1248,6 @@ button {
 .toolbar .search-field {
   min-width: 200px;
 }
-.filter-button {
-  padding: 8px 11px;
-}
 .filter-button.active {
   border-color: var(--k-d9973f4b);
   background: var(--k-241d14);
@@ -1437,7 +1442,7 @@ button {
   color: var(--muted);
   font-size: 10px;
 }
-.project-activity-footer > span:last-child {
+.project-activity-footer > span:where(:last-child) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1792,7 +1797,7 @@ button {
   padding: 17px 0;
   border-bottom: 1px solid var(--line);
 }
-.setting-block > div:first-child {
+.setting-block > div:where(:first-child) {
   flex: 1 1 240px;
 }
 .setting-block > *:last-child {
@@ -1828,14 +1833,6 @@ button {
 }
 .path-field input:focus {
   border-color: var(--k-b0762a);
-}
-.large-toggle {
-  width: 33px;
-  height: 18px;
-}
-.large-toggle span {
-  height: 14px;
-  width: 14px;
 }
 .settings-card > .primary-button {
   margin-top: 17px;
@@ -2078,6 +2075,9 @@ button {
   cursor: default;
   color: var(--dim);
 }
+.light .menu-item {
+  color: var(--lt-text-soft);
+}
 .menu-item:disabled:hover {
   background: transparent;
   color: var(--dim);
@@ -2213,9 +2213,6 @@ button {
 }
 .backup-create-card {
   padding-bottom: 0;
-}
-.backup-create-card > .setting-block:last-child {
-  border-bottom: 0;
 }
 .backup-history-card {
   margin-top: 16px;
@@ -2650,6 +2647,14 @@ button {
   border-color: color-mix(in srgb, var(--lt-accent) 32%, var(--lt-panel));
   color: var(--lt-accent-strong);
 }
+.light .secondary-button,
+.light .filter-button,
+.light .service-state {
+  color: var(--lt-text-soft);
+}
+.light .filter-button.reset {
+  background: transparent;
+}
 .light .nav-item:hover,
 .light .icon-button:hover,
 .light .icon-button.active,
@@ -2658,14 +2663,9 @@ button {
 .light .filter-button.reset:hover,
 .light .config-item:hover,
 .light .menu-item:hover,
-.light .menu-item.active,
-.light .toast .toast-action:hover {
+.light .menu-item.active {
   background: var(--lt-hover);
   color: var(--lt-text);
-}
-.light .secondary-button,
-.light .filter-button {
-  color: var(--lt-text-soft);
 }
 /* States: the rules above would otherwise flatten the selected variants, which
    the dark theme paints through the --k-* palette. */
@@ -2696,10 +2696,6 @@ button {
 .light .config-card:hover {
   border-color: var(--lt-line-strong);
 }
-.light .filter-button.reset,
-.light .menu-item:disabled:hover {
-  background: transparent;
-}
 .light .primary-button,
 .light .hero-button {
   background: var(--lt-accent);
@@ -2721,7 +2717,7 @@ button {
 .light .tip-panel h3,
 .light .log-tabs > b,
 .light .log-tab.active,
-.light .settings-nav button:hover {
+.light .settings-nav :where(button):hover {
   color: var(--lt-text);
 }
 .light .hero-orb {
@@ -2798,13 +2794,12 @@ button {
 .light .notice b {
   color: var(--lt-accent-strong);
 }
-.light .service-state,
-.light .menu-item {
-  color: var(--lt-text-soft);
-}
 .light .activity-row,
 .light .setting-block {
   border-color: var(--lt-line);
+}
+.backup-create-card > .setting-block:last-child {
+  border-bottom: 0;
 }
 .light .activity-icon,
 .light .service-icon,
@@ -2863,7 +2858,7 @@ button {
 .light .path-field input {
   background: var(--lt-panel-2);
 }
-.light .path-field input:focus {
+.light .path-field :where(input):focus {
   border-color: var(--lt-accent-text);
 }
 .light .comment,
@@ -2873,8 +2868,7 @@ button {
 .light .search-field input::placeholder,
 .light .log-line > span,
 .light .hljs-comment,
-.light .hljs-quote,
-.light .menu-item:disabled {
+.light .hljs-quote {
   color: var(--lt-dim);
 }
 .light .tag,
@@ -2937,11 +2931,18 @@ button {
   border-color: var(--lt-accent-border);
   color: var(--lt-accent-text);
 }
+.light .toast .toast-action:hover {
+  background: var(--lt-hover);
+  color: var(--lt-text);
+}
 .light .menu-popover {
   box-shadow: 0 14px 38px var(--lt-shadow);
 }
 .light .menu-item:disabled {
   color: var(--lt-dim);
+}
+.light .menu-item:disabled:hover {
+  background: transparent;
 }
 .light .settings-nav button.selected,
 .light .theme-card.selected,
@@ -3368,8 +3369,7 @@ button {
     background: var(--dark-grain), color-mix(in srgb, var(--text) 5%, var(--panel2));
     box-shadow: none;
   }
-
-  .backup-list > .backup-row:nth-child(even) {
+  .backup-list > .backup-row:where(:nth-child(even)) {
     background: var(--dark-grain), color-mix(in srgb, var(--text) 10%, var(--panel2));
   }
 
@@ -3688,8 +3688,7 @@ button {
   .backup-list > .backup-row {
     background: var(--lt-panel-2);
   }
-
-  .backup-list > .backup-row:nth-child(even) {
+  .backup-list > .backup-row:where(:nth-child(even)) {
     background: var(--lt-panel);
   }
 

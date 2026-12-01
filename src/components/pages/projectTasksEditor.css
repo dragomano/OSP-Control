@@ -72,7 +72,7 @@
   border-color: var(--k-4d3b26);
   background: var(--k-332a1e);
 }
-.tasks-list-item > span:nth-child(2) {
+.tasks-list-item > span:where(:nth-child(2)) {
   flex: 1;
   min-width: 0;
 }

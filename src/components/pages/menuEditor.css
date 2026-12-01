@@ -252,7 +252,7 @@
   text-align: left;
   font-size: 12px;
 }
-.menu-item-main > span:nth-child(2) {
+.menu-item-main > span:where(:nth-child(2)) {
   overflow-wrap: anywhere;
 }
 .menu-item-symbol {
