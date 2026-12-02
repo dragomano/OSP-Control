@@ -169,6 +169,43 @@ describe('App (browser mode: adapter serves mocks)', () => {
     expect(screen.getByRole('button', { name: 'Открыть папку OSPanel' })).toBeInTheDocument();
   });
 
+  it('shows unread mail outside the inbox and refreshes the badge when a message is opened', async () => {
+    const fixture = {
+      id: 'fixture',
+      subject: 'Preview ready',
+      from: 'sender@example.test',
+      to: ['reader@example.test'],
+      receivedAt: '2026-11-25T07:01:00Z',
+    };
+    const unread = vi.spyOn(ospanel, 'getMailUnreadCount').mockResolvedValue(1);
+    const list = vi.spyOn(ospanel, 'listMail').mockResolvedValue({
+      status: 'ready',
+      source: 'fixture',
+      messages: [fixture],
+      total: 1,
+      pageSize: 30,
+    });
+    const read = vi.spyOn(ospanel, 'readMail').mockImplementation(async () => {
+      unread.mockResolvedValue(0);
+      return { ...fixture, html: '', text: 'Synthetic message', cc: [], bcc: [] };
+    });
+    try {
+      render(<App />);
+      const mail = screen.getByRole('button', { name: 'Почта' });
+      const badge = within(mail);
+      expect(await badge.findByText('1')).toBeVisible();
+      expect(mail).toHaveAccessibleDescription('Непрочитанных писем: 1');
+      fireEvent.click(mail);
+      fireEvent.click(await screen.findByRole('button', { name: /preview ready/i }));
+      expect(await screen.findByText('Synthetic message')).toBeVisible();
+      await waitFor(() => expect(badge.queryByText('1')).not.toBeInTheDocument());
+    } finally {
+      unread.mockRestore();
+      list.mockRestore();
+      read.mockRestore();
+    }
+  });
+
   it('opens updates from the brand icon and keeps only the startup toggle in settings', async () => {
     const starTitle = embeddedDict('ru')['githubStar.title'];
     localStorage.setItem('ospanel.checkAppUpdates', '1');

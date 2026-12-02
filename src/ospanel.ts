@@ -400,6 +400,40 @@ export async function panelOnline(): Promise<boolean> {
   return invoke<boolean>('panel_online', customPathArgs());
 }
 
+export type MailSummary = {
+  id: string;
+  subject: string;
+  from: string;
+  to: string[];
+  receivedAt: string;
+};
+
+export type MailMessage = MailSummary & { cc: string[]; bcc: string[]; html: string; text: string };
+
+export type MailInbox =
+  | { status: 'disabled' }
+  | { status: 'ready'; source: string; messages: MailSummary[]; total: number; pageSize: number };
+
+export async function listMail(page: number, query: string): Promise<MailInbox> {
+  if (!isTauri()) return { status: 'disabled' };
+  return invoke<MailInbox>('list_mail', { ...customPathArgs(), page, query });
+}
+
+export async function getMailUnreadCount(installation: string): Promise<number> {
+  if (!isTauri()) return 0;
+  return invoke<number>('mail_unread_count', { customPath: installation });
+}
+
+export async function readMail(source: string, id: string): Promise<MailMessage> {
+  if (!isTauri()) throw new Error('err.mailMessageMissing');
+  return invoke<MailMessage>('read_mail', { ...customPathArgs(), source, id });
+}
+
+export async function deleteMail(source: string, id: string): Promise<void> {
+  if (!isTauri()) throw new Error('err.mailMessageMissing');
+  await invoke('delete_mail', { ...customPathArgs(), source, id });
+}
+
 export async function refreshService(
   name: string,
   action: 'start' | 'stop' | 'restart',

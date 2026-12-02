@@ -15,6 +15,8 @@ import {
   getGlobalProjectEngines as getBrowserGlobalProjectEngines,
   getProjectModuleOptions as getBrowserProjectModuleOptions,
   getProjectSettings as getBrowserProjectSettings,
+  type MailInbox,
+  type MailMessage,
   type ModulePort,
   type ModuleUpdate,
   type ModuleUpdateProgress,
@@ -218,6 +220,85 @@ export async function discoverOsPanel() {
     services: [...services.values()].filter(({ name }) => !removedNames.has(name)),
     removedModules: [...removedModules].map(([name, backupId]) => ({ name, backupId })),
   };
+}
+
+const demoMail: MailMessage[] = [
+  {
+    id: 'welcome',
+    subject: 'Welcome to Field Notes',
+    from: 'Field Notes <welcome@field-notes.test>',
+    to: ['reader@example.test'],
+    cc: [],
+    bcc: [],
+    receivedAt: '2026-11-26T12:35:00Z',
+    text: 'Welcome aboard!\n\nYour Field Notes account is ready. You can now create your first notebook.',
+    html: `<div style="max-width:440px;margin:24px auto;padding:28px;border:1px solid #d6ded4;border-radius:12px;font:16px/1.5 system-ui,sans-serif;color:#203527">
+      <p style="margin:0;color:#507259;font-weight:700">Field Notes</p>
+      <h1 style="margin:12px 0;font-size:26px">Welcome aboard!</h1>
+      <p>Your Field Notes account is ready. You can now create your first notebook.</p>
+      <span style="display:inline-block;background:#295d3f;color:white;padding:8px 16px;border-radius:6px">Open your notebook</span>
+    </div>`,
+  },
+  {
+    id: 'order',
+    subject: 'Order #1042 confirmed',
+    from: 'Trail Supply <orders@trail-supply.test>',
+    to: ['customer@example.test'],
+    cc: [],
+    bcc: [],
+    receivedAt: '2026-11-26T11:42:00Z',
+    text: 'Thanks for your order.\n\nOrder #1042\n1 × Trail notebook',
+    html: '',
+  },
+  {
+    id: 'build',
+    subject: 'Preview build is ready',
+    from: 'Build Desk <builds@build-desk.test>',
+    to: ['developer@example.test'],
+    cc: [],
+    bcc: [],
+    receivedAt: '2026-11-26T10:15:00Z',
+    text: 'The preview build finished successfully. All 12 checks passed.',
+    html: '',
+  },
+];
+
+async function demoMailSource() {
+  const { services } = await discoverOsPanel();
+  return services.find(({ name, status }) => name === 'Mailpit' && status === 'running')?.name;
+}
+
+const unreadMailIds = new Set(demoMail.map(({ id }) => id));
+
+export async function getMailUnreadCount(): Promise<number> {
+  return (await demoMailSource()) ? unreadMailIds.size : 0;
+}
+
+export async function listMail(page: number, query: string): Promise<MailInbox> {
+  const source = await demoMailSource();
+  if (!source) return { status: 'disabled' };
+  const pageSize = 30;
+  const search = query.toLowerCase();
+  const matches = demoMail.filter(({ subject, from, to, text }) =>
+    [subject, from, ...to, text].some((value) => value.toLowerCase().includes(search)),
+  );
+  const messages = matches.slice(page * pageSize, (page + 1) * pageSize);
+  return { status: 'ready', source, messages, pageSize, total: matches.length };
+}
+
+export async function readMail(source: string, id: string): Promise<MailMessage> {
+  const message = demoMail.find((item) => item.id === id);
+  if (!message || source !== (await demoMailSource())) throw new Error('err.mailMessageMissing');
+  unreadMailIds.delete(id);
+  return message;
+}
+
+export async function deleteMail(source: string, id: string): Promise<void> {
+  if (source !== (await demoMailSource())) throw new Error('err.mailMessageMissing');
+  const index = demoMail.findIndex((message) => message.id === id);
+  if (index === -1) throw new Error('err.mailMessageMissing');
+  demoMail.splice(index, 1);
+  unreadMailIds.delete(id);
 }
 
 export const fetchOverviewMetrics: typeof fetchBrowserMetrics = async () => {

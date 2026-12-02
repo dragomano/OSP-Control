@@ -14,6 +14,7 @@ mod error;
 mod hosts;
 mod locales;
 mod menu;
+mod mail;
 mod module_actions;
 mod module_health;
 mod module_profiles;
@@ -285,6 +286,10 @@ fn main() {
             services::service_action,
             module_removal::remove_module,
             module_removal::restore_module,
+            mail::delete_mail,
+            mail::list_mail,
+            mail::mail_unread_count,
+            mail::read_mail,
             module_actions::open_module,
             module_actions::open_project_console,
             module_profiles::list_module_profiles,

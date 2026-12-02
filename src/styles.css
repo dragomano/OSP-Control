@@ -384,16 +384,18 @@ button {
 }
 .sidebar-ideas .sidebar-ideas-link {
   width: 100%;
+}
+.primary-button.callout-button {
   padding: 8px;
   gap: 7px;
   font-size: 12px;
   text-decoration: none;
   white-space: normal;
 }
-.sidebar-ideas-link svg {
+.callout-button svg {
   flex-shrink: 0;
 }
-.sidebar-ideas-link:focus-visible {
+.callout-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -1078,6 +1080,24 @@ button {
 .service-row-main h3 {
   font: 600 12px var(--font-ui);
   margin: 0 0 4px;
+}
+.service-mail-link.ui-button {
+  height: auto;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+}
+.service-mail-link.ui-button:hover {
+  text-decoration: underline;
+}
+.service-mail-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 .service-row-main > :where(div:first-child) span,
 .service-meta span {

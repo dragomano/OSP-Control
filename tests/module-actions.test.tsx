@@ -132,6 +132,25 @@ describe('stock module shortcuts', () => {
     await waitFor(() => expect(openModule).toHaveBeenCalledWith('Example', 'console'));
   });
 
+  it('opens the in-app inbox from either capture module heading', () => {
+    const openMail = vi.fn();
+    renderWithI18n(
+      <Services
+        services={['Mailpit', 'smtp4dev', 'Example'].map((name) => ({ ...service, name, kind: 'mail' }))}
+        onOpenMail={openMail}
+        onToggle={vi.fn()}
+        onAction={vi.fn()}
+        notify={vi.fn()}
+        onSync={vi.fn().mockResolvedValue(true)}
+        onRestartAll={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Mailpit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'smtp4dev' }));
+    expect(openMail).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'Example' })).not.toBeInTheDocument();
+  });
+
   it('opens documentation, browser, Shell and Explorer from the modules page', async () => {
     renderWithI18n(
       <Services

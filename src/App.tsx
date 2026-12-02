@@ -88,6 +88,7 @@ import {
   discoverOsPanel,
   fetchLogTail,
   fetchOverviewMetrics,
+  getMailUnreadCount,
   getProjectDatabaseForDeletion,
   getUserInfo,
   isDesktopApp,
@@ -130,6 +131,7 @@ const ModuleProfilesDialog = lazy(() =>
 const MenuEditor = lazy(() =>
   import('./components/pages/MenuEditor').then((module) => ({ default: module.MenuEditor })),
 );
+const Mail = lazy(() => import('./components/pages/Mail').then((module) => ({ default: module.Mail })));
 
 const initialLang = (): string =>
   settingsStorage.getItem('ospanel.lang') ?? preferredLang(EMBEDDED_LANGS) ?? BASE_LANG;
@@ -329,6 +331,13 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
     () => buildActivityRows(logLines, logAliases).filter((event) => event.level === 'error').length,
     [logAliases, logLines],
   );
+  const [mailUnreadState, setMailUnreadState] = useState<{ installation: string; count: number } | null>(
+    null,
+  );
+  const [mailUnreadRevision, setMailUnreadRevision] = useState(0);
+  const mailInstallation = snapshot?.panelRunning ? snapshot.path : null;
+  const mailUnread = mailUnreadState?.installation === mailInstallation ? mailUnreadState.count : 0;
+  const refreshMailUnread = useCallback(() => setMailUnreadRevision((value) => value + 1), []);
   const notify = useCallback((message: string, action?: ToastAction) => {
     if (settingsStorage.getItem('ospanel.notify') === '0') return;
     const showToast = action ? setActionToast : setToast;
@@ -627,6 +636,34 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
     };
     // Install once on mount; this poll retains the initial loadSnapshot callback.
   }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Opening a message refreshes the count immediately.
+  useEffect(() => {
+    if (!mailInstallation) {
+      setMailUnreadState(null);
+      return;
+    }
+    const installation = mailInstallation;
+    let cancelled = false;
+    let timer: number;
+    const poll = async () => {
+      if (document.visibilityState !== 'hidden') {
+        const count = await getMailUnreadCount(installation).catch(() => 0);
+        if (cancelled) return;
+        setMailUnreadState((current) =>
+          current?.installation === installation && current.count === count
+            ? current
+            : { installation, count },
+        );
+      }
+      timer = window.setTimeout(() => void poll(), 5000);
+    };
+    void poll();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [mailInstallation, mailUnreadRevision]);
 
   // The log tail loading lives in App so the "Logs" badge and the page show the same data.
   const loadLogTail = useCallback(
@@ -1290,6 +1327,8 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
                 <div className="nav-label">{t('nav.workspace')}</div>
                 {navItems.map((item) => {
                   const Icon = item.icon;
+                  const unreadLabel =
+                    item.id === 'mail' && mailUnread > 0 ? t('nav.mailUnread', { n: mailUnread }) : undefined;
                   return (
                     <NavItem
                       type="button"
@@ -1297,10 +1336,20 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
                       className={`nav-item ${page === item.id ? 'active' : ''}`}
                       onClick={() => setPage(item.id)}
                       aria-label={t(`nav.${item.id}`)}
-                      title={sidebarNarrow ? t(`nav.${item.id}`) : undefined}
+                      aria-description={unreadLabel}
+                      title={
+                        sidebarNarrow
+                          ? [t(`nav.${item.id}`), unreadLabel].filter(Boolean).join(' · ')
+                          : undefined
+                      }
                     >
                       <Icon size={17} />
                       <span>{t(`nav.${item.id}`)}</span>
+                      {unreadLabel && (
+                        <Badge className="nav-badge" title={unreadLabel}>
+                          {mailUnread}
+                        </Badge>
+                      )}
                       {item.id === 'logs' && logErrors > 0 && (
                         <Badge className="nav-badge" title={t('nav.logsErrors', { n: logErrors })}>
                           {logErrors}
@@ -1349,7 +1398,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
                 <p>{t('nav.ideasText')}</p>
                 <ButtonLink
                   variant="primary"
-                  className="primary-button sidebar-ideas-link"
+                  className="primary-button callout-button sidebar-ideas-link"
                   href={DISCUSSIONS_URL}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -1491,10 +1540,20 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
                     onSync={loadSnapshot}
                     onRestartAll={restartAllServices}
                     onProfiles={setProfileService}
+                    onOpenMail={() => navigateTo('mail')}
                     panelRestarting={panelRestarting}
                     pendingServices={pendingServices}
                     panelOnline={!!snapshot?.panelRunning}
                   />
+                )}
+                {page === 'mail' && (
+                  <Suspense fallback={<Notice role="status">{t('common.loading')}</Notice>}>
+                    <Mail
+                      key={snapshot?.path}
+                      onOpenModules={() => navigateTo('services')}
+                      onMailChanged={refreshMailUnread}
+                    />
+                  </Suspense>
                 )}
                 {page === 'addons' && (
                   <Addons

@@ -42,6 +42,7 @@ export function Services({
   panelRestarting = false,
   pendingServices,
   onProfiles,
+  onOpenMail,
   panelOnline = true,
 }: {
   services: Service[];
@@ -59,6 +60,7 @@ export function Services({
   panelRestarting?: boolean;
   pendingServices?: ReadonlySet<string>;
   onProfiles?: (service: Service) => void;
+  onOpenMail?: () => void;
   // When the panel is stopped, module start/stop is disabled.
   panelOnline?: boolean;
 }) {
@@ -265,7 +267,21 @@ export function Services({
                         </div>
                         <div className="service-row-main">
                           <div>
-                            <h3>{service.name}</h3>
+                            <h3>
+                              {onOpenMail && /^(mailpit|smtp4dev)$/i.test(service.name) ? (
+                                <Button
+                                  type="button"
+                                  variant="link"
+                                  className="service-mail-link"
+                                  onClick={onOpenMail}
+                                  title={t('nav.mail')}
+                                >
+                                  {service.name}
+                                </Button>
+                              ) : (
+                                service.name
+                              )}
+                            </h3>
                             <span>{t(service.detail)}</span>
                           </div>
                           <div className="service-meta">

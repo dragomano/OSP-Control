@@ -39,6 +39,7 @@ export type Page =
   | 'overview'
   | 'services'
   | 'projects'
+  | 'mail'
   | 'addons'
   | 'configs'
   | 'menu'
@@ -132,6 +133,7 @@ export const navItems: { id: Page; icon: typeof Activity }[] = [
   { id: 'addons', icon: Puzzle },
   { id: 'configs', icon: FileCode2 },
   { id: 'menu', icon: ListTree },
+  { id: 'mail', icon: Mail },
   { id: 'logs', icon: Terminal },
 ];
 
