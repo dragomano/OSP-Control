@@ -44,7 +44,6 @@ const baseProps = () => ({
     { code: 'en', name: 'English' },
     { code: 'ru', name: 'Русский' },
   ],
-  onReloadLocales: vi.fn().mockResolvedValue(undefined),
 });
 
 type Props = ReturnType<typeof baseProps>;
@@ -300,17 +299,10 @@ describe('Settings appearance tab', () => {
   it('changes the interface language from the menu', () => {
     const { props } = openTab();
 
+    expect(screen.queryByRole('button', { name: 'Reload translations' })).not.toBeInTheDocument();
     selectOption(screen.getByRole('combobox', { name: 'Interface language' }), 'Русский');
 
     expect(props.onLangChange).toHaveBeenCalledWith('ru');
-  });
-
-  it('reloads the translations on demand', async () => {
-    const { props } = openTab();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reload translations' }));
-
-    expect(props.onReloadLocales).toHaveBeenCalled();
   });
 
   it('changes the interface font from the menu', () => {

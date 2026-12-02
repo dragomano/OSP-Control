@@ -802,7 +802,6 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
       try {
         const { dict: next, fileUsed, broken } = await loadLocaleDict(lang);
 
-        // A rapid switch, a focus reload or a manual reload has started a newer load.
         if (request !== localeDictRequestRef.current) return;
         setDict(next);
         if (broken) {
@@ -862,33 +861,6 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
     setColorTheme(next);
     settingsStorage.setItem('ospanel.colorTheme', next);
   }, []);
-
-  const reloadLocales = useCallback(async () => {
-    await refreshLocales();
-    // After refreshLocales the language may have switched to a fallback (if the file was deleted)
-    const activeLang = langRef.current;
-    const request = ++localeDictRequestRef.current;
-
-    try {
-      const { dict: next, fileUsed, broken } = await loadLocaleDict(activeLang);
-
-      // The user switched the language while the reload was in flight.
-      if (request !== localeDictRequestRef.current) return;
-
-      setDict(next);
-      notify(
-        makeTranslator(
-          next,
-          embeddedDict(BASE_LANG),
-        )(broken ? 'settings.toastLocaleBroken' : 'settings.toastLocalesReloaded'),
-      );
-
-      if (fileUsed) reportLocaleIssues(activeLang, next);
-    } catch {
-      // A stale reload must not report a failure: a newer load is in charge of the dictionary.
-      if (request === localeDictRequestRef.current) notify(t('settings.toastLocalesFailed'));
-    }
-  }, [refreshLocales, notify, t, reportLocaleIssues]);
 
   // Mirrors one service into the pending set that drives the busy state in the UI.
   const setServicePending = (name: string, pending: boolean) => {
@@ -1641,7 +1613,6 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
                     lang={lang}
                     onLangChange={changeLang}
                     locales={locales}
-                    onReloadLocales={reloadLocales}
                   />
                 )}
                 {page === 'backups' && (

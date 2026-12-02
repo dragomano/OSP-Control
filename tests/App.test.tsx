@@ -655,7 +655,7 @@ describe('App (browser mode: adapter serves mocks)', () => {
 
       fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
       const palette = within(screen.getByRole('dialog', { name: 'Быстрый поиск' }));
-      for (const query of ['Открыть папку OSPanel', 'Синхронизировать', 'Перечитать переводы']) {
+      for (const query of ['Открыть папку OSPanel', 'Синхронизировать']) {
         fireEvent.change(palette.getByRole('textbox'), { target: { value: query } });
         expect(palette.getByText('Ничего не найдено')).toBeInTheDocument();
       }
@@ -856,16 +856,6 @@ describe('App (browser mode: adapter serves mocks)', () => {
       expect(await screen.findByText('Путь сохранён: D:\\Custom')).toBeInTheDocument();
       // The saved path triggers a fresh snapshot resolution.
       expect(ospanelMocks.discoverOsPanel.mock.calls.length).toBeGreaterThanOrEqual(2);
-    });
-
-    it('reloads translations and reports success', async () => {
-      render(<App />);
-      fireEvent.click(screen.getByRole('button', { name: 'Настройки' }));
-      fireEvent.click(await screen.findByRole('tab', { name: 'Интерфейс' }));
-
-      fireEvent.click(await screen.findByRole('button', { name: 'Перечитать переводы' }));
-
-      expect(await screen.findByText('Переводы перечитаны')).toBeInTheDocument();
     });
 
     it('switches the interface language from the Settings page', async () => {

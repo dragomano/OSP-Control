@@ -70,7 +70,7 @@ describe('locale loading request ordering', () => {
     expect(screen.getByRole('tab', { name: 'General' })).toBeInTheDocument();
   });
 
-  it.each(['startup', 'focus', 'dictionary update', 'manual reload'])(
+  it.each(['startup', 'focus', 'dictionary update'])(
     'ignores stale %s responses after a language switch',
     async (source) => {
       render(<App />);
@@ -80,11 +80,6 @@ describe('locale loading request ordering', () => {
 
       if (source === 'focus') fireEvent(window, new Event('focus'));
       if (source === 'dictionary update') fireEvent(window, new Event(LOCALES_UPDATED_EVENT));
-      if (source === 'manual reload') {
-        await act(async () => {
-          fireEvent.click(screen.getByRole('button', { name: 'Перечитать переводы' }));
-        });
-      }
       selectOption(
         within(screen.getByRole('tabpanel')).getByRole('combobox', { name: 'Язык интерфейса' }),
         'English',

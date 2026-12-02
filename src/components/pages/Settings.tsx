@@ -31,7 +31,7 @@ import {
   useSystemPrefersLight,
 } from '../../theme';
 import type { Notify, SettingsTab } from '../shared';
-import { Actions, Button, FormRow, Input, Panel, SectionHeader, Select, Tab, Tabs, Toggle } from '../ui';
+import { Button, FormRow, Input, Panel, SectionHeader, Select, Tab, Tabs, Toggle } from '../ui';
 import { MenuSelect } from '../widgets/MenuSelect';
 import { ModuleUpdateSources } from '../widgets/ModuleUpdateSources';
 import { PageHeader } from '../widgets/PageHeader';
@@ -64,7 +64,6 @@ export function Settings({
   lang,
   onLangChange,
   locales,
-  onReloadLocales,
 }: {
   notify: Notify;
   onPathSaved: (path: string) => void;
@@ -85,7 +84,6 @@ export function Settings({
   lang: string;
   onLangChange: (code: string) => void;
   locales: LocaleInfo[];
-  onReloadLocales: () => Promise<void>;
 }) {
   const { t } = useI18n();
   const activeMode = themeMode;
@@ -526,19 +524,13 @@ export function Settings({
                     <h3>{t('settings.languageTitle')}</h3>
                     <p>{t('settings.languageText')}</p>
                   </div>
-                  <Actions className="row-actions">
-                    <MenuSelect
-                      ariaLabel={t('settings.languageTitle')}
-                      name="interface-language"
-                      value={lang}
-                      options={locales.map((item) => ({ value: item.code, label: item.name }))}
-                      onChange={onLangChange}
-                    />
-                    <Button type="button" className="secondary-button" onClick={() => void onReloadLocales()}>
-                      <RefreshCw size={14} />
-                      {t('settings.reloadLocales')}
-                    </Button>
-                  </Actions>
+                  <MenuSelect
+                    ariaLabel={t('settings.languageTitle')}
+                    name="interface-language"
+                    value={lang}
+                    options={locales.map((item) => ({ value: item.code, label: item.name }))}
+                    onChange={onLangChange}
+                  />
                 </FormRow>
                 <FormRow id="settings.fontTitle" className="setting-block" tabIndex={-1}>
                   <div>
