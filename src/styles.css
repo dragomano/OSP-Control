@@ -642,11 +642,30 @@ button {
   margin-bottom: 28px;
 }
 .metric-card {
+  display: block;
+  position: relative;
+  min-width: 0;
   padding: 14px 15px 13px;
   border: 1px solid var(--line);
   background: var(--panel);
   border-radius: 9px;
   min-height: 118px;
+  font: inherit;
+  text-align: start;
+}
+.metric-card:hover,
+.metric-card[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+.metric-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.metric-indicator {
+  position: absolute;
+  inset-block-start: 18px;
+  inset-inline-end: 15px;
+  color: var(--muted);
 }
 .metric-icon {
   height: 28px;
@@ -673,15 +692,18 @@ button {
   background: #352c20;
 }
 .metric-label {
+  display: block;
   font-size: 10px;
   color: #9198a4;
 }
 .metric-value {
+  display: block;
   font: 700 19px var(--font-ui);
   letter-spacing: -0.5px;
   margin-top: 5px;
 }
 .metric-trend {
+  display: block;
   font-size: 9px;
   margin-top: 3px;
 }
@@ -697,21 +719,15 @@ button {
 .metric-trend.orange {
   color: #dcb16f;
 }
-.section-heading,
 .panel-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-.section-heading {
-  margin-bottom: 12px;
-}
-.section-heading h3,
 .panel-heading h3 {
   font: 600 14px var(--font-ui);
   margin: 0 0 4px;
 }
-.section-heading span,
 .panel-heading span {
   font-size: 10px;
   color: var(--muted);
@@ -729,11 +745,6 @@ button {
 }
 .text-button:hover {
   color: #f4c88f;
-}
-.service-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 13px;
 }
 .service-card {
   border: 1px solid var(--line);
@@ -1881,9 +1892,6 @@ button {
   .topbar {
     padding: 0 25px;
   }
-  .service-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .hero-orb {
     right: 3%;
   }
@@ -1954,9 +1962,6 @@ button {
   }
   .metric-card {
     min-height: 108px;
-  }
-  .service-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .lower-grid {
     grid-template-columns: minmax(0, 1fr);

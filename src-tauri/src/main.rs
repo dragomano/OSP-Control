@@ -17,6 +17,7 @@ mod menu;
 mod module_actions;
 mod module_health;
 mod module_profiles;
+mod module_ram;
 mod module_releases;
 mod module_removal;
 mod module_updates;
@@ -191,6 +192,7 @@ fn main() {
             let settings = store.load().ok().map(|s| s.values).unwrap_or_default();
             let close_to_tray = settings.get("ospanel.closeToTray").is_some_and(|v| v == "1");
             app.manage(store);
+            app.manage(module_ram::ModuleRamHistory::start()?);
             app.manage(TrayState { close_to_tray: AtomicBool::new(close_to_tray) });
             // State for geometry bookkeeping must exist before the window fires its
             // initial resize events. It starts with resize recording suppressed.
@@ -279,6 +281,7 @@ fn main() {
             services::panel_online,
             services::start_ospanel,
             services::overview_metrics,
+            module_ram::module_ram_history,
             services::service_action,
             module_removal::remove_module,
             module_removal::restore_module,
@@ -345,7 +348,7 @@ fn main() {
             shell::list_log_sources,
             shell::read_log_tail,
             shell::clear_logs,
-            backups::list_backups,
+            backups::list_backups_command,
             backups::create_backup,
             backups::restore_backup,
             backups::delete_backup,

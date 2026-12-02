@@ -60,7 +60,10 @@ const activityCache = new Map<string, ActivityCacheEntry>();
 
 const hasEntries = (entries: Record<string, ProjectActivity>): boolean => Object.keys(entries).length > 0;
 
-export function useProjectActivity(projects: OsPanelProject[]) {
+export function useProjectActivity(
+  projects: OsPanelProject[],
+  { interval = 30_000, revision }: { interval?: number | null; revision?: string | null } = {},
+) {
   // Snapshot refreshes replace the project objects; only a changed domain/path
   // list or installation should restart the scan, never a search or SSL toggle.
   const requestKey = JSON.stringify({
@@ -82,6 +85,7 @@ export function useProjectActivity(projects: OsPanelProject[]) {
   });
   const [now, setNow] = useState(Date.now);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: An explicit synchronization requests a new scan without invalidating the cache key.
   useEffect(() => {
     const domains = (JSON.parse(requestKey).projects as Pick<OsPanelProject, 'domain' | 'path'>[]).map(
       ({ domain }) => domain,
@@ -121,7 +125,7 @@ export function useProjectActivity(projects: OsPanelProject[]) {
         running = false;
         if (!disposed) {
           setNow(Date.now());
-          timer = setTimeout(() => void scan(), 30_000);
+          if (interval !== null) timer = setTimeout(() => void scan(), interval);
         }
       }
     };
@@ -136,7 +140,7 @@ export function useProjectActivity(projects: OsPanelProject[]) {
       clearTimeout(timer);
       window.removeEventListener('focus', focus);
     };
-  }, [requestKey]);
+  }, [requestKey, interval, revision]);
 
   return {
     activity: state.key === requestKey ? state.entries : {},

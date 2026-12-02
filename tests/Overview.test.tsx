@@ -1,10 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Globe2 } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Overview } from '../src/components/pages/Overview';
 import type { Notify, Page, Service, SettingsTab } from '../src/components/shared';
 import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i18n';
 import type { OverviewMetrics } from '../src/ospanel';
+import * as ospanel from '../src/ospanel';
 
 const t = makeTranslator(embeddedDict('en'), embeddedDict('en'));
 const plural = makePlural(t, 'en', embeddedDict('en'));
@@ -17,6 +18,13 @@ const metrics: OverviewMetrics = {
   portsOpen: 4,
   portsTotal: 4,
   portProblems: 0,
+  openPorts: [
+    { module: 'Apache', address: '127.0.1.11:80' },
+    { module: 'PHP', address: '127.0.1.12:9000' },
+    { module: 'MySQL', address: '127.0.1.13:3306' },
+    { module: 'Mailpit', address: '[::1]:8025' },
+  ],
+  unavailablePorts: [],
 };
 
 const service = (name: string, status: Service['status'] = 'running'): Service => ({
@@ -36,10 +44,12 @@ const activityLines = [
   '[2026-10-05 12:42:08] [error] Virtual host my-shop.test failed to load',
 ];
 
-const renderOverview = (overrides: Parameters<typeof overviewProps>[0] = {}) => {
+const renderOverview = (overrides: Parameters<typeof overviewProps>[0] = {}, lang = 'en') => {
   const props = overviewProps(overrides);
+  const dict = embeddedDict(lang);
+  const translate = makeTranslator(dict, embeddedDict('en'));
   const view = render(
-    <I18nContext.Provider value={{ lang: 'en', t, plural }}>
+    <I18nContext.Provider value={{ lang, t: translate, plural: makePlural(translate, lang, dict) }}>
       <Overview {...props} />
     </I18nContext.Provider>,
   );
@@ -51,17 +61,18 @@ type OverviewProps = Parameters<typeof Overview>[0];
 const overviewProps = (overrides: Partial<OverviewProps> = {}): OverviewProps => ({
   runningCount: 2,
   services: [service('Apache'), service('Nginx')],
+  projects: [],
+  installation: null,
+  revision: null,
   userName: 'Demo User',
   metrics,
+  ramHistory: null,
   activityLines,
   onNavigate: vi.fn<(page: Page, tab?: SettingsTab) => void>(),
-  onToggle: vi.fn<(index: number) => void>(),
-  onAction: vi.fn<(service: Service, action: 'start' | 'stop' | 'restart') => void>(),
+  onProjectSettings: vi.fn<(domain: string) => void>(),
   notify: vi.fn<Notify>(),
   onSync: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
   onOpenDocumentation: vi.fn<() => void>(),
-  panelRestarting: false,
-  pendingServices: new Set<string>(),
   ...overrides,
 });
 
@@ -175,7 +186,7 @@ describe('Overview header', () => {
 });
 
 describe('Overview navigation', () => {
-  it('routes the hero, quick-access and settings tip buttons', () => {
+  it('routes the hero, log activity and settings tip buttons', () => {
     const { props } = renderOverview();
 
     fireEvent.click(screen.getByRole('button', { name: /Manage modules/ }));
@@ -183,9 +194,6 @@ describe('Overview navigation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Open projects/ }));
     expect(props.onNavigate).toHaveBeenCalledWith('projects');
-
-    fireEvent.click(screen.getByRole('button', { name: /All modules/ }));
-    expect(props.onNavigate).toHaveBeenCalledWith('services');
 
     fireEvent.click(screen.getByRole('button', { name: 'Open logs' }));
     expect(props.onNavigate).toHaveBeenCalledWith('logs');
@@ -279,11 +287,11 @@ describe('Overview metrics', () => {
   });
 
   it('shows metric values, trends and port problems', () => {
-    renderOverview({ metrics: { ...metrics, portProblems: 2 } });
+    renderOverview({ metrics: { ...metrics, portsTotal: 6, portProblems: 2 } });
     expect(screen.getByText('2/2')).toBeInTheDocument();
     expect(screen.getByText('3')).toBeInTheDocument();
-    expect(screen.getByText('1.2 GB')).toBeInTheDocument();
-    expect(screen.getByText('4/4')).toBeInTheDocument();
+    expect(screen.getByText('1,280 MB')).toBeInTheDocument();
+    expect(screen.getByText('4/6')).toBeInTheDocument();
     expect(screen.getByText('All systems nominal')).toBeInTheDocument();
     expect(screen.getByText('Unreachable: 2')).toBeInTheDocument();
   });
@@ -292,6 +300,80 @@ describe('Overview metrics', () => {
     renderOverview({ runningCount: 1, services: [service('Apache'), service('Nginx', 'stopped')] });
     expect(screen.getByText('1/2')).toBeInTheDocument();
     expect(screen.getByText('Not all modules are running')).toBeInTheDocument();
+  });
+
+  it('navigates from the module and project cards', () => {
+    const { props } = renderOverview();
+    fireEvent.click(screen.getByRole('button', { name: 'Active modules' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
+    expect(props.onNavigate).toHaveBeenNthCalledWith(1, 'services');
+    expect(props.onNavigate).toHaveBeenNthCalledWith(2, 'projects');
+  });
+
+  it('discloses and hides the addresses returned by the port check', () => {
+    renderOverview();
+    const button = screen.getByRole('button', { name: 'Open ports' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('region', { name: 'Reachable TCP ports' })).not.toBeInTheDocument();
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    const ports = within(screen.getByRole('region', { name: 'Reachable TCP ports' }));
+    expect(ports.getByText('127.0.1.11:80').closest('li')).toHaveTextContent('Apache');
+    expect(ports.getByText('[::1]:8025').closest('li')).toHaveTextContent('Mailpit');
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('region', { name: 'Reachable TCP ports' })).not.toBeInTheDocument();
+  });
+
+  it('copies just the address and port, preserving IPv6 brackets', async () => {
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      const { props } = renderOverview();
+      fireEvent.click(screen.getByRole('button', { name: 'Open ports' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy [::1]:8025' }));
+      expect(writeText).toHaveBeenCalledWith('[::1]:8025');
+      await waitFor(() => expect(props.notify).toHaveBeenCalledWith('Address copied to clipboard'));
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('explains why port details are unavailable when the panel is offline', () => {
+    renderOverview({ panelOnline: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Open ports' }));
+    const ports = within(screen.getByRole('region', { name: 'TCP port check' }));
+    expect(ports.getByText('Checks require a running panel')).toBeInTheDocument();
+    expect(ports.queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('lists the unreachable endpoint under its own heading even when its port is also open elsewhere', () => {
+    renderOverview({
+      metrics: {
+        ...metrics,
+        portsTotal: 5,
+        portProblems: 1,
+        unavailablePorts: [{ module: 'Nginx', address: '127.0.1.15:80' }],
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Open ports' }));
+    const failed = within(screen.getByRole('region', { name: 'Unreachable TCP ports' }));
+    expect(failed.getByRole('button', { name: 'Copy 127.0.1.15:80' }).closest('li')).toHaveTextContent(
+      'Nginx',
+    );
+    expect(failed.queryByText('Apache')).not.toBeInTheDocument();
+  });
+
+  it('focuses and scrolls to the RAM chart from the RAM card', () => {
+    renderOverview();
+    const chart = screen.getByRole('region', { name: 'Module RAM' });
+    const scrollIntoView = vi.fn();
+    Object.assign(chart, { scrollIntoView });
+    fireEvent.click(screen.getByRole('button', { name: 'RAM usage' }));
+    expect(chart).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
   });
 });
 
@@ -322,22 +404,139 @@ describe('Overview activity feed', () => {
   });
 });
 
-describe('Overview service cards', () => {
-  it('marks every card busy while the panel is restarting', () => {
-    renderOverview({ panelRestarting: true });
-    const cards = screen.getAllByText('The panel is restarting — actions are temporarily paused');
-    expect(cards).toHaveLength(2);
-    expect(cards[0].closest('.service-card')).toHaveAttribute('aria-busy', 'true');
+describe('Overview charts', () => {
+  it('groups module counts by type and status without rendering the quick overview', () => {
+    renderOverview({
+      services: [
+        service('Apache'),
+        service('Nginx', 'stopped'),
+        { ...service('Bind', 'unknown'), kind: 'dns' },
+      ],
+    });
+    const chart = screen.getByRole('region', { name: 'Modules by type' });
+    expect(
+      within(chart).getByRole('img', { name: 'Running: 1, Stopped: 1' }).closest('li'),
+    ).toHaveTextContent('Web servers');
+    expect(within(chart).getByRole('img', { name: 'Unknown: 1' }).closest('li')).toHaveTextContent('DNS');
+    expect(screen.queryByRole('heading', { name: 'Quick overview' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Port reachability' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Log events' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Toggle Apache/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Recent activity' })).toBeInTheDocument();
+    expect(screen.getByText('Tip of the day')).toBeInTheDocument();
   });
 
-  it('marks only the pending service busy otherwise', () => {
-    renderOverview({ pendingServices: new Set(['Apache']) });
-    expect(screen.getAllByText('Action in progress')).toHaveLength(1);
+  it('plots only real samples in the rolling hour and leaves a gap for missing readings', () => {
+    const endTime = Date.now();
+    renderOverview({
+      ramHistory: {
+        endTime,
+        samples: [
+          { timestamp: endTime - 3_615_000, bytes: 999 * 2 ** 20 },
+          { timestamp: endTime - 60_000, bytes: 0 },
+          { timestamp: endTime - 45_000, bytes: 128 * 2 ** 20 },
+          { timestamp: endTime - 30_000, bytes: null },
+          { timestamp: endTime - 15_000, bytes: 256 * 2 ** 20 },
+        ],
+      },
+    });
+    const chart = within(screen.getByRole('region', { name: 'Module RAM' }));
+    expect(chart.getByText('268.4 MB', { selector: 'strong' })).toBeVisible();
+    const segments = chart.getByRole('img', { name: 'Last hour' }).querySelector('path')?.getAttribute('d');
+    expect(segments?.match(/[ML]/g)).toEqual(['M', 'L', 'M']);
+    expect(chart.getByText('Last hour', { selector: 'p' })).toBeVisible();
   });
 
-  it('propagates the toggle of a card', () => {
-    const { props } = renderOverview();
-    fireEvent.click(screen.getByRole('button', { name: 'Toggle Apache' }));
-    expect(props.onToggle).toHaveBeenCalledWith(0);
+  it('shows RAM and CPU rankings for the sample selected on their respective chart', () => {
+    const endTime = Date.now();
+    renderOverview({
+      ramHistory: {
+        endTime,
+        samples: [
+          {
+            timestamp: endTime - 15_000,
+            bytes: 256 * 2 ** 20,
+            byModule: [{ module: 'Apache', bytes: 256 * 2 ** 20 }],
+            cpuPercent: 3.5,
+            cpuByModule: [{ module: 'Apache', percent: 3.5 }],
+          },
+          {
+            timestamp: endTime,
+            bytes: 128 * 2 ** 20,
+            byModule: [{ module: 'PHP', bytes: 128 * 2 ** 20 }],
+            cpuPercent: 12.5,
+            cpuByModule: [{ module: 'PHP', percent: 12.5 }],
+          },
+        ],
+      },
+    });
+    const ranking = within(screen.getByRole('region', { name: 'RAM by module' }));
+    expect(ranking.getByText('PHP')).toBeVisible();
+    const ram = within(screen.getByRole('region', { name: 'Module RAM' }));
+    fireEvent.change(ram.getByRole('slider', { name: 'Sample time' }), { target: { value: '0' } });
+    expect(ram.getByText('268.4 MB', { selector: 'strong' })).toBeVisible();
+    const metric = within(screen.getByRole('button', { name: 'RAM usage' }));
+    expect(metric.getByText('134.2 MB')).toBeVisible();
+    expect(ranking.getByText('Apache')).toBeVisible();
+    expect(ranking.queryByText('PHP')).not.toBeInTheDocument();
+    const cpu = within(screen.getByRole('region', { name: 'Module CPU' }));
+    expect(cpu.getByText('Last hour · share of total CPU capacity', { selector: 'p' })).toBeVisible();
+    const cpuRanking = within(screen.getByRole('region', { name: 'CPU by module' }));
+    expect(cpu.getByText('12.5%', { selector: 'strong' })).toBeVisible();
+    expect(cpuRanking.getByText('PHP')).toBeVisible();
+    fireEvent.change(cpu.getByRole('slider', { name: 'Sample time' }), { target: { value: '0' } });
+    expect(cpuRanking.getByText('Apache')).toBeVisible();
+    expect(cpuRanking.getByText('3.5%')).toBeVisible();
+    expect(cpuRanking.queryByText('PHP')).not.toBeInTheDocument();
+  });
+
+  it('groups actual backup sizes and project modification dates', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    vi.spyOn(ospanel, 'listBackups').mockResolvedValue([
+      { id: 'one', createdAt: now, sizeBytes: 1024, files: 1, kind: 'config', subject: null },
+      { id: 'two', createdAt: now, sizeBytes: 3072, files: 2, kind: 'config', subject: null },
+    ]);
+    vi.spyOn(ospanel, 'getProjectActivity').mockResolvedValue([
+      { domain: 'current.test', modifiedAt: now, lastFile: 'index.php', status: 'ready' },
+      { domain: 'old.test', modifiedAt: now - 10 * 86400, lastFile: 'index.php', status: 'ready' },
+    ]);
+    renderOverview({
+      installation: 'C:\\Example\\OSPanel',
+      projects: ['current.test', 'old.test', 'unknown.test'].map((domain) => ({
+        domain,
+        path: `C:\\Example\\OSPanel\\home\\${domain}`,
+        php: '8.4',
+        type: 'PHP',
+        ssl: false,
+      })),
+    });
+    const backups = within(screen.getByRole('region', { name: 'Backup storage' }));
+    expect((await backups.findByText('Configurations')).closest('li')).toHaveTextContent('4.1 KB');
+    const projectActivity = within(screen.getByRole('region', { name: 'Project activity' }));
+    const today = await projectActivity.findByText('Today');
+    expect(today.closest('li')).toHaveTextContent('Today1');
+    expect(projectActivity.getByText('current.test')).not.toBeVisible();
+    fireEvent.click(today);
+    expect(projectActivity.getByText('current.test')).toBeVisible();
+    expect(projectActivity.getByText('More than a week ago').closest('li')).toHaveTextContent(
+      'More than a week ago1',
+    );
+    expect(projectActivity.getByText('Date unknown').closest('li')).toHaveTextContent('Date unknown1');
+  });
+
+  it('formats backup sizes with localized decimal units', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    vi.spyOn(ospanel, 'listBackups').mockResolvedValue([
+      { id: 'one', createdAt: now, sizeBytes: 1250, files: 1, kind: 'config', subject: null },
+      { id: 'two', createdAt: now, sizeBytes: 2_500_000, files: 1, kind: 'module', subject: null },
+      { id: 'three', createdAt: now, sizeBytes: 42, files: 1, kind: 'project', subject: null },
+    ]);
+    const { props } = renderOverview({ installation: 'C:\\Example\\OSPanel' }, 'ru');
+    const backups = within(screen.getByRole('region', { name: 'Объём резервных копий' }));
+    expect(await backups.findByText('1,3 КБ')).toBeVisible();
+    expect(backups.getByText('2,5 МБ')).toBeVisible();
+    expect(backups.getByText('42 Б')).toBeVisible();
+    fireEvent.click(backups.getByRole('button', { name: 'Объём резервных копий' }));
+    expect(props.onNavigate).toHaveBeenCalledWith('backups');
   });
 });

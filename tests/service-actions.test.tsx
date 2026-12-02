@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
 
@@ -106,20 +106,9 @@ describe('App service actions', () => {
     fireEvent.click(toggle);
     expect(mocks.refreshService).not.toHaveBeenCalled();
 
-    // Navigating to Overview preserves the busy state
     fireEvent.click(screen.getByRole('button', { name: 'Обзор' }));
-    // Wait for Overview to render by checking that the nav button is active
-    await waitFor(() => {
-      const overviewNav = screen.getByRole('button', { name: 'Обзор' });
-      expect(overviewNav).toHaveClass('active');
-    });
-    const apacheCard = screen.getByText('Apache').closest('.service-card');
-    expect(apacheCard).not.toBeNull();
-    expect(apacheCard).toHaveAttribute('aria-busy', 'true');
-    const cardToggle = within(apacheCard as HTMLElement).getByRole('button', { name: 'Переключить Apache' });
-    expect(cardToggle).toBeDisabled();
-    fireEvent.click(cardToggle);
-    expect(mocks.refreshService).not.toHaveBeenCalled();
+    expect(await screen.findByRole('region', { name: 'Модули по типам' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Переключить Apache' })).not.toBeInTheDocument();
 
     // Returning to Services still shows busy until panel readiness resolves
     fireEvent.click(screen.getByRole('button', { name: 'Модули' }));

@@ -1,5 +1,6 @@
-import type { Activity } from 'lucide-react';
-import { Panel } from '../ui';
+import { type Activity, ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
+import { useId } from 'react';
+import { Button } from '../ui';
 
 export function Metric({
   icon: Icon,
@@ -7,21 +8,47 @@ export function Metric({
   value,
   trend,
   tone,
+  onClick,
+  indicator,
+  controls,
+  expanded,
 }: {
   icon: typeof Activity;
   label: string;
   value: string;
   trend: string;
   tone: 'green' | 'blue' | 'purple' | 'orange';
+  onClick: () => void;
+  indicator?: typeof Activity;
+  controls?: string;
+  expanded?: boolean;
 }) {
+  const id = useId();
+  const Indicator = indicator ?? (expanded === undefined ? ChevronRight : expanded ? ChevronUp : ChevronDown);
   return (
-    <Panel className="metric-card">
-      <div className={`metric-icon ${tone}`}>
+    <Button
+      variant="ghost"
+      type="button"
+      className="metric-card"
+      onClick={onClick}
+      aria-labelledby={`${id}-label`}
+      aria-describedby={`${id}-value ${id}-trend`}
+      aria-controls={controls}
+      aria-expanded={expanded}
+    >
+      <span className={`metric-icon ${tone}`} aria-hidden="true">
         <Icon size={18} />
-      </div>
-      <div className="metric-label">{label}</div>
-      <div className="metric-value">{value}</div>
-      <div className={`metric-trend ${tone}`}>{trend}</div>
-    </Panel>
+      </span>
+      <Indicator className="metric-indicator" size={15} aria-hidden="true" />
+      <span className="metric-label" id={`${id}-label`}>
+        {label}
+      </span>
+      <span className="metric-value" id={`${id}-value`}>
+        {value}
+      </span>
+      <span className={`metric-trend ${tone}`} id={`${id}-trend`}>
+        {trend}
+      </span>
+    </Button>
   );
 }

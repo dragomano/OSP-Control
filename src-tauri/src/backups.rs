@@ -307,7 +307,13 @@ fn zip_file_count(path: &Path) -> Option<u64> {
     Some(count)
 }
 
-#[tauri::command]
+#[tauri::command(rename = "list_backups")]
+pub async fn list_backups_command(custom_path: Option<String>) -> Result<Vec<BackupEntry>, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || list_backups(custom_path))
+        .await
+        .map_err(|error| CommandError::new("err.ioFailed").with("detail", error.to_string()))?
+}
+
 pub fn list_backups(custom_path: Option<String>) -> Result<Vec<BackupEntry>, CommandError> {
     let backups = backups_root(custom_path.as_deref())?;
     let mut file_entries: Vec<BackupEntry> = Vec::new();

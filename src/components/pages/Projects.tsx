@@ -77,7 +77,10 @@ const ProjectStartersWorkspace = lazy(() =>
   import('./ProjectStartersWorkspace').then((module) => ({ default: module.ProjectStartersWorkspace })),
 );
 
-export type ProjectShortcut = 'hosts' | 'templates' | 'create';
+export type ProjectShortcut =
+  | { kind: 'hosts' | 'templates' | 'create' }
+  | { kind: 'settings'; domain: string };
+type EditorState = { dirty: boolean; busy: boolean };
 
 type ProjectsProps = {
   projects: OsPanelProject[];
@@ -85,7 +88,7 @@ type ProjectsProps = {
   query: string;
   setQuery: (value: string) => void;
   notify: Notify;
-  shortcut?: { kind: ProjectShortcut };
+  shortcut?: ProjectShortcut;
   onProjectCreated: (created: CreatedProject) => void;
   onProjectDeleted: (domain: string) => void;
   onProjectRenamed: (domain: string, renamed: OsPanelProject) => void;
@@ -93,7 +96,8 @@ type ProjectsProps = {
   onRestartPanel: () => void;
   onStarterCreated?: () => void;
   blocked?: boolean;
-  onWorkspaceStateChange?: (state: { dirty: boolean; busy: boolean }) => void;
+  workspaceState?: EditorState;
+  onWorkspaceStateChange?: (state: EditorState) => void;
 };
 
 export function Projects(props: ProjectsProps) {
@@ -114,18 +118,19 @@ function ProjectsContent({
   onRestartPanel,
   onStarterCreated,
   blocked,
+  workspaceState,
   onWorkspaceStateChange,
   tagStorageKey,
 }: ProjectsProps & { tagStorageKey: string }) {
   const { t, lang } = useI18n();
   const [modulesFor, setModulesFor] = useState<OsPanelProject | null>(null);
   const listScroll = useRef(0);
-  const openSettings = (project: OsPanelProject) => {
+  const openSettings = useCallback((project: OsPanelProject, fromList = true) => {
     const main = document.querySelector('.main-content');
-    listScroll.current = main?.scrollTop ?? 0;
+    if (fromList) listScroll.current = main?.scrollTop ?? 0;
     if (main) main.scrollTop = 0;
     setModulesFor(project);
-  };
+  }, []);
   const [dialog, setDialog] = useState<'create' | 'hosts' | null>(null);
   const [renameFor, setRenameFor] = useState<OsPanelProject | null>(null);
   const [sslFilter, setSslFilter] = useState<'all' | 'on' | 'off' | 'auto'>('all');
@@ -133,6 +138,7 @@ function ProjectsContent({
   const [httpEngineFilter, setHttpEngineFilter] = useState('all');
   const [expandedProject, setExpandedProject] = useState<string | null>(null);
   const [startersOpen, setStartersOpen] = useState(false);
+  const [startersState, setStartersState] = useState<EditorState>({ dirty: false, busy: false });
   const startersScroll = useRef<number | null>(null);
   const openTemplates = useCallback(() => {
     if (startersScroll.current !== null) return;
@@ -161,12 +167,39 @@ function ProjectsContent({
   const [editingTags, setEditingTags] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [bulkTags, setBulkTags] = useState<string[]>([]);
+  const lastShortcut = useRef<ProjectShortcut>(undefined);
   useEffect(() => {
-    const kind = shortcut?.kind;
-    if (!kind) return;
-    if (kind === 'templates') openTemplates();
+    if (!shortcut || lastShortcut.current === shortcut) return;
+    lastShortcut.current = shortcut;
+    const kind = shortcut.kind;
+    if (kind === 'settings') {
+      const project = allProjects.find(({ domain }) => domain === shortcut.domain);
+      if (!project || dialog || renameFor) return;
+      const switchingProject = modulesFor?.domain !== project.domain;
+      // The projects page stays mounted when hidden, including any open drafts.
+      if (startersState.busy || (switchingProject && workspaceState?.busy)) return;
+      if (startersState.dirty || (switchingProject && workspaceState?.dirty)) {
+        notify(t('common.unsaved'));
+        return;
+      }
+      setStartersOpen(false);
+      startersScroll.current = null;
+      openSettings(switchingProject ? project : modulesFor, false);
+    } else if (kind === 'templates') openTemplates();
     else setDialog((current) => current ?? kind);
-  }, [openTemplates, shortcut]);
+  }, [
+    allProjects,
+    dialog,
+    modulesFor,
+    notify,
+    openSettings,
+    openTemplates,
+    renameFor,
+    shortcut,
+    startersState,
+    t,
+    workspaceState,
+  ]);
   useEffect(() => {
     const tags = readProjectTags(tagStorageKey);
     const colors = readProjectTagColors(tagStorageKey);
@@ -809,6 +842,7 @@ function ProjectsContent({
           <ProjectStartersWorkspace
             notify={notify}
             onStarterCreated={onStarterCreated}
+            onStateChange={setStartersState}
             onClose={() => {
               const scroll = startersScroll.current ?? 0;
               startersScroll.current = null;
@@ -825,6 +859,7 @@ function ProjectsContent({
         <div hidden={startersOpen}>
           <Suspense fallback={<EmptyState className="empty-note">{t('common.loading')}</EmptyState>}>
             <ProjectWorkspace
+              key={modulesFor.domain}
               project={modulesFor}
               notify={notify}
               onRestartPanel={onRestartPanel}

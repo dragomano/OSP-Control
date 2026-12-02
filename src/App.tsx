@@ -75,6 +75,7 @@ import {
   makeTranslator,
   preferredLang,
 } from './i18n';
+import { useModuleRamHistory } from './moduleRam';
 import { ModuleUpdatesProvider } from './moduleUpdates';
 import {
   activateModuleProfile,
@@ -186,19 +187,23 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
   useEffect(() => {
     if (page === 'projects') setProjectsVisited(true);
   }, [page]);
-  const [projectShortcut, setProjectShortcut] = useState<{ kind: ProjectShortcut }>();
-  const openProjectShortcut = useCallback((kind: ProjectShortcut) => {
+  const [projectShortcut, setProjectShortcut] = useState<ProjectShortcut>();
+  const openProjectShortcut = useCallback((shortcut: ProjectShortcut) => {
     setPage('projects');
-    setProjectShortcut({ kind });
+    setProjectShortcut(shortcut);
     setSearchOpen(false);
   }, []);
+  const openProjectSettings = useCallback(
+    (domain: string) => openProjectShortcut({ kind: 'settings', domain }),
+    [openProjectShortcut],
+  );
   useEffect(() => {
     if (!isDesktopApp()) return;
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     const subscribe = async () => {
       const { listen } = await import('@tauri-apps/api/event');
-      const off = await listen('tray-create-project', () => openProjectShortcut('create'));
+      const off = await listen('tray-create-project', () => openProjectShortcut({ kind: 'create' }));
       if (cancelled) off();
       else unlisten = off;
     };
@@ -264,6 +269,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
   const sidebarNarrow = sidebarCollapsed || narrowWindow;
   const [userName, setUserName] = useState('');
   const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
+  const ramHistory = useModuleRamHistory(snapshot?.path ?? null, page === 'overview');
   const [activityLines, setActivityLines] = useState<string[] | null>(null);
   const [logSources, setLogSources] = useState<LogSource[]>([]);
   const [logSource, setLogSource] = useState('general.log');
@@ -1149,7 +1155,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
       titleKey: 'hosts.title',
       sectionKey: 'nav.projects',
       icon: Network,
-      run: () => openProjectShortcut('hosts'),
+      run: () => openProjectShortcut({ kind: 'hosts' }),
     },
     {
       id: 'project.templates',
@@ -1157,7 +1163,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
       keywordsKey: 'search.templateKeywords',
       sectionKey: 'nav.projects',
       icon: Layers,
-      run: () => openProjectShortcut('templates'),
+      run: () => openProjectShortcut({ kind: 'templates' }),
     },
     {
       id: 'project.create',
@@ -1165,7 +1171,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
       keywordsKey: 'projects.new',
       sectionKey: 'nav.projects',
       icon: Plus,
-      run: () => openProjectShortcut('create'),
+      run: () => openProjectShortcut({ kind: 'create' }),
     },
     ...(
       [
@@ -1483,17 +1489,18 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
                   <Overview
                     runningCount={runningCount}
                     services={services}
+                    projects={projects}
+                    installation={snapshot?.path ?? null}
+                    revision={snapshot?.checkedAt ?? null}
                     userName={userNameDisplay}
                     metrics={metrics}
+                    ramHistory={ramHistory}
                     activityLines={activityLines}
                     onNavigate={navigateTo}
-                    onToggle={toggleService}
-                    onAction={runServiceAction}
+                    onProjectSettings={openProjectSettings}
                     notify={notify}
                     onSync={loadSnapshot}
                     onOpenDocumentation={openDocumentation}
-                    panelRestarting={panelRestarting || autostartBusy}
-                    pendingServices={pendingServices}
                     panelOnline={!!snapshot?.panelRunning}
                   />
                 )}
@@ -1543,6 +1550,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
                       onRestartPanel={() => void restartPanel()}
                       onStarterCreated={showGithubStar}
                       blocked={panelRestarting || moduleUpdating || appUpdating || autostartBusy}
+                      workspaceState={projectState}
                       onWorkspaceStateChange={setProjectState}
                     />
                   </div>

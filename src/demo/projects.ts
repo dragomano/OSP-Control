@@ -85,8 +85,8 @@ const activityReference = new Date();
 function sampleModifiedAt(index: number): number {
   const day = activityReference.getDate();
   const month = activityReference.getMonth();
-  const dayGroup = index % 3;
-  const daysAgo = dayGroup === 2 ? 2 + ((index + day) % 5) : dayGroup;
+  const dayGroup = index % 4;
+  const daysAgo = [0, 1, 2 + ((index + day) % 5), 10 + (index % 7)][dayGroup];
   // Vary the times by project and date while giving both themes the same examples.
   const minuteOfDay = 1 + ((index * 173 + (day + month * 31) * 37) % 1439);
   const elapsedMinutes = activityReference.getHours() * 60 + activityReference.getMinutes();

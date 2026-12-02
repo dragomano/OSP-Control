@@ -1,8 +1,10 @@
 import {
   Activity,
+  ArrowDown,
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Gauge,
   Globe2,
   Leaf,
@@ -13,17 +15,20 @@ import {
   Unplug,
   Wifi,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { localeTag, useI18n } from '../../i18n';
-import { ModuleUpdateToolbar } from '../../moduleUpdates';
-import type { DocumentationTopic, OverviewMetrics } from '../../ospanel';
-import { formatRam, type Notify, type Page, type Service, type SettingsTab } from '../shared';
+import type { RamHistory } from '../../moduleRam';
+import type { DocumentationTopic, OsPanelProject, OverviewMetrics } from '../../ospanel';
+import { copyText, formatRam, type Notify, type Page, type Service, type SettingsTab } from '../shared';
 import { buildActivityRows, logAliasesFromTranslator } from '../tables/Logs';
-import { Button, Panel } from '../ui';
+import { Button, Panel, SectionPanel } from '../ui';
 import { ActivityRow } from '../widgets/ActivityRow';
 import { Metric } from '../widgets/Metric';
 import { PageHeader } from '../widgets/PageHeader';
-import { ServiceCard } from '../widgets/ServiceCard';
+import { OverviewInventoryCharts } from './OverviewInventoryCharts';
+import { OverviewModulesChart } from './OverviewModulesChart';
+import { OverviewResourceCharts } from './OverviewResourceCharts';
+import './overviewCharts.css';
 
 type OverviewTip = {
   titleKey: string;
@@ -118,38 +123,45 @@ const OVERVIEW_TIPS: OverviewTip[] = [
 export function Overview({
   runningCount,
   services,
+  projects,
+  installation,
+  revision,
   userName,
   metrics,
+  ramHistory,
   activityLines,
   onNavigate,
-  onToggle,
-  onAction,
+  onProjectSettings,
   notify,
   onSync,
   onOpenDocumentation,
-  panelRestarting = false,
-  pendingServices,
   panelOnline = true,
 }: {
   runningCount: number;
   services: Service[];
+  projects: OsPanelProject[];
+  installation: string | null;
+  revision: string | null;
   userName: string;
   metrics: OverviewMetrics | null;
+  ramHistory: RamHistory | null;
   activityLines: string[] | null;
   onNavigate: (page: Page, tab?: SettingsTab) => void;
-  onToggle: (index: number) => void;
-  onAction: (service: Service, action: 'start' | 'stop' | 'restart') => void;
+  onProjectSettings: (domain: string) => void;
   notify: Notify;
   onSync: () => Promise<boolean>;
   onOpenDocumentation: (topic?: DocumentationTopic) => void;
-  panelRestarting?: boolean;
-  pendingServices?: ReadonlySet<string>;
-  // When the panel is stopped, module start/stop is disabled.
   panelOnline?: boolean;
 }) {
   const { lang, t } = useI18n();
-  const logAliases = logAliasesFromTranslator(t);
+  const activity = useMemo(
+    () => buildActivityRows(activityLines ?? [], logAliasesFromTranslator(t)),
+    [activityLines, t],
+  );
   const [syncing, setSyncing] = useState(false);
+  const [portsExpanded, setPortsExpanded] = useState(false);
+  const portDetailsId = useId();
+  const ramChartRef = useRef<HTMLElement>(null);
   const [now, setNow] = useState(() => new Date());
   const [tipIndex, setTipIndex] = useState(() => Math.floor(Math.random() * OVERVIEW_TIPS.length));
   const [tipKeyboard, setTipKeyboard] = useState(false);
@@ -186,9 +198,21 @@ export function Overview({
   const eyebrow = rawDate.charAt(0).toUpperCase() + rawDate.slice(1);
   // Recent events of the panel log: frame separators are dropped, error blocks
   // merged into a single entry; newest on top.
-  const activityRows = buildActivityRows(activityLines ?? [], logAliases)
-    .slice(-3)
-    .reverse();
+  const activityRows = activity.slice(-3).reverse();
+  const ramSamples = ramHistory?.samples;
+  const ramSample = ramSamples?.[ramSamples.length - 1];
+  const ramBytes = ramSample ? ramSample.bytes : metrics?.ramBytes || null;
+  const ports =
+    panelOnline && metrics && metrics.portsOpen + metrics.portProblems === metrics.portsTotal
+      ? metrics
+      : null;
+  const unavailablePorts = ports?.unavailablePorts ?? [];
+  const portGroups = [
+    ...(unavailablePorts.length
+      ? [{ label: 'overview.metricsUnavailablePortsTitle', entries: unavailablePorts, unavailable: true }]
+      : []),
+    { label: 'overview.metricsOpenPortsTitle', entries: ports?.openPorts ?? [], unavailable: false },
+  ];
 
   return (
     <>
@@ -216,7 +240,6 @@ export function Overview({
           </Button>
         }
       />
-      <ModuleUpdateToolbar />
       <section className="hero-panel">
         <div className="hero-copy">
           <div className="hero-kicker">
@@ -266,6 +289,7 @@ export function Overview({
               : t('overview.metricsServicesPartial')
           }
           tone="green"
+          onClick={() => onNavigate('services')}
         />
         <Metric
           icon={Globe2}
@@ -273,61 +297,96 @@ export function Overview({
           value={metrics ? String(metrics.projectsTotal) : '—'}
           trend={t('overview.metricsProjectsTrend')}
           tone="blue"
+          onClick={() => onNavigate('projects')}
         />
         <Metric
           icon={Gauge}
           label={t('overview.metricsRam')}
-          value={formatRam(metrics?.ramBytes ?? 0)}
-          trend={
-            metrics && metrics.ramBytes > 0
-              ? t('overview.metricsRamTrend')
-              : t('overview.metricsRamUnavailable')
-          }
+          value={formatRam(
+            ramBytes,
+            new Intl.NumberFormat(localeTag(lang), { maximumFractionDigits: 1 }),
+            t('units.megabyte'),
+          )}
+          trend={ramBytes !== null ? t('overview.metricsRamTrend') : t('overview.metricsRamUnavailable')}
           tone="purple"
+          indicator={ArrowDown}
+          onClick={() => {
+            ramChartRef.current?.focus({ preventScroll: true });
+            ramChartRef.current?.scrollIntoView?.({ block: 'start' });
+          }}
         />
         <Metric
           icon={Wifi}
           label={t('overview.metricsPorts')}
-          value={metrics && metrics.portsTotal > 0 ? `${metrics.portsOpen}/${metrics.portsTotal}` : '—'}
+          value={ports && ports.portsTotal > 0 ? `${ports.portsOpen}/${ports.portsTotal}` : '—'}
           trend={
-            metrics && metrics.portProblems > 0
-              ? t('overview.metricsPortsProblems', { n: metrics.portProblems })
-              : t('overview.metricsPortsTrend')
+            !panelOnline
+              ? t('overview.chartPortsOffline')
+              : !ports
+                ? t('overview.chartDataUnavailable')
+                : ports.portProblems > 0
+                  ? t('overview.metricsPortsProblems', { n: ports.portProblems })
+                  : t('overview.metricsPortsTrend')
           }
-          tone={metrics && metrics.portProblems > 0 ? 'orange' : 'green'}
+          tone={ports && ports.portProblems > 0 ? 'orange' : 'green'}
+          controls={portDetailsId}
+          expanded={portsExpanded}
+          onClick={() => setPortsExpanded((expanded) => !expanded)}
         />
       </div>
-      <div className="section-heading">
-        <div>
-          <h3>{t('overview.quickTitle')}</h3>
-          <span>{t('overview.quickSubtitle')}</span>
-        </div>
-        <Button variant="ghost" type="button" className="text-button" onClick={() => onNavigate('services')}>
-          {t('overview.allServices')} <ChevronRight size={15} />
-        </Button>
-      </div>
-      <div className="service-grid">
-        {services.map((service, index) => {
-          const busy = panelRestarting || Boolean(pendingServices?.has(service.name));
-          const busyLabel = panelRestarting
-            ? t('services.restartingPanel')
-            : busy
-              ? t('services.pendingAction')
-              : undefined;
-
-          return (
-            <ServiceCard
-              key={service.name}
-              service={service}
-              onToggle={() => onToggle(index)}
-              onAction={onAction}
-              notify={notify}
-              busy={busy}
-              busyLabel={busyLabel}
-              controlsDisabled={!panelOnline}
-            />
-          );
-        })}
+      <SectionPanel
+        className="overview-port-details"
+        id={portDetailsId}
+        aria-label={t('overview.metricsPortDetailsTitle')}
+        hidden={!portsExpanded}
+      >
+        {ports ? (
+          portGroups.map(({ label, entries, unavailable }) => (
+            <section
+              key={label}
+              className="overview-port-group"
+              data-unavailable={unavailable || undefined}
+              aria-label={t(label)}
+            >
+              <h3>{t(label)}</h3>
+              {entries.length ? (
+                <ul>
+                  {entries.map(({ module, address }) => (
+                    <li key={module}>
+                      <span>{module}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="overview-port-copy"
+                        aria-label={t('overview.copyPortAddress', { address })}
+                        title={t('overview.copyPortAddress', { address })}
+                        onClick={() => void copyText(t, address, 'label.address', notify)}
+                      >
+                        <code>{address}</code>
+                        <Copy size={12} aria-hidden="true" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>{t('overview.metricsOpenPortsEmpty')}</p>
+              )}
+            </section>
+          ))
+        ) : (
+          <p>{t(panelOnline ? 'overview.chartDataUnavailable' : 'overview.chartPortsOffline')}</p>
+        )}
+      </SectionPanel>
+      <OverviewModulesChart services={services} />
+      <div className="overview-statistics">
+        <OverviewResourceCharts history={ramHistory} chartRef={ramChartRef} />
+        <OverviewInventoryCharts
+          projects={projects}
+          installation={installation}
+          revision={revision}
+          onProjectSettings={onProjectSettings}
+          onOpenBackups={() => onNavigate('backups')}
+        />
       </div>
       <div className="lower-grid">
         <Panel className="activity-panel">

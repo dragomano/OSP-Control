@@ -84,16 +84,10 @@ export const SERVICE_GROUPS: { id: ServiceGroupId; kinds: OsPanelService['kind']
   { id: 'tools', kinds: ['profiler', 'security', 'module'] },
 ];
 
-// Module process memory: gigabytes with one decimal, megabytes below the threshold.
-export const formatRam = (bytes: number): string => {
-  if (bytes <= 0) return '—';
+export const BYTES_PER_MEGABYTE = 1_000_000;
 
-  const gb = bytes / 2 ** 30;
-
-  if (gb >= 1) return `${gb.toFixed(1)} GB`;
-
-  return `${Math.round(bytes / 2 ** 20)} MB`;
-};
+export const formatRam = (bytes: number | null, number: Intl.NumberFormat, unit: string): string =>
+  bytes === null ? '—' : `${number.format(bytes / BYTES_PER_MEGABYTE)} ${unit}`;
 
 export function stripTerminalColors(output: string): string {
   return output.replace(
@@ -110,6 +104,16 @@ export const formatSize = (bytes: number) =>
     : bytes > 1024
       ? `${(bytes / 1024).toFixed(1)} KB`
       : `${bytes} B`;
+
+export function localizedSizeFormatter(lang: string, t: Translator) {
+  const number = new Intl.NumberFormat(localeTag(lang), { maximumFractionDigits: 1 });
+  return (bytes: number) => {
+    if (bytes >= BYTES_PER_MEGABYTE)
+      return `${number.format(bytes / BYTES_PER_MEGABYTE)} ${t('units.megabyte')}`;
+    if (bytes >= 1000) return `${number.format(bytes / 1000)} ${t('units.kilobyte')}`;
+    return `${number.format(bytes)} ${t('units.byte')}`;
+  };
+}
 
 // The media query that switches the sidebar into the icon rail (see narrowWindow in App).
 export const NARROW_WINDOW_QUERY = '(max-width: 1050px)';

@@ -164,8 +164,8 @@ describe('Backups list', () => {
     expect(screen.getByText('OSPanel menu', { selector: '.backup-kind' })).toBeInTheDocument();
     // The fixture timestamp remains in 2023 across time zones; its exact calendar day may vary.
     expect(screen.getAllByText(/2023/)).toHaveLength(4);
-    expect(screen.getByText('1 file · 1024 B')).toBeInTheDocument();
-    expect(screen.getByText('3 files · 4.0 KB')).toBeInTheDocument();
+    expect(screen.getByText('1 file · 1 KB')).toBeInTheDocument();
+    expect(screen.getByText('3 files · 4.1 KB')).toBeInTheDocument();
   });
 
   it('shows the empty note when nothing is saved yet', async () => {

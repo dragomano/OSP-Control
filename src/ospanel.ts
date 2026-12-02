@@ -124,7 +124,21 @@ export type OverviewMetrics = {
   portsOpen: number;
   portsTotal: number;
   portProblems: number;
+  openPorts: ModulePort[];
+  unavailablePorts: ModulePort[];
 };
+
+export type ModulePort = { module: string; address: string };
+
+export type ModuleRamSample = {
+  timestamp: number;
+  bytes: number | null;
+  byModule?: { module: string; bytes: number }[];
+  cpuPercent?: number | null;
+  cpuByModule?: { module: string; percent: number }[];
+};
+
+export type RamHistoryUpdate = { reset: boolean; samples: ModuleRamSample[] };
 
 const mockSnapshot: OsPanelSnapshot = {
   detected: true,
@@ -480,20 +494,34 @@ export async function recoverModuleUpdate(name: string, customPath: string | nul
 
 export async function fetchOverviewMetrics(): Promise<OverviewMetrics> {
   if (!isTauri()) {
-    const running = mockSnapshot.services.filter((item) => item.status === 'running').length;
+    const running = mockSnapshot.services.filter((item) => item.status === 'running');
+    const openPorts = running
+      .filter(({ port }) => /^:\d+$/.test(port))
+      .map(({ name, port }) => ({ module: name, address: `127.0.0.1${port}` }));
 
     return {
-      servicesRunning: running,
+      servicesRunning: running.length,
       servicesTotal: mockSnapshot.services.length,
       projectsTotal: 3,
       ramBytes: 1_280_000_000,
-      portsOpen: 4,
-      portsTotal: 4,
+      portsOpen: openPorts.length,
+      portsTotal: openPorts.length,
       portProblems: 0,
+      openPorts,
+      unavailablePorts: [],
     };
   }
 
   return invoke<OverviewMetrics>('overview_metrics', customPathArgs());
+}
+
+export async function fetchModuleRamHistory(
+  installationPath: string | null,
+  after: number | null,
+): Promise<RamHistoryUpdate> {
+  return isTauri()
+    ? invoke<RamHistoryUpdate>('module_ram_history', { installationPath, after })
+    : { reset: true, samples: [] };
 }
 
 export function openDocumentation(

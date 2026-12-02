@@ -21,7 +21,7 @@ import {
   restoreProjectBackup,
 } from '../../ospanel';
 import { displayProjectDomain } from '../../projectDomain';
-import { formatSize, type Notify, type Service } from '../shared';
+import { localizedSizeFormatter, type Notify, type Service } from '../shared';
 import { Actions, Aura, Button, EmptyState, Field, FormRow, Panel, Select } from '../ui';
 import { BackupExclusions } from '../widgets/BackupExclusions';
 import { PageHeader } from '../widgets/PageHeader';
@@ -81,6 +81,7 @@ export function Backups({
   onRestart?: () => void;
 }) {
   const { t, plural, lang } = useI18n();
+  const formatBackupSize = localizedSizeFormatter(lang, t);
   const moduleUpdates = useModuleUpdates();
   const createLabel = (section: string) => `${t('settings.backupsCreate')} — ${t(section)}`;
   const [backups, setBackups] = useState<BackupEntry[]>([]);
@@ -546,7 +547,7 @@ export function Backups({
                   <span className="backup-kind">{backupKindLabel(item)}</span>
                   <span>
                     {plural('settings.backupsFiles', item.files, {
-                      size: formatSize(item.sizeBytes),
+                      size: formatBackupSize(item.sizeBytes),
                     })}
                   </span>
                 </div>

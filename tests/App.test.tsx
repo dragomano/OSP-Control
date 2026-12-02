@@ -227,7 +227,9 @@ describe('App (browser mode: adapter serves mocks)', () => {
       const t = embeddedDict('en');
       localStorage.setItem('ospanel.lang', 'en');
       const openTemplates = async () => {
-        fireEvent.click(screen.getByRole('button', { name: t['nav.projects'] }));
+        fireEvent.click(
+          within(screen.getByRole('navigation')).getByRole('button', { name: t['nav.projects'] }),
+        );
         fireEvent.click(await screen.findByRole('button', { name: t['starter.title'] }));
       };
       const saveNewStarter = async (id: string) => {
@@ -350,6 +352,25 @@ describe('App (browser mode: adapter serves mocks)', () => {
         'Следите за состоянием модулей и находите проблемы до того, как они помешают работе.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('opens the selected project settings from overview activity', async () => {
+    render(<App />);
+    const openFromActivity = async (domain: string) => {
+      const activity = within(await screen.findByRole('region', { name: 'Активность проектов' }));
+      const summary = (await activity.findByText(domain)).closest('details')?.querySelector('summary');
+      if (!summary) throw new Error('Expected a project activity group');
+      fireEvent.click(summary);
+      fireEvent.click(activity.getByRole('button', { name: domain }));
+      const settings = within(await screen.findByRole('region', { name: 'Настройки проекта' }));
+      expect(settings.getByRole('heading', { name: domain })).toBeVisible();
+    };
+
+    await openFromActivity('landing.test');
+    fireEvent.click(screen.getByRole('button', { name: 'Обзор' }));
+    await openFromActivity('my-shop.test');
+    fireEvent.click(screen.getByRole('button', { name: 'Все проекты' }));
+    expect(await screen.findByRole('button', { name: 'landing.test' })).toBeVisible();
   });
 
   // <html lang> drives screen readers, spellcheck and CSS :lang(): it must track the
@@ -494,7 +515,7 @@ describe('App (browser mode: adapter serves mocks)', () => {
     it('keeps the restart action after creating a project from a starter', async () => {
       const confirm = confirmYes();
       render(<App />);
-      fireEvent.click(screen.getByRole('button', { name: 'Проекты' }));
+      fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Проекты' }));
       fireEvent.click(await screen.findByRole('button', { name: /Новый проект/ }));
 
       fireEvent.change(await screen.findByLabelText('Имя домена'), { target: { value: 'new-site.test' } });
@@ -549,7 +570,7 @@ describe('App (browser mode: adapter serves mocks)', () => {
     it('deletes a project after confirmation and reports the failure', async () => {
       const confirm = confirmYes();
       render(<App />);
-      fireEvent.click(screen.getByRole('button', { name: 'Проекты' }));
+      fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Проекты' }));
 
       const row = await projectRow('my-shop.test');
       fireEvent.click(within(row).getByRole('button', { name: 'Действия' }));
@@ -566,7 +587,7 @@ describe('App (browser mode: adapter serves mocks)', () => {
         path: 'C:\\OSPanel\\home\\renamed.test',
       });
       render(<App />);
-      fireEvent.click(screen.getByRole('button', { name: 'Проекты' }));
+      fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Проекты' }));
       const row = await projectRow('my-shop.test');
       fireEvent.click(within(row).getByRole('button', { name: 'Действия' }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Переименовать домен' }));
@@ -581,7 +602,7 @@ describe('App (browser mode: adapter serves mocks)', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Синхронизировать' }));
       await waitFor(() => expect(ospanelMocks.discoverOsPanel.mock.calls.length).toBe(calls + 1));
       await waitFor(() => expect(screen.getByRole('button', { name: 'Синхронизировать' })).toBeEnabled());
-      fireEvent.click(screen.getByRole('button', { name: 'Проекты' }));
+      fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Проекты' }));
       expect(await projectRow('renamed.test')).toHaveTextContent('C:\\OSPanel\\home\\renamed.test');
       expect(screen.queryByText('my-shop.test', { selector: 'b' })).not.toBeInTheDocument();
     });
@@ -589,7 +610,7 @@ describe('App (browser mode: adapter serves mocks)', () => {
     it('toggles project TLS optimistically and offers the restart', async () => {
       confirmYes();
       render(<App />);
-      fireEvent.click(screen.getByRole('button', { name: 'Проекты' }));
+      fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Проекты' }));
 
       const row = await projectRow('my-shop.test');
       fireEvent.click(within(row).getByRole('button', { name: 'TLS включён' }));
@@ -661,7 +682,7 @@ describe('App (browser mode: adapter serves mocks)', () => {
 
     it('finds the project template editor by its alternate wording and opens it on click', async () => {
       render(<App />);
-      fireEvent.click(screen.getByRole('button', { name: 'Проекты' }));
+      fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Проекты' }));
       fireEvent.click(await screen.findByRole('button', { name: 'my-shop.test' }));
       fireEvent.click(await screen.findByRole('tab', { name: 'Веб-сервер' }));
       const draft = await screen.findByRole('textbox', { name: 'Публичный каталог' });

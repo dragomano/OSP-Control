@@ -11,9 +11,11 @@ import {
   type deleteProject as deleteBrowserProject,
   discoverOsPanel as discoverBrowserPanel,
   fetchOverviewMetrics as fetchBrowserMetrics,
+  type fetchModuleRamHistory as fetchBrowserRamHistory,
   getGlobalProjectEngines as getBrowserGlobalProjectEngines,
   getProjectModuleOptions as getBrowserProjectModuleOptions,
   getProjectSettings as getBrowserProjectSettings,
+  type ModulePort,
   type ModuleUpdate,
   type ModuleUpdateProgress,
   type NodeRelease,
@@ -220,12 +222,68 @@ export async function discoverOsPanel() {
 
 export const fetchOverviewMetrics: typeof fetchBrowserMetrics = async () => {
   const [metrics, { projects, services }] = await Promise.all([fetchBrowserMetrics(), discoverOsPanel()]);
+  const checkedPorts = services.filter(
+    ({ port, status }) => /^:\d+$/.test(port) && (status === 'running' || status === 'warning'),
+  );
+  const openPorts: ModulePort[] = [];
+  const unavailablePorts: ModulePort[] = [];
+  for (const { name, port, status } of checkedPorts) {
+    const results = status === 'running' ? openPorts : unavailablePorts;
+    results.push({ module: name, address: `127.0.0.1${port}` });
+  }
   return {
     ...metrics,
     projectsTotal: projects.length,
     servicesTotal: services.length,
     servicesRunning: services.filter(({ status }) => status === 'running').length,
+    portsOpen: openPorts.length,
+    portsTotal: checkedPorts.length,
+    portProblems: unavailablePorts.length,
+    openPorts,
+    unavailablePorts,
   };
+};
+
+export const fetchModuleRamHistory: typeof fetchBrowserRamHistory = async (installation, after) => {
+  if (!installation) return { reset: true, samples: [] };
+  const interval = 15_000;
+  const last = Math.floor(Date.now() / interval);
+  const known = after === null ? null : after / interval;
+  const reset = known === null || known < last - 240 || known > last;
+  const first = reset || known === null ? last - 240 : known + 1;
+  const samples = Array.from({ length: last - first + 1 }, (_, index) => {
+    const step = first + index;
+    const phase = step % 240;
+    const baseline = phase < 48 ? 440 : phase < 119 ? 730 : phase < 166 ? 1050 : phase < 203 ? 630 : 850;
+    const spike = Math.max(0, 1 - Math.abs(phase - 151) / 12) * 210;
+    const variation = 20 * Math.sin(step * 0.6) + 10 * Math.cos(step * 1.7);
+    const bytes = Math.round((baseline + spike + variation) * 2 ** 20);
+    const database = Math.round(bytes * (0.36 + spike / 1000));
+    const php = Math.round(bytes * (0.31 - spike / 1400));
+    const apache = Math.round(bytes * 0.13);
+    const cpuPercent = Math.max(0, 1 + baseline / 240 + spike / 9 + 1.8 * Math.sin(step * 0.3));
+    const dbCpu = cpuPercent * (0.32 + spike / 1000);
+    const phpCpu = cpuPercent * (0.39 - spike / 1200);
+    const apacheCpu = cpuPercent * 0.15;
+    return {
+      timestamp: step * interval,
+      bytes,
+      cpuPercent,
+      cpuByModule: [
+        { module: 'MySQL-8.4', percent: dbCpu },
+        { module: 'PHP', percent: phpCpu },
+        { module: 'Apache', percent: apacheCpu },
+        { module: 'PostgreSQL-17', percent: cpuPercent - dbCpu - phpCpu - apacheCpu },
+      ],
+      byModule: [
+        { module: 'MySQL-8.4', bytes: database },
+        { module: 'PHP', bytes: php },
+        { module: 'Apache', bytes: apache },
+        { module: 'PostgreSQL-17', bytes: bytes - database - php - apache },
+      ],
+    };
+  });
+  return { reset, samples };
 };
 
 export const getProjectSettings: typeof getBrowserProjectSettings = async (domain) => {

@@ -1,11 +1,14 @@
 //! Services (modules): the discovery snapshot, overview metrics, start/stop and panel restart.
 
 use std::fs;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::path::Path;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CommandError, spawn_failed};
+use crate::module_ram::module_processes_ram;
 use crate::module_removal::{RemovedModule, latest_archives};
 use crate::panel_api::{
     Project, Service, active_profile_settings, api_json, classify_module, dat_field, dat_node_map,
@@ -43,11 +46,25 @@ pub(crate) struct OverviewMetrics {
     ports_open: u32,
     ports_total: u32,
     port_problems: u32,
+    open_ports: Vec<ModulePort>,
+    unavailable_ports: Vec<ModulePort>,
+}
+
+#[derive(Debug, Serialize)]
+struct ModulePort {
+    module: String,
+    address: String,
 }
 
 #[tauri::command]
-pub fn overview_metrics(custom_path: Option<String>) -> Result<OverviewMetrics, CommandError> {
-    let root = resolve_installation(custom_path.as_deref())?;
+pub async fn overview_metrics(custom_path: Option<String>) -> Result<OverviewMetrics, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || collect_overview_metrics(custom_path.as_deref()))
+        .await
+        .map_err(|error| CommandError::new("err.ioFailed").with("detail", error.to_string()))?
+}
+
+fn collect_overview_metrics(custom_path: Option<&str>) -> Result<OverviewMetrics, CommandError> {
+    let root = resolve_installation(custom_path)?;
 
     // While the panel API is silent (panel off) the aggregates are rebuilt from the
     // disk scan instead of staying at their default zeros.
@@ -55,7 +72,7 @@ pub fn overview_metrics(custom_path: Option<String>) -> Result<OverviewMetrics, 
         Some(json) => (
             aggregate_module_metrics(&json, endpoint_is_reachable),
             projects_from_api(&root).len(),
-            module_processes_ram(&root),
+            module_processes_ram(&root).unwrap_or_default(),
         ),
         None => {
             // Offline: cheap disk aggregates, no process-table walk for the RAM sum.
@@ -69,9 +86,11 @@ pub fn overview_metrics(custom_path: Option<String>) -> Result<OverviewMetrics, 
         services_total: agg.total,
         projects_total: projects_total as u32,
         ram_bytes,
-        ports_open: agg.ports_open,
+        ports_open: agg.open_ports.len() as u32,
         ports_total: agg.ports_total,
-        port_problems: agg.problems,
+        port_problems: agg.unavailable_ports.len() as u32,
+        open_ports: agg.open_ports,
+        unavailable_ports: agg.unavailable_ports,
     })
 }
 
@@ -79,9 +98,9 @@ pub fn overview_metrics(custom_path: Option<String>) -> Result<OverviewMetrics, 
 struct ModuleAggregates {
     running: u32,
     total: u32,
-    ports_open: u32,
+    open_ports: Vec<ModulePort>,
+    unavailable_ports: Vec<ModulePort>,
     ports_total: u32,
-    problems: u32,
 }
 
 // Aggregate counters over the /getmodules JSON. Endpoint reachability is injected
@@ -89,14 +108,14 @@ struct ModuleAggregates {
 // Each module listens on its own IP: endpoints (ip:port) are counted per module.
 fn aggregate_module_metrics(
     json: &serde_json::Value,
-    endpoint_reachable: impl Fn(&str, u16) -> bool,
+    endpoint_reachable: impl Fn(SocketAddr) -> bool,
 ) -> ModuleAggregates {
     let mut agg = ModuleAggregates::default();
     let Some(modules) = dat_node_map(json) else {
         return agg;
     };
 
-    for (_name, node) in modules {
+    for (name, node) in modules {
         agg.total += 1;
         let Some(fields) = dat_node_map(node) else { continue };
         let enabled = fields
@@ -119,18 +138,19 @@ fn aggregate_module_metrics(
         let Some(port) = port else { continue };
 
         agg.ports_total += 1;
-        // ip may be empty or "auto" — in both cases it is the local loopback.
+        // Auto, empty and unparseable addresses use the local loopback.
         let ip = settings
             .and_then(|settings| dat_field(settings, "ip"))
-            .map(dat_string_value)
-            .filter(|value| !value.is_empty() && value != "auto")
-            .unwrap_or_else(|| "127.0.0.1".into());
-        if endpoint_reachable(&ip, port) {
-            agg.ports_open += 1;
-        }
+            .and_then(|value| dat_string_value(value).parse().ok())
+            .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        let address = SocketAddr::new(ip, port);
+        let results =
+            if endpoint_reachable(address) { &mut agg.open_ports } else { &mut agg.unavailable_ports };
+        results.push(ModulePort { module: name.to_owned(), address: address.to_string() });
     }
 
-    agg.problems = agg.ports_total - agg.ports_open;
+    agg.open_ports.sort_by(|left, right| left.module.cmp(&right.module));
+    agg.unavailable_ports.sort_by(|left, right| left.module.cmp(&right.module));
     agg
 }
 
@@ -155,84 +175,8 @@ fn aggregate_scan_metrics(services: &[crate::offline::ScanService]) -> ModuleAgg
 
 // Whether the ip:port TCP address is being listened on. OSPanel modules each live
 // on their own IP in 127.0.0.0/8, so we check the address from the module's profile.
-fn endpoint_is_reachable(ip: &str, port: u16) -> bool {
-    use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
-    use std::time::Duration;
-
-    // An unparseable address counts as the local loopback.
-    let addr = ip.parse::<IpAddr>().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
-
-    TcpStream::connect_timeout(&SocketAddr::new(addr, port), Duration::from_millis(700)).is_ok()
-}
-
-// Total memory (working set) of module processes: those whose exe lives
-// under <root>\modules\. Unreachable processes are skipped.
-#[cfg(windows)]
-fn module_processes_ram(root: &Path) -> u64 {
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::ProcessStatus::{
-        EnumProcesses, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
-    };
-    use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
-    };
-    use windows::core::PWSTR;
-
-    // canonicalize adds the \\?\ prefix — process paths do not have it.
-    let modules_dir = fs::canonicalize(root.join("modules")).ok();
-    let Some(prefix) = modules_dir
-        .as_ref()
-        .and_then(|path| path.to_str())
-        .map(|path| path.trim_start_matches(r"\\?\").to_ascii_lowercase())
-        .filter(|prefix| !prefix.is_empty())
-    else {
-        return 0;
-    };
-
-    let mut pids = [0u32; 4096];
-    let mut returned = 0u32;
-    unsafe {
-        if EnumProcesses(pids.as_mut_ptr(), std::mem::size_of_val(&pids) as u32, &mut returned).is_err() {
-            return 0;
-        }
-    }
-    let count = (returned as usize).min(pids.len()) / std::mem::size_of::<u32>();
-
-    let mut total = 0u64;
-    for &pid in &pids[..count] {
-        if pid == 0 {
-            continue;
-        }
-        unsafe {
-            let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-                continue;
-            };
-            let mut ram = 0u64;
-            let mut path_buf = [0u16; 1024];
-            let mut len = path_buf.len() as u32;
-            if QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(path_buf.as_mut_ptr()), &mut len)
-                .is_ok()
-            {
-                let path = String::from_utf16_lossy(&path_buf[..len as usize]).to_ascii_lowercase();
-                if path.starts_with(&prefix) {
-                    let mut counters = PROCESS_MEMORY_COUNTERS::default();
-                    if GetProcessMemoryInfo(handle, &mut counters, std::mem::size_of_val(&counters) as u32)
-                        .is_ok()
-                    {
-                        ram = counters.WorkingSetSize as u64;
-                    }
-                }
-            }
-            let _ = CloseHandle(handle);
-            total += ram;
-        }
-    }
-    total
-}
-
-#[cfg(not(windows))]
-fn module_processes_ram(_root: &Path) -> u64 {
-    0
+fn endpoint_is_reachable(address: SocketAddr) -> bool {
+    TcpStream::connect_timeout(&address, Duration::from_millis(700)).is_ok()
 }
 
 #[tauri::command]
@@ -677,11 +621,16 @@ mod tests {
 
         // Each module has its own IP, so the shared port 80 is two endpoints;
         // Bind's "0" is not checked; Redis is disabled — not counted.
-        let agg = aggregate_module_metrics(&json, |ip, port| ip == "127.0.1.11" && port == 80);
+        let apache: SocketAddr = "127.0.1.11:80".parse().unwrap();
+        let agg = aggregate_module_metrics(&json, |address| address == apache);
         assert_eq!(agg.total, 5);
         assert_eq!(agg.running, 4);
         assert_eq!(agg.ports_total, 3);
-        assert_eq!(agg.ports_open, 1);
-        assert_eq!(agg.problems, 2);
+        assert_eq!(agg.open_ports.len(), 1);
+        assert_eq!(agg.open_ports[0].module, "Apache");
+        assert_eq!(agg.open_ports[0].address, "127.0.1.11:80");
+        assert_eq!(agg.unavailable_ports.len(), 2);
+        assert_eq!(agg.unavailable_ports[1].module, "Nginx");
+        assert_eq!(agg.unavailable_ports[1].address, "127.0.1.12:80");
     }
 }
