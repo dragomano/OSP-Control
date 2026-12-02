@@ -541,7 +541,7 @@ export function Backups({
           <div className="backup-list">
             {visibleBackups.map((item) => (
               <div className="backup-row" key={item.id}>
-                <div>
+                <div className="backup-details">
                   <b>{formatWhen(item)}</b>
                   <span className="backup-kind">{backupKindLabel(item)}</span>
                   <span>
@@ -551,23 +551,21 @@ export function Backups({
                   </span>
                 </div>
                 <Actions className="row-actions">
-                  <Aura variant="rainbow">
-                    <Button
-                      type="button"
-                      className="secondary-button"
-                      disabled={
-                        disabled ||
-                        (item.kind === 'module' &&
-                          services.some(({ name }) => name.toLowerCase() === item.subject?.toLowerCase()))
-                      }
-                      onClick={() => void restoreFromBackup(item)}
-                    >
-                      {t('settings.backupsRestore')}
-                    </Button>
-                  </Aura>
                   <Button
                     type="button"
-                    className="secondary-button"
+                    className="secondary-button backup-restore"
+                    disabled={
+                      disabled ||
+                      (item.kind === 'module' &&
+                        services.some(({ name }) => name.toLowerCase() === item.subject?.toLowerCase()))
+                    }
+                    onClick={() => void restoreFromBackup(item)}
+                  >
+                    {t('settings.backupsRestore')}
+                  </Button>
+                  <Button
+                    type="button"
+                    className="secondary-button backup-open-folder"
                     disabled={disabled}
                     onClick={() => void openBackupFolder()}
                   >
@@ -576,7 +574,7 @@ export function Backups({
                   <Aura variant="dual" tone="error">
                     <Button
                       type="button"
-                      className="secondary-button"
+                      className="secondary-button backup-delete"
                       disabled={disabled}
                       onClick={() => void deleteFromBackup(item)}
                     >

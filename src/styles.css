@@ -2273,20 +2273,41 @@ button {
   font-size: 10px;
   display: block;
 }
-.backup-row span {
+.backup-details > span {
   font-size: 9px;
   color: var(--muted);
   display: block;
   margin-top: 3px;
 }
 /* A copy of an item (config/DB/project) — accent caption above the size. */
-.backup-row span.backup-kind {
+.backup-details > .backup-kind {
   color: var(--accent);
 }
 /* Three action buttons in a row — they wrap so they stay inside the card. */
 .backup-row .row-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+.backup-row .row-actions .secondary-button::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  flex: none;
+  background: currentColor;
+  mask: var(--backup-action-icon) center / contain no-repeat;
+}
+.backup-row .row-actions .secondary-button.backup-restore {
+  --backup-action-icon: url("@fortawesome/fontawesome-free/svgs/solid/clock-rotate-left.svg");
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+}
+.backup-row .row-actions .secondary-button.backup-restore:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
+}
+.backup-open-folder {
+  --backup-action-icon: url("@fortawesome/fontawesome-free/svgs/solid/folder-open.svg");
+}
+.backup-delete {
+  --backup-action-icon: url("@fortawesome/fontawesome-free/svgs/solid/trash-can.svg");
 }
 /* The "subject picker + button" row in DB and project backup creation blocks. */
 .backup-actions {
