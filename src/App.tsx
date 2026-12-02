@@ -1114,7 +1114,11 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
   }, []);
 
   const title = t(`nav.${page}`);
-  const panelLabel = !snapshot?.detected ? t('nav.offline') : (snapshot.version ?? t('nav.versionUnknown'));
+  const panelLabel = !snapshot?.detected
+    ? t('nav.offline')
+    : snapshot.version
+      ? `v${snapshot.version.replace(/^v/i, '')}`
+      : t('nav.versionUnknown');
   const openPanelDir = async () => {
     try {
       await openPanelFolder();

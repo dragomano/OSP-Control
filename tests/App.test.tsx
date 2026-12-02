@@ -52,12 +52,15 @@ describe('desktop documentation', () => {
     vi.restoreAllMocks();
   });
 
-  it.each(['6.4.6', null])('passes the detected version %s from help and the daily tip', async (version) => {
+  it.each([
+    ['6.4.6', 'v6.4.6'],
+    [null, 'Version unknown'],
+  ])('formats the label for %s and passes the raw version to help', async (version, label) => {
     const discovery = await ospanelMocks.state.real?.();
     if (!discovery) throw new Error('Demo snapshot unavailable');
     ospanelMocks.discoverOsPanel.mockResolvedValueOnce({ ...discovery, version });
     render(<App />);
-    await screen.findByText(version ?? 'Version unknown');
+    expect(await screen.findByText(label, { selector: '.workspace-switcher span' })).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'OSPanel documentation' }));
     fireEvent.click(screen.getByRole('button', { name: 'Open documentation' }));

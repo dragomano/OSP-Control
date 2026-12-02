@@ -85,7 +85,7 @@ describe('OSPanel startup', () => {
     expect(mocks.discoverOsPanel).not.toHaveBeenCalled();
     await act(async () => ready(true));
     expect(mocks.discoverOsPanel).toHaveBeenCalledOnce();
-    expect(await screen.findByText('6.0.0')).toBeVisible();
+    expect(await screen.findByText('v6.0.0')).toBeVisible();
     expect(screen.queryByText(/The OSPanel path is not set/)).not.toBeInTheDocument();
   });
 
