@@ -886,8 +886,9 @@ mod tests {
     }
 
     fn sample(id: &str) -> Document {
-        let mut doc = defaults().unwrap().into_iter().find(|doc| doc.manifest.id == "php").unwrap();
+        let mut doc = load("php").unwrap();
         doc.manifest.id = id.into();
+        doc.builtin = false;
         doc
     }
 
@@ -902,7 +903,7 @@ mod tests {
 
     #[test]
     fn shipped_packages_validate_and_omit_absent_optional_sections() {
-        for doc in defaults().unwrap() {
+        for doc in builtins().unwrap().into_iter().chain(defaults().unwrap()) {
             validate(&doc).unwrap();
             let manifest = serde_json::to_value(&doc).unwrap()["manifest"].clone();
             // The editor reads an absent section as "disabled"; a null value made
@@ -988,7 +989,7 @@ mod tests {
         // The current revision still saves.
         save_at(&dir.0, &older).unwrap();
 
-        for id in ["empty", "static"] {
+        for id in ["empty", "static", "php", "node"] {
             assert_eq!(save_at(&dir.0, &sample(id)).unwrap_err().code, "err.projectTemplateInvalid");
         }
         // A folder may be created without a prior revision; a missing one cannot be deleted blindly.
@@ -1009,22 +1010,28 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_shipped_package_or_its_folder_does_not_restore_it() {
+    fn removing_an_external_package_or_catalog_leaves_builtins_available() {
         let dir = Dir::new("remove-shipped");
         let catalog = dir.0.join("starters");
         fs::create_dir(&catalog).unwrap();
-        save_at(&catalog, &sample("php")).unwrap();
+        save_at(&catalog, &sample("example-php")).unwrap();
+        for id in ["php", "node"] {
+            // Upgrades can leave older copies in the external catalog.
+            fs::create_dir(catalog.join(id)).unwrap();
+            fs::write(catalog.join(id).join("starter.json"), "{oops").unwrap();
+            assert!(load_at(&catalog, id).unwrap().builtin);
+        }
         assert_eq!(list_at(&catalog).unwrap().len(), 1);
-        assert!(load_at(&catalog, "php").is_ok());
+        assert!(!load_at(&catalog, "example-php").unwrap().builtin);
 
-        fs::remove_dir_all(catalog.join("php")).unwrap();
+        fs::remove_dir_all(catalog.join("example-php")).unwrap();
         assert!(list_at(&catalog).unwrap().is_empty());
-        assert!(load_at(&catalog, "php").is_err());
+        assert!(load_at(&catalog, "example-php").is_err());
 
-        fs::remove_dir(&catalog).unwrap();
+        fs::remove_dir_all(&catalog).unwrap();
         assert!(list_at(&catalog).unwrap().is_empty());
-        assert!(load_at(&catalog, "php").is_err());
-        for id in ["empty", "static"] {
+        assert!(load_at(&catalog, "example-php").is_err());
+        for id in ["empty", "static", "php", "node"] {
             assert!(load_at(&catalog, id).unwrap().builtin);
         }
         assert!(!catalog.exists());

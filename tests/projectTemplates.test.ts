@@ -2,7 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  BUILTIN_STARTERS,
   compatibleStarterPhpEngines,
+  DEFAULT_STARTERS,
   PROJECT_TEMPLATES,
   preferredTemplateEngine,
   projectTemplate,
@@ -25,18 +27,15 @@ describe('project template catalog', () => {
     expect(compatibleStarterPhpEngines(projectTemplate('smf'), installed)).toEqual(installed);
   });
 
-  it('keeps built-in templates minimal and external starters complete', () => {
-    expect(PROJECT_TEMPLATES.map((template) => template.id)).toEqual([
-      'empty',
-      'static',
-      'php',
+  it('groups the starter packages and keeps scaffold paths safe and unique', () => {
+    expect(BUILTIN_STARTERS.map(({ manifest }) => manifest.id)).toEqual(['empty', 'static', 'php', 'node']);
+    expect(DEFAULT_STARTERS.map(({ manifest }) => manifest.id)).toEqual([
       'laravel',
       'wordpress',
       'smf',
       'symfony',
       'flarum',
       'bitrix',
-      'node',
       'vitepress',
     ]);
     for (const template of PROJECT_TEMPLATES) {
@@ -58,14 +57,17 @@ describe('project template catalog', () => {
     expect(starterFilePaths(template, 'es')).not.toContain('docs/ru/index.md');
   });
 
-  it.each(['php', 'node', 'laravel', 'wordpress', 'flarum', 'vitepress'])(
+  it.each(['static', 'php', 'node', 'laravel', 'wordpress', 'flarum', 'vitepress'])(
     'keeps commands and substitutions consistent in every %s document translation',
     (kind) => {
-      const source = readFileSync(`src-tauri/resources/starters/${kind}/docs/en.md`, 'utf8');
+      const assets = projectTemplate(kind).starter?.assets ?? {};
+      const source = assets['docs/en.md'];
+      expect(source).toBeTruthy();
       const tokens = (text: string, pattern: RegExp) =>
         [...text.matchAll(pattern)].map((match) => match[0]).sort();
       for (const language of ['ru', 'uk', 'be', 'es']) {
-        const translated = readFileSync(`src-tauri/resources/starters/${kind}/docs/${language}.md`, 'utf8');
+        const translated = assets[`docs/${language}.md`];
+        expect(translated).toBeTruthy();
         expect(tokens(translated, /__[A-Z_]+__/g)).toEqual(tokens(source, /__[A-Z_]+__/g));
         expect(tokens(translated, /`[^`]+`/g)).toEqual(tokens(source, /`[^`]+`/g));
         expect(translated).not.toBe(source);
@@ -73,34 +75,17 @@ describe('project template catalog', () => {
     },
   );
 
-  it('keeps commands and substitutions consistent in the static document translations', () => {
-    const source = readFileSync('src-tauri/resources/builtin-starters/static/docs/en.md', 'utf8');
-    const tokens = (text: string, pattern: RegExp) =>
-      [...text.matchAll(pattern)].map((match) => match[0]).sort();
-    for (const language of ['ru', 'uk', 'be', 'es']) {
-      const translated = readFileSync(
-        `src-tauri/resources/builtin-starters/static/docs/${language}.md`,
-        'utf8',
-      );
-      expect(tokens(translated, /__[A-Z_]+__/g)).toEqual(tokens(source, /__[A-Z_]+__/g));
-      expect(tokens(translated, /`[^`]+`/g)).toEqual(tokens(source, /`[^`]+`/g));
-      expect(translated).not.toBe(source);
-    }
-  });
-
   it.each(['en', 'ru', 'uk', 'be', 'es'])(
     'generates syntactically valid Node.js in %s without installing dependencies',
     (language) => {
-      const messages = projectTemplate('node').starter?.manifest.messages;
-      const ready = starterText(messages?.NODE_READY_JSON, language);
-      const listening = starterText(messages?.NODE_LISTENING_JSON, language);
+      const starter = projectTemplate('node').starter;
+      if (!starter) throw new Error('Missing Node.js starter');
+      const ready = starterText(starter.manifest.messages.NODE_READY_JSON, language);
+      const listening = starterText(starter.manifest.messages.NODE_LISTENING_JSON, language);
       expect(ready).toBeTruthy();
       expect(listening).toContain('{url}');
-      const source = readFileSync('src-tauri/resources/starters/node/files/server.mjs', 'utf8').replace(
-        /__PORT__/g,
-        '4321',
-      );
-      const localized = source
+      const localized = starter.assets['files/server.mjs']
+        .replace(/__PORT__/g, '4321')
         .replace('__NODE_READY_JSON__', JSON.stringify(ready))
         .replace('__NODE_LISTENING_JSON__', JSON.stringify(listening));
       expect(localized).not.toMatch(/__[A-Z_]+__/);

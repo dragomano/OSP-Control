@@ -146,6 +146,26 @@ describe('make-portable.mjs', () => {
     expect(await exists(path.join(stale, 'docs', 'old.html'))).toBe(false);
   });
 
+  it('skips external copies of built-in starters left in an incremental build', async () => {
+    const { release, out } = await workspace([
+      exeName,
+      'starters/node/starter.json',
+      'starters/php/starter.json',
+      'starters/example-starter/starter.json',
+    ]);
+    const portableStarters = path.join(out, `OSP_Control_${version}_x64`, 'starters');
+    await mkdir(path.join(portableStarters, 'php'), { recursive: true });
+
+    await makePortable([release, out, 'x64']);
+
+    expect(await readdir(portableStarters)).toEqual(['example-starter']);
+    expect((await readdir(path.join(release, 'starters'))).sort()).toEqual([
+      'example-starter',
+      'node',
+      'php',
+    ]);
+  });
+
   it('warns about missing dictionaries but still assembles the folder', async () => {
     const { release, out } = await workspace([exeName]);
 

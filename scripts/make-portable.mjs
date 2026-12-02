@@ -171,8 +171,15 @@ try {
     hasLocales = false;
   }
   if (hasLocales) await cp(localesSource, path.join(staging, 'locales'), { recursive: true });
+  // Tauri's resource copy can leave old external packages in an incremental build.
+  const builtinIds = new Set(
+    await readdir(path.join(repoRoot, 'src-tauri', 'resources', 'builtin-starters')),
+  );
   try {
-    await cp(startersSource, path.join(staging, 'starters'), { recursive: true });
+    await cp(startersSource, path.join(staging, 'starters'), {
+      recursive: true,
+      filter: (source) => path.dirname(source) !== startersSource || !builtinIds.has(path.basename(source)),
+    });
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     starters = false;

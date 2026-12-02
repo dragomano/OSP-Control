@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProjectStartersWorkspace } from '../src/components/pages/ProjectStartersWorkspace';
 import { embeddedDict, I18nContext, makeTranslator } from '../src/i18n';
-import { DEFAULT_STARTERS } from '../src/projectTemplates';
+import { BUILTIN_STARTERS, DEFAULT_STARTERS } from '../src/projectTemplates';
 
 const mocks = vi.hoisted(() => ({
   listProjectStarters: vi.fn(),
@@ -48,14 +48,25 @@ const renderWorkspace = () => {
   return { notify, onClose };
 };
 
+const editablePhpEntry = () => {
+  const document = structuredClone(BUILTIN_STARTERS.find((doc) => doc.manifest.id === 'php'));
+  if (!document) throw new Error('Missing built-in PHP starter');
+  document.manifest.id = 'example-php';
+  document.manifest.name = { en: 'Example PHP application' };
+  document.builtin = false;
+  document.revision = 'example-revision';
+  return { id: document.manifest.id, document, error: null };
+};
+
 describe('ProjectStartersWorkspace', () => {
   it('lists built-in templates as read-only and shipped starters as editable', async () => {
     renderWorkspace();
-    expect(await screen.findByText('PHP application')).toBeVisible();
     expect(screen.getByText('Built-in templates')).toBeVisible();
-    expect(screen.getByText('Empty project')).toBeVisible();
-    // Empty and static are shown, but never as selectable editable rows.
-    expect(screen.queryByRole('button', { name: 'Empty project' })).toBeNull();
+    expect(await screen.findByRole('button', { name: /Laravel/ })).toBeVisible();
+    for (const name of ['Empty project', 'Static site', 'PHP application', 'Node.js application']) {
+      expect(screen.getByRole('button', { name: `Duplicate ${name}` })).toBeVisible();
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
   });
 
   it('omits shipped starters that are missing from the catalog', async () => {
@@ -65,14 +76,16 @@ describe('ProjectStartersWorkspace', () => {
     await waitFor(() => expect(mocks.listProjectStarters).toHaveBeenCalled());
     expect(screen.getByText('Empty project')).toBeVisible();
     expect(screen.getByText('Static site')).toBeVisible();
-    expect(screen.queryByText('PHP application')).not.toBeInTheDocument();
+    expect(screen.getByText('PHP application')).toBeVisible();
+    expect(screen.getByText('Node.js application')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Laravel/ })).not.toBeInTheDocument();
   });
 
   it('duplicates a built-in package with editable assets and settings', async () => {
     renderWorkspace();
-    fireEvent.click(screen.getByRole('button', { name: 'Duplicate Static site' }));
-    fireEvent.change(await screen.findByLabelText('Template ID'), { target: { value: 'example-site' } });
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Example site' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate PHP application' }));
+    fireEvent.change(await screen.findByLabelText('Template ID'), { target: { value: 'example-php' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Example PHP application' } });
     fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
     fireEvent.change(screen.getByLabelText('Editable project configuration files'), {
       target: { value: 'public/settings.ini' },
@@ -81,8 +94,8 @@ describe('ProjectStartersWorkspace', () => {
     await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
     expect(mocks.saveProjectStarter.mock.calls[0][0]).toMatchObject({
       builtin: false,
-      assets: { 'files/public/index.html': expect.any(String) },
-      manifest: { id: 'example-site', applicationFiles: ['public/settings.ini'] },
+      assets: { 'files/public/index.php': expect.any(String) },
+      manifest: { id: 'example-php', php: true, applicationFiles: ['public/settings.ini'] },
     });
   });
 
@@ -137,23 +150,21 @@ describe('ProjectStartersWorkspace', () => {
   it('reports a broken user folder without dropping the rest of the catalog', async () => {
     mocks.listProjectStarters.mockResolvedValue([
       { id: 'broken', document: null, error: { code: 'err.projectTemplateInvalid' } },
-      { id: 'php', document: DEFAULT_STARTERS.find((doc) => doc.manifest.id === 'php'), error: null },
+      editablePhpEntry(),
     ]);
     renderWorkspace();
-    await screen.findByText('PHP application');
+    expect(await screen.findByRole('button', { name: /Example PHP application/ })).toBeVisible();
     expect(screen.getByText('broken')).toBeVisible();
   });
 
   it('opens a starter whose install section arrived as an explicit null', async () => {
-    const base = DEFAULT_STARTERS.find((doc) => doc.manifest.id === 'php');
-    if (!base) throw new Error('the php starter is missing from the shipped defaults');
-    const php = structuredClone(base);
+    const entry = editablePhpEntry();
     // Rust serializes an absent optional section as null in older documents.
-    php.manifest.install = null as unknown as undefined;
-    mocks.listProjectStarters.mockResolvedValue([{ id: 'php', document: php, error: null }]);
+    entry.document.manifest.install = null as unknown as undefined;
+    mocks.listProjectStarters.mockResolvedValue([entry]);
     renderWorkspace();
-    fireEvent.click(await screen.findByRole('button', { name: /PHP application/ }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'PHP application' })).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: /Example PHP application/ }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Example PHP application' })).toBeVisible();
     expect(screen.getByRole('tab', { name: 'Install' })).toBeVisible();
   });
 
@@ -167,38 +178,40 @@ describe('ProjectStartersWorkspace', () => {
   });
 
   it('edits the manifest fields and saves through the adapter', async () => {
+    mocks.listProjectStarters.mockResolvedValue([editablePhpEntry()]);
     const { notify } = renderWorkspace();
-    fireEvent.click(await screen.findByRole('button', { name: /PHP application/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Example PHP application/ }));
     const name = (await screen.findByLabelText('Name')) as HTMLInputElement;
     fireEvent.change(name, { target: { value: 'My PHP starter' } });
     await waitFor(() => expect(name.value).toBe('My PHP starter'));
-    // A new template has no revision until the first save; the id becomes editable too.
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
     expect(notify).toHaveBeenCalledWith('Template saved');
   });
 
   it('switches to the web server tab and keeps per-engine configs separate', async () => {
+    mocks.listProjectStarters.mockResolvedValue([editablePhpEntry()]);
     renderWorkspace();
-    fireEvent.click(await screen.findByRole('button', { name: /PHP application/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Example PHP application/ }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Web server' }));
-    // The shipped php starter defines no web server configs: an empty state offers
+    // The PHP starter defines no web server configs: an empty state offers
     // to create one, and after creation the engine file editor appears.
     expect(screen.getByText(/No configuration for this web server/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Create configuration' }));
-    expect(screen.getByText(/\.osp\/nginx\/php\.conf/)).toBeInTheDocument();
+    expect(screen.getByText(/\.osp\/nginx\/example-php\.conf/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'starter.json' }));
     expect(screen.getByLabelText('starter.json')).toBeVisible();
   });
 
   it('edits the install section: enable, texts and the composer command', async () => {
+    mocks.listProjectStarters.mockResolvedValue([editablePhpEntry()]);
     renderWorkspace();
-    fireEvent.click(await screen.findByRole('button', { name: /PHP application/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Example PHP application/ }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Install' }));
-    // The shipped php starter has no install section: the tab starts switched off.
+    // The PHP starter has no install section: the tab starts switched off.
     fireEvent.click(screen.getByRole('button', { name: 'Add install section' }));
     const buttonField = await screen.findByLabelText('Install button');
-    expect(buttonField).toHaveValue('PHP application');
+    expect(buttonField).toHaveValue('Example PHP application');
     expect(screen.queryByLabelText('Composer package (create-project)')).toBeNull();
     fireEvent.change(buttonField, { target: { value: 'Install application' } });
     fireEvent.click(screen.getByRole('tab', { name: 'Engine' }));

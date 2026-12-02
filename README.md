@@ -11,7 +11,7 @@ OSP Control is an unofficial Windows desktop companion for OSPanel 6. It brings 
 ## Getting started
 
 1. Download the portable ZIP for your architecture from [Releases](https://github.com/dragomano/OSP-Control/releases).
-2. Extract the entire folder to a writable location and run `osp-control.exe`. The translations, starter packages and offline documentation are in `locales/`, `starters/` and `docs/` beside it.
+2. Extract the entire folder to a writable location and run `osp-control.exe`. The translations, external starter packages and offline documentation are in `locales/`, `starters/` and `docs/` beside it.
 3. Select your OSPanel installation in the application settings. Start OSPanel to load current project and module states.
 
 The application requires Windows, OSPanel 6 and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). No installer is provided.
@@ -32,7 +32,7 @@ Preferences and project tags are stored in `settings.toml` next to the executabl
 
 English, Russian, Ukrainian, Belarusian and Spanish are included. You can edit the JSON files in `locales/` or add a language there using `en.json` as a template: set `lang.name` and `lang.code` to the language name and filename code. Changes are loaded when the window regains focus or when translations are reloaded in settings. Missing translations fall back to English.
 
-To remove an interface language or a project starter, delete its JSON file in `locales/` or its package folder in `starters/` in File Explorer. After restarting, the app lists the resources still installed. English, Empty project and Static site are built into the executable and are always available. To recover a removed file or package, copy it back from the portable archive.
+To remove an external interface language or project starter, delete its JSON file in `locales/` or its package folder in `starters/` in File Explorer. After restarting, the app lists the resources still installed. English and the Empty project, Static site, PHP application and Node.js application templates are built into the executable and are always available. To recover a removed file or package, copy it back from the portable archive.
 
 The help button, quick search and daily tips open the offline OSPanel guide in a separate window. The app selects an archive for the detected OSPanel version when applicable and opens `latest` when the version is unknown. The toolbar lets you search and switch the language or version. If the local guide is unavailable, the app opens the official wiki in your default browser. Module and add-on documentation shortcuts use the links in the `[docs]` section of their respective `module.ini` and `addon.ini` files.
 
