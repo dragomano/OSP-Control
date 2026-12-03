@@ -320,7 +320,7 @@ describe('Projects tag cleanup', () => {
 });
 
 describe('Projects row menu', () => {
-  it('opens the selected project console immediately after the browser entry', async () => {
+  it('opens the selected project console from the row menu and workspace header', async () => {
     const notify = vi.fn<Notify>();
     mocks.openProjectConsole.mockResolvedValue(undefined);
     const domain = 'xn--caf-dma.test';
@@ -333,6 +333,13 @@ describe('Projects row menu', () => {
     fireEvent.click(consoleItem);
     await waitFor(() => expect(notify).toHaveBeenCalledWith('OSP console opened for café.test'));
     expect(mocks.openProjectConsole).toHaveBeenCalledExactlyOnceWith(domain);
+
+    fireEvent.click(screen.getByRole('button', { name: 'café.test' }));
+    const terminal = await screen.findByRole('button', { name: 'Open terminal' });
+    expect(terminal.previousElementSibling).toHaveTextContent('Open folder');
+    fireEvent.click(terminal);
+    await waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
+    expect(mocks.openProjectConsole).toHaveBeenNthCalledWith(2, domain);
   });
 
   it('reports a console launch failure without a success notification', async () => {

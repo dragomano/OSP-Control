@@ -191,6 +191,265 @@
       }
     },
     "createProject": "laravel/laravel",
+    "projectVariants": {
+      "label": {
+        "en": "Laravel starter kit",
+        "ru": "Стартовый набор Laravel",
+        "uk": "Стартовий набір Laravel",
+        "be": "Стартавы камплект Laravel",
+        "es": "Kit de inicio de Laravel"
+      },
+      "baseLabel": {
+        "en": "No starter kit",
+        "ru": "Без стартового набора",
+        "uk": "Без стартового набору",
+        "be": "Без стартавага камплекта",
+        "es": "Sin kit de inicio"
+      },
+      "items": [
+        {
+          "package": "laravel/react-starter-kit",
+          "label": "React",
+          "repository": "https://github.com/laravel/react-starter-kit",
+          "hint": {
+            "en": "After installation, run npm install and npm run build in the project root.",
+            "ru": "После установки выполните npm install и npm run build в корне проекта.",
+            "uk": "Після встановлення виконайте npm install і npm run build у корені проєкту.",
+            "be": "Пасля ўсталявання выканайце npm install і npm run build у корані праекта.",
+            "es": "Tras instalar, ejecuta npm install y npm run build en la raíz del proyecto."
+          }
+        },
+        {
+          "package": "laravel/vue-starter-kit",
+          "label": "Vue",
+          "repository": "https://github.com/laravel/vue-starter-kit",
+          "hint": {
+            "en": "After installation, run npm install and npm run build in the project root.",
+            "ru": "После установки выполните npm install и npm run build в корне проекта.",
+            "uk": "Після встановлення виконайте npm install і npm run build у корені проєкту.",
+            "be": "Пасля ўсталявання выканайце npm install і npm run build у корані праекта.",
+            "es": "Tras instalar, ejecuta npm install y npm run build en la raíz del proyecto."
+          }
+        },
+        {
+          "package": "laravel/livewire-starter-kit",
+          "label": "Livewire",
+          "repository": "https://github.com/laravel/livewire-starter-kit",
+          "hint": {
+            "en": "After installation, run npm install and npm run build in the project root.",
+            "ru": "После установки выполните npm install и npm run build в корне проекта.",
+            "uk": "Після встановлення виконайте npm install і npm run build у корені проєкту.",
+            "be": "Пасля ўсталявання выканайце npm install і npm run build у корані праекта.",
+            "es": "Tras instalar, ejecuta npm install y npm run build en la raíz del proyecto."
+          }
+        },
+        {
+          "package": "laravel/svelte-starter-kit",
+          "label": "Svelte",
+          "repository": "https://github.com/laravel/svelte-starter-kit",
+          "hint": {
+            "en": "After installation, run npm install and npm run build in the project root.",
+            "ru": "После установки выполните npm install и npm run build в корне проекта.",
+            "uk": "Після встановлення виконайте npm install і npm run build у корені проєкту.",
+            "be": "Пасля ўсталявання выканайце npm install і npm run build у корані праекта.",
+            "es": "Tras instalar, ejecuta npm install y npm run build en la raíz del proyecto."
+          }
+        },
+        {
+          "package": "statamic/statamic",
+          "label": "Statamic",
+          "repository": "https://github.com/statamic/statamic"
+        },
+        {
+          "package": "cachethq/cachet",
+          "label": "Cachet",
+          "repository": "https://github.com/cachethq/cachet"
+        },
+        {
+          "package": "oseughu/svelte-starter-kit",
+          "label": "Svelte",
+          "repository": "https://github.com/oseughu/svelte-starter-kit"
+        },
+        {
+          "package": "devdojo/wave",
+          "label": "Wave",
+          "repository": "https://github.com/thedevdojo/wave",
+          "hint": {
+            "en": "With the database configured, run php artisan db:seed. Then run npm install and npm run build in the project root.",
+            "ru": "После настройки базы данных выполните php artisan db:seed. Затем выполните npm install и npm run build в корне проекта.",
+            "uk": "Після налаштування бази даних виконайте php artisan db:seed. Потім виконайте npm install і npm run build у корені проєкту.",
+            "be": "Пасля наладжвання базы даных выканайце php artisan db:seed. Потым выканайце npm install і npm run build у корані праекта.",
+            "es": "Con la base de datos configurada, ejecuta php artisan db:seed. Después ejecuta npm install y npm run build en la raíz del proyecto."
+          }
+        },
+        {
+          "package": "devdojo/genesis",
+          "label": "Genesis",
+          "repository": "https://github.com/thedevdojo/genesis"
+        },
+        {
+          "package": "tnylea/filamentapp",
+          "label": "Filament",
+          "repository": "https://github.com/tnylea/filamentapp"
+        },
+        {
+          "package": "tnylea/livewire-starter",
+          "label": "Livewire Starter",
+          "repository": "https://github.com/tnylea/livewire-starter"
+        },
+        {
+          "package": "shipfastlabs/larasonic-react",
+          "label": "Larasonic React",
+          "repository": "https://github.com/shipfastlabs/larasonic-react"
+        },
+        {
+          "package": "shipfastlabs/larasonic-vue",
+          "label": "Larasonic Vue",
+          "repository": "https://github.com/shipfastlabs/larasonic-vue"
+        },
+        {
+          "package": "mortenebak/tallstarter",
+          "label": "TALL starter",
+          "repository": "https://github.com/mortenebak/tallstarter"
+        },
+        {
+          "package": "lara-zeus/zeus",
+          "label": "Filament Zeus starters",
+          "repository": "https://github.com/lara-zeus/zeus"
+        },
+        {
+          "package": "shipfastlabs/modern-livewire-starter-kit",
+          "label": "Modern Livewire Starter Kit",
+          "repository": "https://github.com/shipfastlabs/modern-livewire-starter-kit"
+        },
+        {
+          "package": "shipfastlabs/modern-vue-starter-kit",
+          "label": "Modern Vue Starter Kit",
+          "repository": "https://github.com/shipfastlabs/modern-vue-starter-kit"
+        },
+        {
+          "package": "shipfastlabs/modern-react-starter-kit",
+          "label": "Modern React Starter Kit",
+          "repository": "https://github.com/shipfastlabs/modern-react-starter-kit"
+        },
+        {
+          "package": "yazidkhaldi/react-jsx-starter-kit",
+          "label": "React JSX Starter Kit",
+          "repository": "https://github.com/YazidKHALDI/react-jsx-starter-kit"
+        },
+        {
+          "package": "javdome/unstyled-blade-starter-kit",
+          "label": "Unstyled Blade Starter Kit",
+          "repository": "https://github.com/javdome/unstyled-blade-starter-kit"
+        },
+        {
+          "package": "takielias/tablar-starter-kit",
+          "label": "Tablar Starter Kit",
+          "repository": "https://github.com/takielias/tablar-starter-kit"
+        },
+        {
+          "package": "moonshine/app",
+          "label": "MoonShine",
+          "repository": "https://github.com/moonshine-software/app"
+        },
+        {
+          "package": "tnylea/react-starter",
+          "label": "New Laravel React App",
+          "repository": "https://github.com/tnylea/react-starter"
+        },
+        {
+          "package": "tnylea/react-inertia-starter",
+          "label": "New Laravel Inertia+React App",
+          "repository": "https://github.com/tnylea/react-inertia-starter"
+        },
+        {
+          "package": "hostmoz/laravel-bootstrap-starter-kit",
+          "label": "Bootstrap Starter Kit",
+          "repository": "https://github.com/hostmoz/laravel-bootstrap-starter-kit"
+        },
+        {
+          "package": "imacrayon/blade-starter-kit",
+          "label": "Blade Starter Kit (with FluxUI)",
+          "repository": "https://github.com/imacrayon/blade-starter-kit"
+        },
+        {
+          "package": "adrum/laravel-react-mantine-starter-kit",
+          "label": "React (Mantine) Starter Kit",
+          "repository": "https://github.com/adrum/laravel-react-mantine-starter-kit"
+        },
+        {
+          "package": "adrum/laravel-jetstream-react-typescript",
+          "label": "Jetstream React (TypeScript)",
+          "repository": "https://github.com/adrum/laravel-jetstream-react-typescript"
+        },
+        {
+          "package": "luis-developer-08/breeze-react-jsx-starter-kit",
+          "label": "Laravel Breeze React Starter Kit",
+          "repository": "https://github.com/luis-developer-08/breeze-react-jsx-starter-kit"
+        },
+        {
+          "package": "justd/laravel",
+          "label": "Justd Starter Kit",
+          "repository": "https://github.com/justdlabs/laravel"
+        },
+        {
+          "package": "kastsecho/coreui-vue-starter-kit",
+          "label": "CoreUI Vue Starter Kit",
+          "repository": "https://github.com/kastsecho/coreui-vue-starter-kit"
+        },
+        {
+          "package": "santosvilanculos/cuirass",
+          "label": "Tabler based Laravel starter kit",
+          "repository": "https://github.com/santosvilanculos/cuirass"
+        },
+        {
+          "package": "hotwired-laravel/hotwire-starter-kit",
+          "label": "Hotwire Starter Kit",
+          "repository": "https://github.com/hotwired-laravel/hotwire-starter-kit"
+        },
+        {
+          "package": "stursby/nuxt-ui-starter",
+          "label": "Nuxt UI Starter",
+          "repository": "https://github.com/stursby/nuxt-ui-starter"
+        },
+        {
+          "package": "nunomaduro/laravel-starter-kit",
+          "label": "Nuno Maduro · Blade",
+          "repository": "https://github.com/nunomaduro/laravel-starter-kit",
+          "hint": {
+            "en": "After installation, run bun install and bun run build in the project root.",
+            "ru": "После установки выполните bun install и bun run build в корне проекта.",
+            "uk": "Після встановлення виконайте bun install і bun run build у корені проєкту.",
+            "be": "Пасля ўсталявання выканайце bun install і bun run build у корані праекта.",
+            "es": "Tras instalar, ejecuta bun install y bun run build en la raíz del proyecto."
+          }
+        },
+        {
+          "package": "nunomaduro/laravel-starter-kit-inertia-react",
+          "label": "Nuno Maduro · Inertia & React",
+          "repository": "https://github.com/nunomaduro/laravel-starter-kit-inertia-react",
+          "hint": {
+            "en": "After installation, run bun install and bun run build in the project root.",
+            "ru": "После установки выполните bun install и bun run build в корне проекта.",
+            "uk": "Після встановлення виконайте bun install і bun run build у корені проєкту.",
+            "be": "Пасля ўсталявання выканайце bun install і bun run build у корані праекта.",
+            "es": "Tras instalar, ejecuta bun install y bun run build en la raíz del proyecto."
+          }
+        },
+        {
+          "package": "nunomaduro/laravel-starter-kit-inertia-vue",
+          "label": "Nuno Maduro · Inertia & Vue",
+          "repository": "https://github.com/nunomaduro/laravel-starter-kit-inertia-vue",
+          "hint": {
+            "en": "After installation, run bun install and bun run build in the project root.",
+            "ru": "После установки выполните bun install и bun run build в корне проекта.",
+            "uk": "Після встановлення виконайте bun install і bun run build у корені проєкту.",
+            "be": "Пасля ўсталявання выканайце bun install і bun run build у корані праекта.",
+            "es": "Tras instalar, ejecuta bun install y bun run build en la raíz del proyecto."
+          }
+        }
+      ]
+    },
     "scripts": false,
     "payload": {
       "composerName": "laravel/laravel",

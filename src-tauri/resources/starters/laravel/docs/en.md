@@ -23,6 +23,12 @@ The installer refuses to overwrite an existing application or a changed placehol
 
 https://laravel.com/docs/installation
 
+## Starter kits
+
+Choose a kit in the project overview before starting installation. To edit the list, open Project templates → Laravel → Install → Install options. Add a Packagist project as `vendor/package`, optionally with a tag or branch. After installation, follow the selected kit’s note to build its frontend or complete setup.
+
+[Laravel](https://laravel.com/starter-kits) · [Nuno Maduro](https://github.com/nunomaduro/laravel-starter-kit) · [Laravel New](https://github.com/tnylea/laravel-new/blob/main/templates.json)
+
 ## Database configuration
 
 SQLite creates `database/<selected-name>.sqlite` and runs migrations without a

@@ -12,10 +12,10 @@ import {
 } from '../../ospanel';
 import { modulesNeedingStart } from '../../projectModuleStatus';
 import type { StarterInstall } from '../../projectTemplates';
-import { starterText } from '../../projectTemplates';
+import { composerProjectSelection, starterText } from '../../projectTemplates';
 import type { WorkspaceDatabase } from '../../projectWorkspace';
 import { stripTerminalColors } from '../shared';
-import { Button, Field, Input, NoticeText, SectionPanel } from '../ui';
+import { Button, Field, Input, NoticeText, SectionPanel, Select } from '../ui';
 import { PathText } from '../widgets/PathText';
 import './applicationSetup.css';
 
@@ -49,6 +49,7 @@ export function ApplicationSetup({
   const [error, setError] = useState('');
   const [result, setResult] = useState<StarterInstalled | null>(null);
   const [moduleStatuses, setModuleStatuses] = useState<ProjectModuleStatuses | null>(null);
+  const [selection, selectVariant] = useState('');
   const pending = useRef(false);
   const { domain, path } = project;
   useEffect(() => {
@@ -74,6 +75,13 @@ export function ApplicationSetup({
   const modulesToStart = modulesNeedingStart(moduleStatuses ?? undefined, Object.keys(moduleStatuses ?? {}));
   type InstallTextKey = 'title' | 'pending' | 'button' | 'hint' | 'unsaved' | 'done' | 'log' | 'backup';
   const text = (key: InstallTextKey) => starterText(install?.[key], lang);
+  const variants = install?.projectVariants;
+  const selected = variants?.items.find((item) => composerProjectSelection(item) === selection);
+  const variant = selected ? composerProjectSelection(selected) : undefined;
+  const hint = selected?.hint;
+  const variantHint =
+    (typeof hint === 'object' ? (hint[lang] ?? hint[lang.split(/[-_]/)[0]]) : undefined) ??
+    starterText(hint, lang);
   const setup = savedDatabase ? install?.setup : undefined;
   const database = setup ? savedDatabase : undefined;
   const done = starterText(setup?.done, lang) || text('done') || t('workspace.restartNeeded');
@@ -90,6 +98,11 @@ export function ApplicationSetup({
     setDownload(null);
     setPhase(modulesToStart.length ? 'startingModules' : 'preparing');
     try {
+      const options: [StarterSetupInputs?, string?] = variant
+        ? [setupInputs, variant]
+        : setupInputs
+          ? [setupInputs]
+          : [];
       const installed = await installProjectStarter(
         project,
         starterId,
@@ -100,7 +113,7 @@ export function ApplicationSetup({
           if (progress.output) setOutput((current) => (current + progress.output).slice(-20000));
         },
         modulesToStart,
-        ...(setupInputs ? [setupInputs] : []),
+        ...options,
       );
       setResult(installed);
       await onInstalled(installed, done);
@@ -150,6 +163,28 @@ export function ApplicationSetup({
           />
         </p>
       )}
+      {!result && variants && variants.items.length > 0 && (
+        <div className="application-setup-variant">
+          <Field>
+            <span>{starterText(variants.label, lang) || t('starter.projectVariant')}</span>
+            <Select
+              value={variant ?? ''}
+              name="projectVariant"
+              disabled={disabled || running}
+              onChange={(event) => selectVariant(event.target.value)}
+            >
+              <option value="">{starterText(variants.baseLabel, lang) || t('starter.baseProject')}</option>
+              {variants.items.map((item) => (
+                <option key={composerProjectSelection(item)} value={composerProjectSelection(item)}>
+                  {starterText(item.label, lang) || composerProjectSelection(item)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {variant && <code>{variant}</code>}
+        </div>
+      )}
+      {variantHint && <p className="application-setup-hint application-setup-variant-note">{variantHint}</p>}
       {!result && setup && database && (
         <form
           id={formId}

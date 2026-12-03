@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Stethoscope,
+  Terminal,
 } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
@@ -112,6 +113,7 @@ export function ProjectWorkspace({
   notify,
   blocked = false,
   onClose,
+  onOpenTerminal,
   onRestartPanel,
   onStateChange,
 }: {
@@ -119,6 +121,7 @@ export function ProjectWorkspace({
   notify: Notify;
   blocked?: boolean;
   onClose: () => void;
+  onOpenTerminal: () => void;
   onRestartPanel: () => void;
   onStateChange?: (state: { dirty: boolean; busy: boolean }) => void;
 }) {
@@ -612,6 +615,10 @@ export function ProjectWorkspace({
             >
               <FolderOpen size={15} />
               {t('common.openFolder')}
+            </Button>
+            <Button type="button" className="secondary-button" onClick={onOpenTerminal}>
+              <Terminal size={15} />
+              {t('workspace.openTerminal')}
             </Button>
           </Actions>
         }

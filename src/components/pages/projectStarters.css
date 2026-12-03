@@ -316,3 +316,99 @@ button.starter-card:hover:not(:disabled) {
 .starter-card-builtin > button {
   align-self: flex-start;
 }
+
+.starter-variant-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.starter-variant-header h3 {
+  margin: 0;
+}
+
+.starter-variant-table {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.starter-variant-table :is(th, td) {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.starter-variant-table :is(th, td):last-child {
+  width: 1%;
+  text-align: right;
+}
+
+.starter-variant-table th[scope="row"] {
+  font-weight: 600;
+}
+
+.starter-variant-table code {
+  color: var(--muted);
+}
+
+.starter-variant-link {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--accent);
+}
+
+.starter-variant-link:hover {
+  color: var(--text);
+}
+
+.starter-variant-modal {
+  width: min(470px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 0;
+  border-radius: 14px;
+  color: var(--text);
+  background: transparent;
+}
+
+.starter-variant-modal::backdrop {
+  background: rgba(4, 6, 9, 0.62);
+  backdrop-filter: blur(3px);
+}
+
+.starter-variant-modal .modal-window {
+  width: 100%;
+}
+
+.starter-variant-modal :is(.ui-field, .starter-variant-version) {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.starter-variant-modal :is(input, textarea) {
+  width: 100%;
+}
+
+.starter-variant-version summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.starter-variant-version[open] > input {
+  margin-top: 6px;
+}
+
+.starter-variant-modal .modal-foot {
+  flex-wrap: wrap;
+}
+
+.starter-variant-modal .modal-foot > .row-actions {
+  margin-inline-start: auto;
+}

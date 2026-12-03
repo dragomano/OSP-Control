@@ -5,7 +5,7 @@ use crate::{
     paths::{external_path, hidden_command, is_valid_module_name, resolve_installation},
     project_database::Database,
     project_modules,
-    project_starters::{self, Document, InstallArchive, InstallConfig},
+    project_starters::{self, ComposerProjectVariant, Document, InstallArchive, InstallConfig},
     project_workspace::{base, child, parse},
     starter_setup,
 };
@@ -43,6 +43,19 @@ fn error(code: &str) -> CommandError {
 
 fn install_of(doc: &Document) -> Result<&InstallConfig, CommandError> {
     doc.manifest.install.as_ref().ok_or_else(|| error("err.installNotPrepared"))
+}
+
+fn project_variant<'a>(
+    install: &'a InstallConfig,
+    selection: Option<&str>,
+) -> Result<Option<&'a ComposerProjectVariant>, CommandError> {
+    let Some(selection) = selection else { return Ok(None) };
+    install
+        .project_variants
+        .as_ref()
+        .and_then(|variants| variants.items.iter().find(|item| item.selection() == selection))
+        .map(Some)
+        .ok_or_else(|| error("err.installProjectVariant"))
 }
 
 fn starter_modules(
@@ -531,20 +544,25 @@ fn run_composer(
     root: &Path,
     php: &str,
     stage: &Path,
-    doc: &Document,
+    install: &InstallConfig,
+    variant: Option<&ComposerProjectVariant>,
     channel: &Channel<Progress>,
 ) -> Result<(), CommandError> {
-    let install = install_of(doc)?;
     composer_installer::progress(channel, "installing", String::new());
+    let package = variant.map(ComposerProjectVariant::selection);
     let mut command = composer_installer::composer_command(
         &CODES,
         root,
         php,
         stage,
-        &install.create_project,
+        package.as_deref().unwrap_or(&install.create_project),
         install.scripts,
     )
     .map_err(|e| error("err.installEnvironment").with("detail", e.code))?;
+    if variant.is_some() {
+        // Some project templates only publish development branches on Packagist.
+        command.arg("--stability=dev");
+    }
     composer_installer::run(&CODES, &mut command, channel)?;
     let application = child(stage, "application")?;
     for args in &install.then {
@@ -976,6 +994,7 @@ pub(crate) async fn install_project_starter(
     on_progress: Channel<Progress>,
     approved_module_starts: Option<Vec<String>>,
     setup_inputs: Option<starter_setup::Inputs>,
+    variant: Option<String>,
 ) -> Result<Installed, CommandError> {
     let cache_root = app.path().app_cache_dir().ok();
     tauri::async_runtime::spawn_blocking(move || {
@@ -983,6 +1002,7 @@ pub(crate) async fn install_project_starter(
         let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
         let doc = project_starters::load(&starter_id)?;
         let install = install_of(&doc)?;
+        let variant = project_variant(install, variant.as_deref())?;
         composer_installer::progress(&on_progress, "preparing", String::new());
         composer_installer::install_application(
             &doc.manifest.id,
@@ -1012,7 +1032,7 @@ pub(crate) async fn install_project_starter(
                 if install.archive.is_some() {
                     run_archive(stage, &doc, php, &https_client()?, cache_root.as_deref(), &on_progress)
                 } else {
-                    run_composer(&root, php, stage, &doc, &on_progress)
+                    run_composer(&root, php, stage, install, variant, &on_progress)
                 }
             },
             || composer_installer::progress(&on_progress, "publishing", String::new()),
@@ -1085,6 +1105,32 @@ mod tests {
 
     fn laravel_document() -> Document {
         crate::project_starters::load("laravel").unwrap()
+    }
+
+    #[test]
+    fn resolves_only_declared_composer_variants_for_a_synthetic_starter() {
+        let mut doc = laravel_document();
+        doc.manifest.id = "example-framework".into();
+        let install = doc.manifest.install.as_mut().unwrap();
+        let variants = install.project_variants.as_mut().unwrap();
+        variants.items.truncate(1);
+        variants.items[0].package = "example/kit".into();
+        variants.items[0].version = Some("dev-example".into());
+        variants.items[0].repository = Some("https://example.test/projects/kit".into());
+        project_starters::validate(&doc).unwrap();
+
+        let install = install_of(&doc).unwrap();
+        assert!(project_variant(install, None).unwrap().is_none());
+        assert_eq!(install.create_project, "laravel/laravel");
+        let selected = project_variant(install, Some("example/kit:dev-example")).unwrap().unwrap();
+        assert_eq!(selected.selection(), "example/kit:dev-example");
+        for value in ["example/kit", "example/removed-kit", "--no-plugins"] {
+            assert_eq!(project_variant(install, Some(value)).unwrap_err().code, "err.installProjectVariant");
+        }
+
+        let variants = doc.manifest.install.as_mut().unwrap().project_variants.as_mut().unwrap();
+        variants.items[0].package = "--no-plugins".into();
+        assert!(project_starters::validate(&doc).is_err());
     }
 
     // A synthetic composer result matching the Laravel manifest payload.

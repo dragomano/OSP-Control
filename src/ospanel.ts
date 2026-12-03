@@ -1556,6 +1556,7 @@ export async function installProjectStarter(
   onProgress: (progress: StarterInstallProgress) => void,
   approvedModuleStarts?: string[],
   setupInputs?: StarterSetupInputs,
+  variant?: string,
 ): Promise<StarterInstalled> {
   if (!isTauri()) throw new Error('err.desktopOnly');
   const { Channel } = await import('@tauri-apps/api/core');
@@ -1567,6 +1568,7 @@ export async function installProjectStarter(
     onProgress: channel,
     ...(approvedModuleStarts?.length ? { approvedModuleStarts } : {}),
     ...(setupInputs ? { setupInputs } : {}),
+    ...(variant ? { variant } : {}),
   });
 }
 

@@ -23,6 +23,12 @@
 
 https://laravel.com/docs/installation
 
+## Стартавыя камплекты
+
+Абярыце камплект у аглядзе праекта перад усталяваннем. Спіс можна змяніць у раздзеле «Шаблоны праектаў → Laravel → Усталяванне → Параметры ўсталявання». Дадавайце праекты з Packagist у фармаце `vendor/package`, пры патрэбе пазначце тэг або галіну. Пасля ўсталявання выканайце крокі з заўвагі камплекта, каб сабраць фронтэнд або завяршыць наладжванне.
+
+[Laravel](https://laravel.com/starter-kits) · [Nuno Maduro](https://github.com/nunomaduro/laravel-starter-kit) · [Laravel New](https://github.com/tnylea/laravel-new/blob/main/templates.json)
+
 ## Наладжванне базы даных
 
 SQLite стварае `database/<selected-name>.sqlite` і выконвае міграцыі без асобнага

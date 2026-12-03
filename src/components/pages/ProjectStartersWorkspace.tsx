@@ -21,6 +21,7 @@ import {
 } from '../../projectStarters';
 import {
   BUILTIN_STARTERS,
+  composerProjectSelection,
   type ProjectStarterDocument,
   STARTER_LANGUAGES,
   type StarterEntry,
@@ -28,6 +29,7 @@ import {
   type StarterText,
   starterLanguage,
   starterText,
+  validComposerProjectVariant,
 } from '../../projectTemplates';
 import type { Notify } from '../shared';
 import {
@@ -59,6 +61,7 @@ import {
   parseMap,
   StarterOptionSwitch,
 } from './StarterEditorFields';
+import { StarterProjectVariantsEditor } from './StarterProjectVariantsEditor';
 import './projectWorkspace.css';
 import './projectStarters.css';
 
@@ -68,6 +71,7 @@ const INSTALL_SECTIONS = [
   ['texts', 'starter.texts'],
   ['phases', 'starter.phases'],
   ['engine', 'starter.engine'],
+  ['options', 'starter.installOptions'],
   ['environment', 'starter.envTitle'],
   ['files', 'starter.configTitle'],
   ['setup', 'starter.setupTitle'],
@@ -111,8 +115,17 @@ export function ProjectStartersWorkspace({
     Partial<Record<'settings' | 'request', { text: string; invalid: boolean }>>
   >({});
   const [language, setLanguage] = useState(() => starterLanguage(lang));
+  const projectVariants = draft?.manifest.install?.projectVariants;
+  const variantItems = projectVariants?.items;
+  const variantsInvalid =
+    !!projectVariants &&
+    (!Array.isArray(variantItems) ||
+      variantItems.length > 64 ||
+      variantItems.some((item) => !validComposerProjectVariant(item)) ||
+      new Set(variantItems.map(composerProjectSelection)).size !== variantItems.length);
   const invalid =
     jsonInvalid ||
+    variantsInvalid ||
     Boolean(objects.settings?.invalid || (draft?.manifest.install?.setup && objects.request?.invalid));
   const dirty = draft !== null && (JSON.stringify(draft) !== original || invalid);
   useEffect(() => {
@@ -398,6 +411,7 @@ export function ProjectStartersWorkspace({
           extract: { fromDir: 'package', to: 'public', requiredFiles: ['index.php'] },
         },
         createProject: '',
+        projectVariants: undefined,
       });
     } else if (kind === 'composer' && install.archive) {
       changeInstall({ archive: undefined });
@@ -490,20 +504,22 @@ export function ProjectStartersWorkspace({
           role="tablist"
           aria-label={t('starter.tab.install')}
         >
-          {INSTALL_SECTIONS.map(([section, label]) => (
-            <UITab
-              key={section}
-              id={`starter-install-tab-${section}`}
-              type="button"
-              role="tab"
-              aria-selected={installSection === section}
-              aria-controls="starter-install-panel"
-              className={installSection === section ? 'selected' : ''}
-              onClick={() => setInstallSection(section)}
-            >
-              {t(label)}
-            </UITab>
-          ))}
+          {INSTALL_SECTIONS.filter(([section]) => section !== 'options' || engineKind === 'composer').map(
+            ([section, label]) => (
+              <UITab
+                key={section}
+                id={`starter-install-tab-${section}`}
+                type="button"
+                role="tab"
+                aria-selected={installSection === section}
+                aria-controls="starter-install-panel"
+                className={installSection === section ? 'selected' : ''}
+                onClick={() => setInstallSection(section)}
+              >
+                {t(label)}
+              </UITab>
+            ),
+          )}
         </Tabs>
         <div
           id="starter-install-panel"
@@ -695,6 +711,30 @@ export function ProjectStartersWorkspace({
                 commandText,
                 parseCommands,
                 (consoleWithDb) => changeInstall({ consoleWithDb }),
+              )}
+            </>
+          )}
+          {installSection === 'options' && engineKind === 'composer' && (
+            <>
+              <SectionHeader className="workspace-section-head">
+                <h2>{t('starter.installOptions')}</h2>
+                <p>{t('starter.projectVariantsHint')}</p>
+              </SectionHeader>
+              {(!projectVariants ||
+                (Array.isArray(variantItems) &&
+                  variantItems.every((item) => item && typeof item === 'object'))) && (
+                <StarterProjectVariantsEditor
+                  value={projectVariants ?? { items: [] }}
+                  change={(projectVariants) => changeInstall({ projectVariants })}
+                  language={language}
+                  disabled={busy}
+                  notify={notify}
+                />
+              )}
+              {variantsInvalid && (
+                <NoticeText role="alert" className="workspace-error">
+                  {t('starter.projectVariantsInvalid')}
+                </NoticeText>
               )}
             </>
           )}

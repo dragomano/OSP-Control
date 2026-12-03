@@ -862,6 +862,7 @@ function ProjectsContent({
               key={modulesFor.domain}
               project={modulesFor}
               notify={notify}
+              onOpenTerminal={() => void openConsole(modulesFor)}
               onRestartPanel={onRestartPanel}
               blocked={blocked}
               onStateChange={onWorkspaceStateChange}

@@ -203,6 +203,39 @@ impl NodeTools {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct ComposerProjectVariants {
+    #[serde(default)]
+    pub label: Text,
+    #[serde(default)]
+    pub base_label: Text,
+    pub items: Vec<ComposerProjectVariant>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ComposerProjectVariant {
+    pub package: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub label: Text,
+    #[serde(default)]
+    pub hint: Text,
+}
+
+impl ComposerProjectVariant {
+    pub(crate) fn selection(&self) -> String {
+        match &self.version {
+            Some(version) => format!("{}:{version}", self.package),
+            None => self.package.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct InstallConfig {
     pub title: Text,
     #[serde(default)]
@@ -225,6 +258,8 @@ pub(crate) struct InstallConfig {
     pub create_project: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive: Option<InstallArchive>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_variants: Option<ComposerProjectVariants>,
     #[serde(default)]
     pub scripts: bool,
     #[serde(default)]
@@ -358,6 +393,24 @@ pub(crate) fn relative(path: &str) -> bool {
                 .contains(&stem.as_str())
         })
 }
+fn composer_package(name: &str) -> bool {
+    let alphanumeric = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    name.len() <= 128
+        && name.split_once('/').is_some_and(|(vendor, package)| {
+            [vendor, package].into_iter().all(|part| {
+                part.bytes().next().is_some_and(alphanumeric)
+                    && part.bytes().last().is_some_and(alphanumeric)
+                    && part.bytes().all(|b| alphanumeric(b) || matches!(b, b'.' | b'_' | b'-'))
+            })
+        })
+}
+
+fn composer_project_version(version: &str) -> bool {
+    version.len() <= 128
+        && version.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+        && version.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
+}
+
 pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
     let m = &doc.manifest;
     let text_valid = |t: &Text| match t {
@@ -391,6 +444,28 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                 .create_project
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'/' | b'_' | b'-'))
+            && install.project_variants.as_ref().is_none_or(|variants| {
+                let mut selections = BTreeSet::new();
+                !has_archive
+                    && text_valid(&variants.label)
+                    && text_valid(&variants.base_label)
+                    && variants.items.len() <= 64
+                    && variants.items.iter().all(|item| {
+                        composer_package(&item.package)
+                            && item.repository.as_deref().is_none_or(|url| {
+                                url_valid(url)
+                                    && reqwest::Url::parse(url).is_ok_and(|url| {
+                                        url.has_host()
+                                            && url.username().is_empty()
+                                            && url.password().is_none()
+                                    })
+                            })
+                            && item.version.as_deref().is_none_or(composer_project_version)
+                            && text_valid(&item.label)
+                            && text_valid(&item.hint)
+                            && selections.insert(item.selection())
+                    })
+            })
             && install.then.len() <= 16
             && install.then.iter().all(|args| {
                 !args.is_empty()

@@ -48,6 +48,48 @@ export type ProjectStarterDocument = {
   revision: string | null;
   builtin: boolean;
 };
+export type ComposerProjectVariant = {
+  package: string;
+  repository?: string;
+  version?: string;
+  label?: StarterText;
+  hint?: StarterText;
+};
+export type ComposerProjectVariants = {
+  label?: StarterText;
+  baseLabel?: StarterText;
+  items: ComposerProjectVariant[];
+};
+export const composerProjectSelection = ({ package: name, version }: ComposerProjectVariant) =>
+  version ? `${name}:${version}` : name;
+
+export function composerProjectRepository(value: string | undefined): URL | null {
+  if (
+    typeof value !== 'string' ||
+    !value.startsWith('https://') ||
+    value.length > 512 ||
+    !/^[ -~]+$/.test(value)
+  )
+    return null;
+  try {
+    const url = new URL(value);
+    return url.hostname && !url.username && !url.password ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+export function validComposerProjectVariant(item: ComposerProjectVariant): boolean {
+  return (
+    typeof item?.package === 'string' &&
+    item.package.length <= 128 &&
+    /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/.test(item.package) &&
+    (item.version == null ||
+      (typeof item.version === 'string' && /^[\da-z][\da-z._/-]{0,127}$/i.test(item.version))) &&
+    (item.repository == null || composerProjectRepository(item.repository) !== null)
+  );
+}
+
 // The optional one-click installer declared by the starter author: texts, phases
 // and engine commands all come from the package, the core stays generic.
 export type StarterInstall = {
@@ -61,6 +103,7 @@ export type StarterInstall = {
   backup: StarterText;
   phases: Record<string, StarterText>;
   createProject: string;
+  projectVariants?: ComposerProjectVariants;
   archive?: {
     release?: { url: string; path: string[] };
     url: string;

@@ -41,7 +41,13 @@ const setup = () => {
   const notify = vi.fn();
   render(
     <I18nContext.Provider value={{ lang: 'en', t, plural: (key) => key }}>
-      <ProjectWorkspace project={project} notify={notify} onClose={onClose} onRestartPanel={vi.fn()} />
+      <ProjectWorkspace
+        project={project}
+        notify={notify}
+        onClose={onClose}
+        onOpenTerminal={vi.fn()}
+        onRestartPanel={vi.fn()}
+      />
     </I18nContext.Provider>,
   );
   return { onClose, notify };
@@ -492,7 +498,19 @@ describe('project workspace drafts', () => {
     const { onClose } = setup();
     const install = await screen.findByRole('button', { name: 'Install Laravel' });
     await waitFor(() => expect(install).toBeEnabled());
+    const kit = screen.getByRole('combobox', { name: 'Laravel starter kit' });
+    expect(kit).toHaveValue('');
+    expect(within(kit).getByRole('option', { name: 'No starter kit' })).toBeInTheDocument();
+    fireEvent.change(kit, { target: { value: 'laravel/react-starter-kit' } });
     fireEvent.click(install);
+    expect(mocks.installProjectStarter).toHaveBeenCalledWith(
+      project,
+      'laravel',
+      expect.any(Function),
+      [],
+      undefined,
+      'laravel/react-starter-kit',
+    );
     expect(await screen.findByText('Installing Laravel with Composer…')).toHaveAttribute('role', 'status');
     expect(screen.getByText('Installing dependencies')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Tasks' })).toBeDisabled();

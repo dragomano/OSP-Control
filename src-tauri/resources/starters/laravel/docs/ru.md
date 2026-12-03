@@ -23,6 +23,12 @@ Composer в OSPanel. Убедитесь, что расширения PHP соо�
 
 https://laravel.com/docs/installation
 
+## Стартовые наборы
+
+Выберите стартовый набор в обзоре проекта перед установкой. Список можно изменить в разделе «Шаблоны проектов → Laravel → Установка → Параметры установки». Добавляйте проекты из Packagist в формате `vendor/package`. После установки следуйте инструкциям выбранного набора, чтобы собрать фронтенд или завершить настройку.
+
+[Laravel](https://laravel.com/starter-kits) · [Nuno Maduro](https://github.com/nunomaduro/laravel-starter-kit) · [Laravel New](https://github.com/tnylea/laravel-new/blob/main/templates.json)
+
 ## Настройка базы данных
 
 SQLite создаёт `database/<selected-name>.sqlite` и выполняет миграции без отдельного

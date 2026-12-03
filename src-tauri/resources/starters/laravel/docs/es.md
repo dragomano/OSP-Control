@@ -23,6 +23,12 @@ El instalador rechaza sobrescribir una aplicación existente o una página provi
 
 https://laravel.com/docs/installation
 
+## Kits de inicio
+
+Elige un kit en el resumen del proyecto antes de instalar. Para editar la lista, abre Plantillas de proyecto → Laravel → Instalar → Opciones de instalación. Añade un proyecto de Packagist como `vendor/package`, con una etiqueta o una rama opcional. Tras instalar, sigue la nota del kit para compilar el frontend o completar la configuración.
+
+[Laravel](https://laravel.com/starter-kits) · [Nuno Maduro](https://github.com/nunomaduro/laravel-starter-kit) · [Laravel New](https://github.com/tnylea/laravel-new/blob/main/templates.json)
+
 ## Configuración de la base de datos
 
 SQLite crea `database/<selected-name>.sqlite` y ejecuta las migraciones sin un servidor

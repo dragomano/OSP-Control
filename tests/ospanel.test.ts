@@ -472,11 +472,12 @@ describe('adapter in Tauri mode (invoke mocked)', () => {
       type: 'Nginx',
       ssl: false,
     };
-    await installProjectStarter(project, 'laravel', progress);
+    await installProjectStarter(project, 'laravel', progress, undefined, undefined, 'example/kit:dev-main');
     expect(invokeMock).toHaveBeenLastCalledWith(
       'install_project_starter',
       expect.objectContaining({
         starterId: 'laravel',
+        variant: 'example/kit:dev-main',
         domain: 'site.test',
         baseDir: project.path,
         onProgress: expect.any(Object),

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProjectStartersWorkspace } from '../src/components/pages/ProjectStartersWorkspace';
 import { embeddedDict, I18nContext, makeTranslator } from '../src/i18n';
@@ -22,6 +22,18 @@ vi.mock('../src/ospanel', async (original) => ({
 }));
 
 const t = makeTranslator(embeddedDict('en'), embeddedDict('en'));
+
+// jsdom renders dialog elements but does not implement native modal methods.
+if (!HTMLDialogElement.prototype.showModal) {
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true;
+    },
+    close(this: HTMLDialogElement) {
+      this.open = false;
+    },
+  });
+}
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -128,6 +140,69 @@ describe('ProjectStartersWorkspace', () => {
       archive: { sha256ByPhpVersion: { '8.6': hash } },
       setup: { resultFile: 'example.php', request: { domain: '{domain}' } },
     });
+  });
+
+  it('adds, edits and deletes project variants through dialogs and reopens the saved catalog', async () => {
+    const doc = structuredClone(DEFAULT_STARTERS.find((item) => item.manifest.id === 'laravel'));
+    if (!doc?.manifest.install?.projectVariants) throw new Error('Missing variants fixture');
+    doc.manifest.id = 'example-framework';
+    doc.manifest.name = 'Example framework';
+    doc.manifest.install.projectVariants.items = [{ package: 'example/old-kit' }];
+    mocks.listProjectStarters.mockResolvedValue([{ id: doc.manifest.id, document: doc, error: null }]);
+    mocks.saveProjectStarter.mockImplementation(async (starter) => {
+      const saved = { ...starter, revision: 'new-revision' };
+      mocks.listProjectStarters.mockResolvedValue([{ id: saved.manifest.id, document: saved, error: null }]);
+      return saved;
+    });
+
+    renderWorkspace();
+    fireEvent.click(await screen.findByRole('button', { name: /Example framework/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Install' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Install options' }));
+    const table = () => within(screen.getByRole('table'));
+    expect(table().getByRole('columnheader', { name: 'Package' })).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: 'Package' })).not.toBeInTheDocument();
+    fireEvent.click(table().getByRole('button', { name: 'Edit example/old-kit' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    const add = within(screen.getByRole('dialog', { name: 'Add starter kit' }));
+    fireEvent.change(add.getByLabelText('Package'), { target: { value: 'example/new-kit' } });
+    fireEvent.change(add.getByLabelText('Name'), { target: { value: 'Example kit' } });
+    fireEvent.change(add.getByLabelText('Repository URL (optional)'), {
+      target: { value: 'http://example.test/kit' },
+    });
+    fireEvent.click(add.getByRole('button', { name: 'Add' }));
+    expect(add.getByRole('alert')).toHaveTextContent('Enter an HTTPS repository URL without credentials.');
+    fireEvent.change(add.getByLabelText('Repository URL (optional)'), {
+      target: { value: 'https://example.test/kit' },
+    });
+    fireEvent.click(add.getByRole('button', { name: 'Add' }));
+    const repositoryLink = table().getByRole('link', { name: 'Repository' });
+    expect(repositoryLink).toHaveAttribute('href', 'https://example.test/kit');
+    expect(repositoryLink).toHaveTextContent(/^$/);
+    fireEvent.click(table().getByRole('button', { name: 'Edit Example kit' }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit starter kit' }));
+    const note = 'Install the frontend dependencies.\nBuild the assets.';
+    fireEvent.change(edit.getByLabelText('Installation note (optional)'), { target: { value: note } });
+    fireEvent.click(edit.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
+    expect(mocks.saveProjectStarter.mock.calls[0][0].manifest.install.projectVariants.items).toEqual([
+      {
+        package: 'example/new-kit',
+        label: 'Example kit',
+        repository: 'https://example.test/kit',
+        hint: note,
+      },
+    ]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
+    fireEvent.click(screen.getByRole('button', { name: 'All templates' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Example framework/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Install' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Install options' }));
+    fireEvent.click(table().getByRole('button', { name: 'Edit Example kit' }));
+    expect(screen.getByLabelText('Package')).toHaveValue('example/new-kit');
+    expect(screen.getByLabelText('Installation note (optional)')).toHaveValue(note);
   });
 
   it('edits Node.js actions and package translations independently of the app language', async () => {

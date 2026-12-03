@@ -53,6 +53,7 @@ it('keeps a background config read out of the reported workspace busy state', as
         project={project}
         notify={vi.fn()}
         onClose={vi.fn()}
+        onOpenTerminal={vi.fn()}
         onRestartPanel={vi.fn()}
         onStateChange={(state) => states.push(state)}
       />
