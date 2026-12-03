@@ -1,6 +1,9 @@
 node_modules/
 .pnpm-store/
 dist/
+!/src-tauri/resources/starters/vite/files/dist/
+/src-tauri/resources/starters/vite/files/dist/*
+!/src-tauri/resources/starters/vite/files/dist/index.html
 dist-demo/
 coverage/
 src-tauri/target/
