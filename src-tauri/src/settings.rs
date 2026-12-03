@@ -160,6 +160,13 @@ fn set_value(doc: &mut DocumentMut, key: &str, text: &str) -> Result<(), Command
         crate::backups::validate_exclusions(&folders)?;
         section(doc, "backups")?;
         put(&mut doc["backups"], "excluded_folders", array(&folders));
+    } else if key == crate::node_package_manager::HIDDEN_KEY {
+        let managers: Vec<String> = serde_json::from_str(text).map_err(|_| invalid())?;
+        if !crate::node_package_manager::valid_hidden(&managers) {
+            return Err(invalid());
+        }
+        section(doc, "node")?;
+        put(&mut doc["node"], "hidden_package_managers", array(&managers));
     } else if key == MENU_KEY {
         let collapsed: Vec<String> = serde_json::from_str(text).map_err(|_| invalid())?;
         section(doc, "menu")?;
@@ -313,6 +320,16 @@ fn values(doc: &DocumentMut) -> Result<Values, CommandError> {
                 serde_json::to_string(&folders).map_err(|_| invalid())?,
             );
         }
+    }
+    if let Some(item) = doc.get("node").and_then(|node| node.get("hidden_package_managers")) {
+        let managers = strings(item)?;
+        if !crate::node_package_manager::valid_hidden(&managers) {
+            return Err(invalid());
+        }
+        result.insert(
+            crate::node_package_manager::HIDDEN_KEY.into(),
+            serde_json::to_string(&managers).map_err(|_| invalid())?,
+        );
     }
     if let Some(menu) = doc.get("menu") {
         if !menu.is_table() {

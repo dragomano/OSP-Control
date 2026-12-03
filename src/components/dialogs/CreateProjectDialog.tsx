@@ -1,6 +1,7 @@
 import { Copy, FileCode2, RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
+import type { NodePackageManager } from '../../nodePackageManagers';
 import {
   type CreatedProject,
   createProject,
@@ -43,6 +44,7 @@ import {
   NoticeText,
 } from '../ui';
 import { MenuSelect } from '../widgets/MenuSelect';
+import { NodePackageManagerSelect, useNodePackageManagers } from '../widgets/NodePackageManagerSelect';
 import { PathText } from '../widgets/PathText';
 import { useProjectEngineUpdates } from '../widgets/useProjectEngineUpdates';
 import { defaultEngineLabel, ModuleSelect } from './ModuleSelect';
@@ -130,6 +132,10 @@ export function CreateProjectDialog({
   const [httpEngine, setHttpEngine] = useState('auto');
   const [phpEngine, setPhpEngine] = useState('auto');
   const [nodeEngine, setNodeEngine] = useState('auto');
+  const [nodePackageManager, setNodePackageManager] = useState<NodePackageManager | null>(null);
+  const effectiveNode = nodeEngine === 'auto' ? (globalEngines?.nodeEngine ?? '') : nodeEngine;
+  const hasNode = nodeEngines.includes(effectiveNode);
+  const { selectable: packageManagers } = useNodePackageManagers(hasNode, effectiveNode);
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -320,6 +326,9 @@ export function CreateProjectDialog({
             }
           : {}),
         nodeEngine: nodeEngine === 'auto' ? undefined : nodeEngine,
+        ...(hasNode && nodePackageManager && packageManagers.includes(nodePackageManager)
+          ? { nodePackageManager }
+          : {}),
         ...(!template.inheritEngines && !hasInstaller && statuses
           ? { approvedModuleStarts: modulesToStart }
           : {}),
@@ -509,6 +518,20 @@ export function CreateProjectDialog({
                   />
                 )}
               </div>
+              {hasNode && (
+                <Field className="create-project-package-manager">
+                  <span>{t('nodeManager.label')}</span>
+                  <NodePackageManagerSelect
+                    available={packageManagers}
+                    value={
+                      nodePackageManager && packageManagers.includes(nodePackageManager)
+                        ? nodePackageManager
+                        : null
+                    }
+                    onChange={setNodePackageManager}
+                  />
+                </Field>
+              )}
               {template.node && !nodeEngines.length && (
                 <section
                   className="project-template-preview create-project-node-missing"

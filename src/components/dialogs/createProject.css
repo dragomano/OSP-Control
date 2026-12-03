@@ -38,6 +38,10 @@
 .create-project-engines.without-node {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.create-project-package-manager {
+  display: grid;
+  gap: 6px;
+}
 .create-project-node-missing {
   display: grid;
   gap: 12px;

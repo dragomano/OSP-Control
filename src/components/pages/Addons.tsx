@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
+import { nodePackageManagerNames } from '../../nodePackageManagers';
 import {
   type AddonsState,
   askConfirm,
@@ -24,7 +25,8 @@ import {
 } from '../../ospanel';
 import { PROJECT_ENGINES_UPDATED_EVENT } from '../../projectWorkspace';
 import { documentationEntry, type Notify } from '../shared';
-import { Actions, Badge, Button, EmptyState, Notice, Panel, Tab, Tabs } from '../ui';
+import { Actions, Badge, Button, EmptyState, Input, Notice, Panel, Tab, Tabs } from '../ui';
+import { toggleNodePackageManager, useNodePackageManagers } from '../widgets/NodePackageManagerSelect';
 import { PageHeader } from '../widgets/PageHeader';
 import './addons.css';
 
@@ -202,7 +204,10 @@ export function Addons({
           <Button
             type="button"
             className="secondary-button"
-            onClick={() => void reload()}
+            onClick={() => {
+              window.dispatchEvent(new Event(PROJECT_ENGINES_UPDATED_EVENT));
+              void reload();
+            }}
             disabled={loading || !!working}
           >
             <RefreshCw size={15} className={loading ? 'spin' : undefined} />
@@ -247,6 +252,7 @@ export function Addons({
         ))}
       </Tabs>
       <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${view}`}>
+        {isNode && <NodePackageManagers />}
         {inventoryError != null && (
           <Notice className="notice" role="alert">
             {errorText(t, inventoryError, 'err.nodeOperation')}
@@ -418,5 +424,38 @@ export function Addons({
         )}
       </div>
     </div>
+  );
+}
+
+function NodePackageManagers() {
+  const { t } = useI18n();
+  const id = useId();
+  const { installed, selectable, status } = useNodePackageManagers();
+  return (
+    <Panel className="service-list addons-panel node-package-managers" aria-busy={status === 'loading'}>
+      <h2>{t('nodeManager.title')}</h2>
+      <p>{t('nodeManager.hint')}</p>
+      {installed.length > 0 && (
+        <div className="node-package-manager-options">
+          {installed.map((manager) => (
+            <label key={manager} htmlFor={`${id}-${manager}`}>
+              <Input
+                id={`${id}-${manager}`}
+                type="checkbox"
+                checked={selectable.includes(manager)}
+                onChange={(event) => toggleNodePackageManager(manager, event.target.checked)}
+              />
+              {nodePackageManagerNames[manager]}
+            </label>
+          ))}
+        </div>
+      )}
+      {status === 'error' && <Notice role="alert">{t('nodeManager.detectFailed')}</Notice>}
+      {installed.length === 0 && status !== 'error' && (
+        <EmptyState className="empty-note">
+          {t(status === 'loading' ? 'common.loading' : 'nodeManager.empty')}
+        </EmptyState>
+      )}
+    </Panel>
   );
 }

@@ -104,6 +104,7 @@ export type StarterInstall = {
   phases: Record<string, StarterText>;
   createProject: string;
   projectVariants?: ComposerProjectVariants;
+  nodeBuildScript?: string;
   archive?: {
     release?: { url: string; path: string[] };
     url: string;

@@ -1003,6 +1003,19 @@ pub(crate) async fn install_project_starter(
         let doc = project_starters::load(&starter_id)?;
         let install = install_of(&doc)?;
         let variant = project_variant(install, variant.as_deref())?;
+        let dir = base(&root, &domain, &base_dir)?;
+        let frontend = if let Some(script) = &install.node_build_script
+            && let Some(manager) = crate::node_package_manager::preference(&dir)?
+        {
+            let engine = crate::node_package_manager::effective_engine(&root, &dir, &domain)?;
+            if engine.is_empty() || engine == "auto" {
+                None
+            } else {
+                Some((script, crate::node_package_manager::Runner::resolve(&root, &engine, manager)?))
+            }
+        } else {
+            None
+        };
         composer_installer::progress(&on_progress, "preparing", String::new());
         composer_installer::install_application(
             &doc.manifest.id,
@@ -1050,6 +1063,33 @@ pub(crate) async fn install_project_starter(
                 ),
                 _ => setup(&root, dir, &domain, application, php, &doc, &on_progress).map(|()| false),
             },
+            |application, php| {
+                if let Some((script, runner)) = frontend
+                    && let Some(package) = crate::project_tasks::node_package(application)
+                {
+                    let module = child(&child(&root, "modules")?, php)?;
+                    let ini = external_path(&child(&module, "php.ini")?);
+                    let paths = std::slice::from_ref(&module);
+                    composer_installer::run_phase(
+                        &CODES,
+                        runner
+                            .command(application, false, paths)?
+                            .env("PHPRC", &ini)
+                            .args(runner.staged_install_args()),
+                        &on_progress,
+                        "frontend",
+                    )?;
+                    if package["scripts"][script.as_str()].is_string() {
+                        composer_installer::run_phase(
+                            &CODES,
+                            runner.script_command(application, false, paths, script)?.env("PHPRC", &ini),
+                            &on_progress,
+                            "frontend",
+                        )?;
+                    }
+                }
+                Ok(())
+            },
         )
     })
     .await
@@ -1094,6 +1134,7 @@ mod tests {
                 runner,
                 || {},
                 |_, _, _| Ok(false),
+                |_, _| Ok(()),
             )
         }
     }
@@ -1303,6 +1344,7 @@ mod tests {
                     })
                     .map(|()| false)
                 },
+                |_, _| Ok(()),
             )
             .unwrap();
             assert!(console_calls > 0);
@@ -1622,6 +1664,7 @@ mod tests {
                     &channel,
                 )
             },
+            |_, _| Ok(()),
         )
         .unwrap();
         let config = fs::read_to_string(f.project.join("config.php")).unwrap();
@@ -1877,6 +1920,7 @@ mod tests {
             |application, php, dir| {
                 setup(&f.root, dir, "site.test", application, php, &doc, &channel).map(|()| false)
             },
+            |_, _| Ok(()),
         )
         .unwrap_or_else(|e| panic!("production install failed: {e:?}"));
         assert_eq!(state(&f.project, "smf").as_deref(), Some("installed"));
@@ -1910,6 +1954,7 @@ mod tests {
             |application, php, dir| {
                 setup(&f.root, dir, "site.test", application, php, &doc, &channel).map(|()| false)
             },
+            |_, _| Ok(()),
         )
         .unwrap_or_else(|e| panic!("live SMF install failed: {e:?}"));
         assert_eq!(state(&f.project, "smf").as_deref(), Some("installed"));

@@ -1,0 +1,366 @@
+use std::{
+    env, fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::Command,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    error::CommandError,
+    paths::{external_path, hidden_command, resolve_installation},
+    project_workspace::{base, child, read, sections_at},
+    projects::{node_options, read_global_project_engines},
+};
+
+pub(crate) const HIDDEN_KEY: &str = "ospanel.hiddenNodePackageManagers";
+const FILE_NAME: &str = "osp-control.node-package-manager.json";
+pub(crate) const FILE: &str = ".osp/osp-control.node-package-manager.json";
+
+pub(crate) fn valid_hidden(managers: &[String]) -> bool {
+    managers.len() <= PackageManager::ALL.len()
+        && managers.iter().all(|name| PackageManager::ALL.iter().any(|manager| manager.name() == name))
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum PackageManager {
+    Npm,
+    Pnpm,
+    Yarn,
+    Bun,
+    Deno,
+}
+
+impl PackageManager {
+    const ALL: [Self; 5] = [Self::Npm, Self::Pnpm, Self::Yarn, Self::Bun, Self::Deno];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Npm => "npm",
+            Self::Pnpm => "pnpm",
+            Self::Yarn => "yarn",
+            Self::Bun => "bun",
+            Self::Deno => "deno",
+        }
+    }
+
+    fn unavailable(self) -> CommandError {
+        CommandError::new("err.nodePackageManagerUnavailable").with("manager", self.name())
+    }
+}
+
+fn node_dir(root: &Path, engine: &str) -> Result<PathBuf, CommandError> {
+    let version = engine
+        .strip_prefix("Node-")
+        .filter(|version| {
+            version.split('.').count() == 3 && version.split('.').all(|part| part.parse::<u32>().is_ok())
+        })
+        .ok_or_else(runtime_required)?;
+    child(&child(&child(root, "addons")?, "NVM")?, &format!("v{version}"))
+}
+
+pub(crate) fn effective_engine(root: &Path, dir: &Path, domain: &str) -> Result<String, CommandError> {
+    let sections = sections_at(dir)?;
+    match sections.get(domain).and_then(|values| values.get("node_engine")).map(String::as_str) {
+        None | Some("" | "auto") => Ok(read_global_project_engines(root)?.node_engine),
+        Some(engine) => Ok(engine.into()),
+    }
+}
+
+fn runtime_required() -> CommandError {
+    CommandError::new("err.projectTemplateModule").with("module", "Node.js")
+}
+
+fn user_paths() -> Vec<PathBuf> {
+    let mut dirs: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect();
+    for (variable, relative) in [
+        ("BUN_INSTALL", "bin"),
+        ("DENO_INSTALL", "bin"),
+        ("PNPM_HOME", ""),
+        ("APPDATA", "npm"),
+        ("LOCALAPPDATA", "pnpm"),
+        ("LOCALAPPDATA", "Yarn/bin"),
+        ("USERPROFILE", ".bun/bin"),
+        ("USERPROFILE", ".deno/bin"),
+        ("USERPROFILE", ".volta/bin"),
+    ] {
+        if let Some(path) = env::var_os(variable).filter(|path| !path.is_empty()) {
+            dirs.push(PathBuf::from(path).join(relative));
+        }
+    }
+    dirs.retain(|dir| dir.is_absolute());
+    dirs
+}
+
+fn bundled_npm(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let node = child(dir, "node.exe").ok()?;
+    let cli =
+        child(&child(&child(&child(dir, "node_modules").ok()?, "npm").ok()?, "bin").ok()?, "npm-cli.js")
+            .ok()?;
+    (node.is_file() && cli.is_file()).then_some((node, cli))
+}
+
+fn on_path(manager: PackageManager, dirs: impl IntoIterator<Item = impl AsRef<Path>>) -> Option<PathBuf> {
+    dirs.into_iter().find_map(|dir| {
+        ["exe", "cmd", "bat"].iter().find_map(|suffix| {
+            let path = dir.as_ref().join(format!("{}.{suffix}", manager.name()));
+            path.is_file().then_some(path)
+        })
+    })
+}
+
+#[tauri::command]
+pub(crate) fn get_node_package_managers(
+    custom_path: Option<String>,
+    node_engine: Option<String>,
+) -> Vec<PackageManager> {
+    let root = resolve_installation(custom_path.as_deref()).ok();
+    installed(root.as_deref(), node_engine.as_deref(), &user_paths())
+}
+
+fn installed(root: Option<&Path>, node_engine: Option<&str>, system_dirs: &[PathBuf]) -> Vec<PackageManager> {
+    let mut node_dirs = Vec::new();
+    if let Some(root) = root {
+        node_dirs.extend(
+            node_options(root)
+                .1
+                .into_iter()
+                .filter(|engine| node_engine.is_none_or(|selected| selected == engine))
+                .filter_map(|engine| node_dir(root, &engine).ok()),
+        );
+    }
+    PackageManager::ALL
+        .into_iter()
+        .filter(|&manager| {
+            (manager == PackageManager::Npm && node_dirs.iter().any(|dir| bundled_npm(dir).is_some()))
+                || on_path(manager, node_dirs.iter().chain(system_dirs)).is_some()
+        })
+        .collect()
+}
+
+fn project_file(dir: &Path) -> Result<PathBuf, CommandError> {
+    child(&child(dir, ".osp")?, FILE_NAME)
+}
+
+pub(crate) fn preference(dir: &Path) -> Result<Option<PackageManager>, CommandError> {
+    read(&project_file(dir)?)?
+        .map(|contents| serde_json::from_str(&contents))
+        .transpose()
+        .map(Option::flatten)
+        .map_err(|_| CommandError::new("err.projectWorkspaceInvalid"))
+}
+
+#[tauri::command]
+pub(crate) async fn save_project_node_package_manager(
+    domain: String,
+    base_dir: String,
+    manager: Option<PackageManager>,
+    custom_path: Option<String>,
+) -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = crate::module_updates::mutation()?;
+        let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+        let dir = base(&root, &domain, &base_dir)?;
+        if let Some(manager) = manager
+            && !installed(Some(&root), None, &user_paths()).contains(&manager)
+        {
+            return Err(manager.unavailable());
+        }
+        let osp = crate::composer_installer::ensure_dir(&dir, ".osp")?;
+        let path = project_file(&dir)?;
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let temporary = osp.join(format!(".node-package-manager-{}-{stamp}.tmp", std::process::id()));
+        let mut output = fs::OpenOptions::new().create_new(true).write(true).open(&temporary)?;
+        let result = (|| -> Result<(), CommandError> {
+            output.write_all(serialize(manager).as_bytes())?;
+            output.sync_all()?;
+            drop(output);
+            fs::rename(&temporary, path)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(temporary);
+        }
+        result?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| CommandError::new("err.projectWorkspaceInvalid"))?
+}
+
+pub(crate) fn serialize(manager: Option<PackageManager>) -> String {
+    serde_json::to_string(&manager).expect("package manager is a string or null")
+}
+
+pub(crate) struct Runner {
+    pub manager: PackageManager,
+    node_dir: PathBuf,
+    executable: PathBuf,
+    cli: Option<PathBuf>,
+    scripts_use_node: bool,
+}
+
+impl Runner {
+    pub(crate) fn resolve(root: &Path, engine: &str, manager: PackageManager) -> Result<Self, CommandError> {
+        if !node_options(root).1.iter().any(|version| version == engine) {
+            return Err(runtime_required());
+        }
+        let node_dir = node_dir(root, engine)?;
+        let (executable, cli) = if let Some((node, cli)) =
+            (manager == PackageManager::Npm).then(|| bundled_npm(&node_dir)).flatten()
+        {
+            (node, Some(cli))
+        } else {
+            let path = on_path(manager, std::iter::once(&node_dir).chain(&user_paths()))
+                .ok_or_else(|| manager.unavailable())?;
+            (path, None)
+        };
+        let scripts_use_node = manager == PackageManager::Deno
+            && engine
+                .strip_prefix("Node-")
+                .and_then(|version| version.split('.').next())
+                .and_then(|major| major.parse::<u32>().ok())
+                .is_some_and(|major| major >= 22);
+        Ok(Self { manager, node_dir, executable, cli, scripts_use_node })
+    }
+
+    pub(crate) fn command(
+        &self,
+        dir: &Path,
+        visible: bool,
+        extra_paths: &[PathBuf],
+    ) -> Result<Command, CommandError> {
+        let mut command = self.command_for(&self.executable, dir, visible, extra_paths)?;
+        if let Some(cli) = &self.cli {
+            command.arg(external_path(cli));
+        }
+        Ok(command)
+    }
+
+    fn command_for(
+        &self,
+        executable: &Path,
+        dir: &Path,
+        visible: bool,
+        extra_paths: &[PathBuf],
+    ) -> Result<Command, CommandError> {
+        let executable = external_path(executable);
+        let search = env::join_paths(
+            std::iter::once(external_path(&self.node_dir))
+                .chain(executable.parent().map(Path::to_path_buf))
+                .chain(extra_paths.iter().map(|path| external_path(path)))
+                .chain(user_paths()),
+        )
+        .map_err(|_| runtime_required())?;
+        let mut command = if visible { Command::new(executable) } else { hidden_command(executable) };
+        command.current_dir(external_path(dir)).env("PATH", search);
+        Ok(command)
+    }
+
+    pub(crate) fn install_args(&self) -> &'static [&'static str] {
+        match self.manager {
+            PackageManager::Npm => &["install", "--include=dev", "--no-audit", "--no-fund"],
+            _ => &["install"],
+        }
+    }
+
+    pub(crate) fn staged_install_args(&self) -> &'static [&'static str] {
+        // Isolated layouts use absolute Windows junctions that break when the staging directory moves.
+        match self.manager {
+            PackageManager::Pnpm => &["install", "--config.node-linker=hoisted"],
+            PackageManager::Deno => {
+                &["install", "--node-modules-dir=manual", "--node-modules-linker=hoisted"]
+            }
+            _ => self.install_args(),
+        }
+    }
+
+    pub(crate) fn script_command(
+        &self,
+        dir: &Path,
+        visible: bool,
+        extra_paths: &[PathBuf],
+        script: &str,
+    ) -> Result<Command, CommandError> {
+        // Deno task executes npm binaries under Deno, where some Node tools can hang.
+        if self.scripts_use_node {
+            let mut command =
+                self.command_for(&child(&self.node_dir, "node.exe")?, dir, visible, extra_paths)?;
+            command.args(["--run", script]);
+            return Ok(command);
+        }
+        let mut command = self.command(dir, visible, extra_paths)?;
+        command.args([if self.manager == PackageManager::Deno { "task" } else { "run" }, script]);
+        Ok(command)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_system_managers_and_scopes_nvm_managers_to_the_chosen_node() {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = env::temp_dir().join(format!("osp-managers-{}-{stamp}", std::process::id()));
+        let older = root.join("addons/NVM/v22.0.0");
+        let newer = root.join("addons/NVM/v24.0.0");
+        let scripts = root.join("system tools");
+        fs::create_dir_all(older.join("node_modules/npm/bin")).unwrap();
+        fs::create_dir_all(&newer).unwrap();
+        fs::create_dir(&scripts).unwrap();
+        for path in [
+            older.parent().unwrap().join("nvm.exe"),
+            older.join("node.exe"),
+            older.join("node_modules/npm/bin/npm-cli.js"),
+            newer.join("node.exe"),
+            newer.join("pnpm.cmd"),
+            scripts.join("bun.exe"),
+            scripts.join("deno.exe"),
+        ] {
+            fs::write(path, "").unwrap();
+        }
+        assert_eq!(
+            installed(Some(&root), None, std::slice::from_ref(&scripts)),
+            [PackageManager::Npm, PackageManager::Pnpm, PackageManager::Bun, PackageManager::Deno]
+        );
+        assert_eq!(
+            installed(Some(&root), Some("Node-24.0.0"), std::slice::from_ref(&scripts)),
+            [PackageManager::Pnpm, PackageManager::Bun, PackageManager::Deno]
+        );
+        let runner = Runner::resolve(&root, "Node-22.0.0", PackageManager::Npm).unwrap();
+        let command = runner.command(&scripts, false, &[]).unwrap();
+        assert!(command.get_program().to_string_lossy().ends_with("node.exe"));
+        assert!(command.get_args().next().unwrap().to_string_lossy().ends_with("npm-cli.js"));
+        #[cfg(windows)]
+        {
+            fs::write(newer.join("pnpm.cmd"), "@echo off\r\necho %~1 %~2\r\n").unwrap();
+            let runner = Runner::resolve(&root, "Node-24.0.0", PackageManager::Pnpm).unwrap();
+            let output = runner
+                .command(&scripts, false, &[])
+                .unwrap()
+                .args(runner.staged_install_args())
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout).trim(),
+                "install --config.node-linker=hoisted"
+            );
+            fs::write(newer.join("deno.cmd"), "@echo off\r\necho %~1 %~2\r\n").unwrap();
+            let runner = Runner::resolve(&root, "Node-24.0.0", PackageManager::Deno).unwrap();
+            let script = runner.script_command(&scripts, false, &[], "build").unwrap();
+            assert!(script.get_program().to_string_lossy().ends_with("node.exe"));
+            assert_eq!(script.get_args().collect::<Vec<_>>(), ["--run", "build"]);
+        }
+        assert_eq!(preference(&scripts).unwrap(), None);
+        fs::create_dir(scripts.join(".osp")).unwrap();
+        fs::write(scripts.join(FILE), serialize(Some(PackageManager::Deno))).unwrap();
+        assert_eq!(preference(&scripts).unwrap(), Some(PackageManager::Deno));
+        assert_eq!(root.parent(), Some(env::temp_dir().as_path()));
+        fs::remove_dir_all(root).unwrap();
+    }
+}

@@ -59,13 +59,23 @@ pub(crate) fn run(
     command: &mut Command,
     channel: &Channel<Progress>,
 ) -> Result<(), CommandError> {
+    run_phase(codes, command, channel, "installing")
+}
+
+pub(crate) fn run_phase(
+    codes: &Codes,
+    command: &mut Command,
+    channel: &Channel<Progress>,
+    phase: &'static str,
+) -> Result<(), CommandError> {
+    progress(channel, phase, String::new());
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(spawn_failed)?;
-    fn pump(mut stream: impl Read, channel: Channel<Progress>) -> Vec<u8> {
+    fn pump(mut stream: impl Read, channel: Channel<Progress>, phase: &'static str) -> Vec<u8> {
         let mut tail = Vec::new();
         let mut buffer = [0; 4096];
         while let Ok(count) = stream.read(&mut buffer) {
@@ -76,7 +86,7 @@ pub(crate) fn run(
             if tail.len() > 12000 {
                 tail.drain(..tail.len() - 12000);
             }
-            progress(&channel, "installing", String::from_utf8_lossy(&buffer[..count]).into_owned());
+            progress(&channel, phase, String::from_utf8_lossy(&buffer[..count]).into_owned());
         }
         tail
     }
@@ -84,8 +94,8 @@ pub(crate) fn run(
     let stderr = child.stderr.take().ok_or_else(|| CommandError::new(codes.install))?;
     let out_channel = channel.clone();
     let err_channel = channel.clone();
-    let stdout = std::thread::spawn(move || pump(stdout, out_channel));
-    let stderr = std::thread::spawn(move || pump(stderr, err_channel));
+    let stdout = std::thread::spawn(move || pump(stdout, out_channel, phase));
+    let stderr = std::thread::spawn(move || pump(stderr, err_channel, phase));
     let deadline = Instant::now() + Duration::from_secs(900);
     let result = loop {
         match child.try_wait() {
@@ -438,6 +448,7 @@ pub(crate) fn install_application(
     runner: impl FnOnce(&Path, &str) -> Result<(), CommandError>,
     publishing: impl FnOnce(),
     setup: impl FnOnce(&Path, &str, &Path) -> Result<bool, CommandError>,
+    after_setup: impl FnOnce(&Path, &str) -> Result<(), CommandError>,
 ) -> Result<Installed, CommandError> {
     let (dir, php, original) = prepared(root, domain, base_dir)?;
     let temp = ensure_dir(root, "temp")?;
@@ -457,6 +468,7 @@ pub(crate) fn install_application(
         let backups = ensure_dir(&ensure_dir(root, "backups")?, "starters")?;
         let backup = child(&backups, &format!("{kind}-{domain}-{nonce}"))?;
         server_configured = setup(&application, &php, &dir)?;
+        after_setup(&application, &php)?;
         let mut expected = original.clone();
         let after_setup = snapshot(&dir)?;
         if let Some(value) = after_setup.get(Path::new(".osp/database.json")) {

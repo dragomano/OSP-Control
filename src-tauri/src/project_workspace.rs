@@ -32,6 +32,7 @@ pub(crate) struct ProjectWorkspace {
     database: Option<WorkspaceDatabase>,
     site_url: Option<String>,
     node_starter_id: Option<String>,
+    node_package_manager: Option<crate::node_package_manager::PackageManager>,
 }
 
 #[derive(Debug, Serialize)]
@@ -410,6 +411,7 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
         database,
         site_url,
         node_starter_id: crate::project_tasks::node_tools_for_project(&dir).map(|(id, _)| id),
+        node_package_manager: crate::node_package_manager::preference(&dir).ok().flatten(),
     })
 }
 

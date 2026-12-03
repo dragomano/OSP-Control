@@ -14,7 +14,7 @@ public/index.php initially displays an installation placeholder.
    `osp project __DOMAIN__`. There is no extra wrapper directory around Laravel's app/.
 6. Review .env and your database according to the requirements of the installed version.
    The installer prepares the selected database, discovers packages, generates the application key
-   and runs migrations. npm is not installed or run by OSP Control.
+   and runs migrations. With a package manager selected, OSP Control installs frontend dependencies and runs the build script when available.
 7. If needed, enable Laravel scheduler in the project's **__TASKS__** tab after installation.
 
 Installation uses the project's selected PHP module (__PHP_ENGINE__) and its active

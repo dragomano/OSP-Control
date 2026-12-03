@@ -1,6 +1,7 @@
 import type { HostsDocument, HostsSaveResult } from './hosts';
 import type { OsPanelMenuDocument, OsPanelMenuItem, OsPanelMenuSaveResult } from './menu';
 import type { ModuleProfiles, ProfileDocument, ProfileSave } from './moduleProfiles';
+import type { NodePackageManager } from './nodePackageManagers';
 import { normalizeProjectDomain } from './projectDomain';
 import { matchesProjectSearch, type ProjectTags, tagsForProject } from './projectTags';
 import {
@@ -1118,6 +1119,10 @@ export async function getAddons(): Promise<AddonsState> {
   return { addons: [], nvmAvailable: false, installed: [], primary: null };
 }
 
+export async function getNodePackageManagers(nodeEngine?: string): Promise<NodePackageManager[]> {
+  return isTauri() ? invoke('get_node_package_managers', { ...customPathArgs(), nodeEngine }) : [];
+}
+
 export async function openAddonFolder(name: string): Promise<void> {
   if (!isTauri()) throw new Error('err.desktopOnly');
   await invoke('open_addon_folder', { name, ...customPathArgs() });
@@ -1157,6 +1162,7 @@ export async function saveProjectSettings(
 import { BUILTIN_STARTERS } from './projectTemplates';
 
 const demoProjectFiles = new Map<string, string>();
+const demoProjectNodeManagers = new Map<string, NodePackageManager>();
 const demoProjectDatabases = new Map<string, WorkspaceDatabase>();
 const demoProjectMenus = new Map<string, OsPanelMenuDocument>();
 const projectFileArgs = (project: Pick<OsPanelProject, 'domain' | 'path'>) => ({
@@ -1317,6 +1323,7 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
     baseDir: project.path,
     content: demoProjectFiles.get(key) ?? null,
     database: demoProjectDatabases.get(project.path),
+    nodePackageManager: demoProjectNodeManagers.get(project.path),
     nodeStarterId: packages.find(({ manifest }) =>
       manifest.nodeTools?.configFiles.every((file) => demoProjectFiles.has(`${prefix}${file}`)),
     )?.manifest.id,
@@ -1341,6 +1348,15 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
       ...['nginx', 'apache', 'caddy'].map((engine) => `${engine}/${project.domain}.conf`),
     ],
   };
+}
+
+export async function saveProjectNodePackageManager(
+  project: OsPanelProject,
+  manager: NodePackageManager | null,
+): Promise<void> {
+  if (isTauri()) return invoke('save_project_node_package_manager', { ...projectFileArgs(project), manager });
+  if (manager) demoProjectNodeManagers.set(project.path, manager);
+  else demoProjectNodeManagers.delete(project.path);
 }
 
 export async function readProjectFile(project: OsPanelProject, file: string): Promise<string | null> {
@@ -1434,6 +1450,7 @@ export type CreateProjectParams = {
   httpEngine?: string;
   phpEngine?: string;
   nodeEngine?: string;
+  nodePackageManager?: NodePackageManager;
   template?: import('./projectTemplates').ProjectTemplateId;
   backendPort?: number;
   database?: { engine: string; name: string; username: string; password: string };
@@ -1457,6 +1474,14 @@ export async function createProject(params: CreateProjectParams): Promise<Create
     return invoke<CreatedProject>('create_project', { params: { ...params, domain }, ...customPathArgs() });
 
   const projectPath = `C:\\OSPanel\\home\\${domain}`;
+  if (params.nodePackageManager) demoProjectNodeManagers.set(projectPath, params.nodePackageManager);
+  else demoProjectNodeManagers.delete(projectPath);
+  if (!params.template && params.nodeEngine) {
+    demoProjectFiles.set(
+      `${projectPath}/project.ini`,
+      `[${domain}]\nhttp_engine = ${params.httpEngine ?? 'auto'}\nphp_engine = ${params.phpEngine ?? 'auto'}\nnode_engine = ${params.nodeEngine}\n`,
+    );
+  }
   if (params.template) {
     const { projectTemplate, starterLanguage, starterTemplate, starterText } = await import(
       './projectTemplates'
@@ -1532,6 +1557,7 @@ export type StarterInstallProgress = {
     | 'extracting'
     | 'database'
     | 'configuring'
+    | 'frontend'
     | 'publishing';
   output: string;
   downloaded?: number | null;

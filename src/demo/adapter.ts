@@ -3,6 +3,7 @@ export * from '../ospanel';
 export { requestAppConfirm as askConfirm } from '../ospanel';
 export { getProjectActivity } from './projects';
 
+import { NODE_PACKAGE_MANAGERS, nodePackageManagerScript } from '../nodePackageManagers';
 import {
   type AddonsState,
   type AppUpdate,
@@ -24,6 +25,7 @@ import {
   type NodeVersionAction,
   type OsPanelService,
   readProjectFile,
+  readProjectWorkspace,
   refreshService as refreshBrowserService,
   runStarterNodeAction as runBrowserStarterNodeAction,
 } from '../ospanel';
@@ -34,6 +36,10 @@ import { getDemoProjects } from './projects';
 
 const nodeEngine = (version: string) => `Node-${version}`;
 
+export async function getNodePackageManagers() {
+  return [...NODE_PACKAGE_MANAGERS];
+}
+
 export const runStarterNodeAction: typeof runBrowserStarterNodeAction = async (
   project,
   starterId,
@@ -43,14 +49,20 @@ export const runStarterNodeAction: typeof runBrowserStarterNodeAction = async (
   const { listProjectStarters } = await import('../projectStarters');
   const starter = (await listProjectStarters()).find(({ id }) => id === starterId)?.document;
   const action = starter?.manifest.nodeTools?.actions.find((item) => item.id === actionId);
-  if (action?.outputDir)
+  if (action?.outputDir) {
+    const workspace = await readProjectWorkspace(project);
+    const engine = projectDomains(workspace.content, project.domain).find(
+      ({ domain }) => domain === project.domain,
+    )?.values.node_engine;
+    const activeEngine = !engine || engine === 'auto' ? (await getGlobalProjectEngines()).nodeEngine : engine;
     result.stdout = [
-      `> npm run ${action.script}`,
+      `> ${nodePackageManagerScript(workspace.nodePackageManager ?? 'npm', action.script, activeEngine)}`,
       '- building client + server bundles...',
       '- rendering pages...',
       ...Array.from({ length: 20 }, (_, index) => `  ${action.outputDir}/guide/chapter-${index + 1}.html`),
       'build complete.',
     ].join('\n');
+  }
   return result;
 };
 

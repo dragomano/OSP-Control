@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   saveProjectFile: vi.fn(),
   runProjectTask: vi.fn(),
   runStarterNodeAction: vi.fn(),
+  getNodePackageManagers: vi.fn(),
+  saveProjectNodePackageManager: vi.fn(),
   getProjectModuleOptions: vi.fn(),
   getGlobalProjectEngines: vi.fn(),
   askConfirm: vi.fn(),
@@ -56,6 +58,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.readProjectWorkspace.mockResolvedValue({ baseDir: project.path, content, files: [] });
   mocks.getProjectStarterModuleStatuses.mockResolvedValue({});
+  mocks.getNodePackageManagers.mockResolvedValue([]);
   mocks.getProjectModuleOptions.mockResolvedValue({
     httpEngines: ['Nginx', 'Apache'],
     phpEngines: ['PHP-8.3', 'PHP-8.4'],
@@ -104,10 +107,17 @@ it('launches VitePress preview and build from the project overview', async () =>
   );
   mocks.readProjectWorkspace.mockResolvedValue({
     baseDir: project.path,
-    content,
+    content: content.replace('php_engine = PHP-8.3', 'php_engine = PHP-8.3\r\nnode_engine = Node-24.0.0'),
     files: [],
     nodeStarterId: 'vitepress',
   });
+  mocks.getProjectModuleOptions.mockResolvedValue({
+    httpEngines: [],
+    phpEngines: [],
+    nodeEngines: ['Node-24.0.0'],
+  });
+  mocks.getNodePackageManagers.mockResolvedValue(['npm', 'deno']);
+  mocks.saveProjectNodePackageManager.mockResolvedValue(undefined);
   mocks.runStarterNodeAction.mockResolvedValue({
     exitCode: 0,
     stdout,
@@ -120,11 +130,18 @@ it('launches VitePress preview and build from the project overview', async () =>
   const preview = screen.getByRole('button', { name: 'Preview' });
   expect(build).toHaveClass('primary-button');
   expect(preview).toHaveClass('primary-button');
+  const manager = await screen.findByRole('combobox', { name: 'Package manager' });
+  expect(manager).toHaveDisplayValue('npm (default)');
+  await within(manager).findByRole('option', { name: 'Deno' });
+  fireEvent.change(manager, { target: { value: 'deno' } });
+  expect(mocks.saveProjectNodePackageManager).toHaveBeenCalledWith(project, 'deno');
+  await waitFor(() => expect(manager).toHaveValue('deno'));
   fireEvent.click(build);
   expect(mocks.runStarterNodeAction).toHaveBeenCalledWith(project, 'vitepress', 'build');
   const output = await screen.findByRole('region', { name: t('tasks.runStdout') });
   expect(output).toHaveAttribute('tabindex', '0');
   expect(output.textContent).toBe(stdout);
+  expect(screen.getByText('node --run build', { exact: true })).toBeVisible();
 
   mocks.runStarterNodeAction.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '', truncated: false });
   fireEvent.click(preview);

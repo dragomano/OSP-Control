@@ -22,6 +22,7 @@ mod module_ram;
 mod module_releases;
 mod module_removal;
 mod module_updates;
+mod node_package_manager;
 mod node_releases;
 mod offline;
 mod panel_api;
@@ -313,6 +314,8 @@ fn main() {
             projects::write_project_settings,
             projects::global_project_engines,
             addons::get_addons,
+            node_package_manager::get_node_package_managers,
+            node_package_manager::save_project_node_package_manager,
             addons::open_addon_folder,
             addons::change_node_version,
             node_releases::get_node_releases,

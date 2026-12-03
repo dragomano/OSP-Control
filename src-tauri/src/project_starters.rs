@@ -196,8 +196,7 @@ impl NodeTools {
 
     pub(crate) fn runtime_required(&self) -> CommandError {
         let (major, minor) = self.min_version;
-        CommandError::new("err.projectTemplateModule")
-            .with("module", format!("Node.js {major}.{minor}+ (npm)"))
+        CommandError::new("err.projectTemplateModule").with("module", format!("Node.js {major}.{minor}+"))
     }
 }
 
@@ -260,6 +259,8 @@ pub(crate) struct InstallConfig {
     pub archive: Option<InstallArchive>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_variants: Option<ComposerProjectVariants>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_build_script: Option<String>,
     #[serde(default)]
     pub scripts: bool,
     #[serde(default)]
@@ -440,6 +441,7 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
         // Exactly one engine: the archive download or a composer create-project.
         (has_archive ^ !install.create_project.is_empty())
             && install.create_project.len() <= 128
+            && install.node_build_script.as_deref().is_none_or(valid_id)
             && install
                 .create_project
                 .bytes()

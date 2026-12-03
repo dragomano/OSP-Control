@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
+import { type NodePackageManager, nodePackageManagerScript } from '../../nodePackageManagers';
 import {
   askConfirm,
   type GlobalProjectEngines,
@@ -37,6 +38,7 @@ import {
   runProjectTask,
   runStarterNodeAction,
   saveProjectFile,
+  saveProjectNodePackageManager,
 } from '../../ospanel';
 import { displayProjectDomain, normalizeProjectDomain } from '../../projectDomain';
 import { listProjectStarters } from '../../projectStarters';
@@ -67,6 +69,7 @@ import {
   Tab as UITab,
 } from '../ui';
 import { ConfigEditor } from '../widgets/ConfigEditor';
+import { NodePackageManagerSelect, useNodePackageManagers } from '../widgets/NodePackageManagerSelect';
 import { PageHeader } from '../widgets/PageHeader';
 import { PathText } from '../widgets/PathText';
 import { useProjectEngineUpdates } from '../widgets/useProjectEngineUpdates';
@@ -183,6 +186,18 @@ export function ProjectWorkspace({
   const inFlightFiles = useRef(new Set<string>());
   const domains = useMemo(() => projectDomains(ini, project.domain), [ini, project.domain]);
   const values = domains.find((item) => item.domain === domain)?.values ?? {};
+  const effectiveNode = (engine?: string) =>
+    !engine || engine === 'auto' ? (globals?.nodeEngine ?? '') : engine;
+  const workspaceNode = effectiveNode(values.node_engine);
+  const installerNode = effectiveNode(
+    domains.find((item) => item.domain === project.domain)?.values.node_engine,
+  );
+  const workspaceHasNode = !!options?.nodeEngines.includes(workspaceNode);
+  const installerHasNode = !!options?.nodeEngines.includes(installerNode);
+  const { selectable: packageManagers } = useNodePackageManagers(
+    tab === 'environment' ? workspaceHasNode : installerHasNode,
+    tab === 'environment' ? workspaceNode : installerNode,
+  );
   const iniDirty = doc !== null && ini !== (doc.content ?? emptyIni(project.domain));
   const tasksDocument = useMemo(
     () => parseProjectTasks(files['tasks.ini']?.draft ?? ''),
@@ -452,7 +467,7 @@ export function ProjectWorkspace({
   };
   const runNodeAction = async (starterId: string, action: NodeAction, label: string) => {
     const task = {
-      command: `npm run ${action.script}`,
+      command: nodePackageManagerScript(doc?.nodePackageManager ?? 'npm', action.script, installerNode),
       domain: project.domain,
       name: label,
     };
@@ -462,6 +477,23 @@ export function ProjectWorkspace({
       setNodeActionRun({ ...task, state: 'finished', result });
     } catch (error) {
       setNodeActionRun({ ...task, state: 'error', error });
+    }
+  };
+  const changeNodePackageManager = async (manager: NodePackageManager | null) => {
+    if (!doc || locked || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await saveProjectNodePackageManager(project, manager);
+      setDoc((current) =>
+        current?.baseDir === doc.baseDir ? { ...current, nodePackageManager: manager } : current,
+      );
+    } catch (error) {
+      setError(errorText(t, error, 'workspace.failed'));
+    } finally {
+      pending.current = false;
+      setBusy(false);
     }
   };
   // OSPanel parameter names remain snake_case; translation keys use camelCase.
@@ -786,6 +818,18 @@ export function ProjectWorkspace({
                       {nodeStarterId && nodeStarter?.nodeTools && (
                         <Panel className="workspace-card workspace-project-actions">
                           <h3>{starterText(nodeStarter.name, lang)}</h3>
+                          {installerHasNode && (
+                            <Field className="workspace-node-manager">
+                              <span>{t('nodeManager.label')}</span>
+                              <NodePackageManagerSelect
+                                available={packageManagers}
+                                value={doc?.nodePackageManager}
+                                emptyLabel={t('nodeManager.defaultNpm')}
+                                disabled={locked || iniDirty || nodeActionRun?.state === 'running'}
+                                onChange={(manager) => void changeNodePackageManager(manager)}
+                              />
+                            </Field>
+                          )}
                           <Actions className="workspace-actions">
                             {nodeStarter.nodeTools.actions.map((action) => {
                               const label = starterText(nodeStarter.messages[action.labelKey], lang);
@@ -818,6 +862,9 @@ export function ProjectWorkspace({
                           install={starterManifests[starterId]?.install}
                           project={project}
                           database={doc?.database}
+                          packageManagers={installerHasNode ? packageManagers : undefined}
+                          packageManager={doc?.nodePackageManager}
+                          onPackageManagerChange={(manager) => void changeNodePackageManager(manager)}
                           status={doc?.installers?.[starterId] ?? null}
                           disabled={locked || dirty || loadingFiles.size > 0}
                           dirty={dirty}
@@ -1016,6 +1063,19 @@ export function ProjectWorkspace({
                         {choice('http_engine', options?.httpEngines ?? [], globals?.httpEngine)}
                         {choice('php_engine', options?.phpEngines ?? [], globals?.phpEngine)}
                         {choice('node_engine', options?.nodeEngines ?? [], globals?.nodeEngine)}
+                        {workspaceHasNode && (
+                          <FormRow className="workspace-setting">
+                            <div>
+                              <b>{t('nodeManager.label')}</b>
+                            </div>
+                            <NodePackageManagerSelect
+                              available={packageManagers}
+                              value={doc?.nodePackageManager}
+                              disabled={locked}
+                              onChange={(manager) => void changeNodePackageManager(manager)}
+                            />
+                          </FormRow>
+                        )}
                         {text('environment', 'System')}
                         {text('app_start_command')}
                         {text('terminal_codepage', '65001')}

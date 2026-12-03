@@ -14,7 +14,7 @@ El archivo public/index.php muestra inicialmente una página provisional de inst
    `osp project __DOMAIN__`. No hay una carpeta adicional alrededor del directorio app/ de Laravel.
 6. Revisa .env y la base de datos según los requisitos de la versión instalada.
    El instalador prepara la base de datos seleccionada, descubre los paquetes,
-   genera la clave de la aplicación y ejecuta las migraciones. OSP Control no instala ni ejecuta npm.
+   genera la clave de la aplicación y ejecuta las migraciones. Si eliges un gestor de paquetes, OSP Control instala las dependencias del frontend y ejecuta el script de compilación si está disponible.
 7. Si es necesario, activa el planificador de Laravel en la pestaña **__TASKS__** del proyecto tras la instalación.
 
 La instalación usa el módulo PHP seleccionado para el proyecto (__PHP_ENGINE__) y su perfil

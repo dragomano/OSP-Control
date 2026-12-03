@@ -128,6 +128,8 @@ describe('ProjectStartersWorkspace', () => {
     fireEvent.change(checksums, { target: { value: `${previous}\n8.6` } });
     expect(checksums).toHaveValue(`${previous}\n8.6`);
     fireEvent.change(checksums, { target: { value: `${previous}\n8.6=${hash}` } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Install options' }));
+    fireEvent.change(screen.getByLabelText('Frontend build script'), { target: { value: 'build-assets' } });
     fireEvent.click(screen.getByRole('tab', { name: 'Application setup' }));
     fireEvent.change(screen.getByLabelText('Setup result file'), { target: { value: 'example.php' } });
     const request = screen.getByLabelText('Setup request JSON');
@@ -138,6 +140,7 @@ describe('ProjectStartersWorkspace', () => {
     await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
     expect(mocks.saveProjectStarter.mock.calls[0][0].manifest.install).toMatchObject({
       archive: { sha256ByPhpVersion: { '8.6': hash } },
+      nodeBuildScript: 'build-assets',
       setup: { resultFile: 'example.php', request: { domain: '{domain}' } },
     });
   });

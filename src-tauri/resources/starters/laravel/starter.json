@@ -119,11 +119,11 @@
       "es": "Instalar Laravel"
     },
     "hint": {
-      "en": "Composer will download Laravel and its dependencies using the selected PHP module. The selected database is prepared before migrations run. Installation uses a temporary directory and preserves .osp. npm is not run.",
-      "ru": "Composer загрузит Laravel и зависимости с помощью выбранного PHP. Перед миграциями будет подготовлена выбранная база данных. Установка выполняется во временном каталоге с сохранением .osp. npm не запускается.",
-      "uk": "Composer завантажить Laravel і залежності за допомогою вибраного PHP. Перед міграціями буде підготовлено вибрану базу даних. Встановлення виконується в тимчасовому каталозі зі збереженням .osp. npm не запускається.",
-      "be": "Composer спампуе Laravel і залежнасці з дапамогай выбранага PHP. Перад міграцыямі будзе падрыхтавана выбраная база даных. Усталяванне выконваецца ў часовым каталогу са захаваннем .osp. npm не запускаецца.",
-      "es": "Composer descargará Laravel y sus dependencias usando el PHP seleccionado. Antes de las migraciones se prepara la base de datos seleccionada. La instalación usa un directorio temporal y conserva .osp. npm no se ejecuta."
+      "en": "Composer will download Laravel and its dependencies using the selected PHP module. The selected database is prepared before migrations run. Installation uses a temporary directory and preserves .osp. With a package manager selected, OSP Control installs frontend dependencies and runs the build script when available.",
+      "ru": "Composer загрузит Laravel и зависимости с помощью выбранного PHP. Перед миграциями будет подготовлена выбранная база данных. Установка выполняется во временном каталоге с сохранением .osp. Если выбран пакетный менеджер, OSP Control установит зависимости фронтенда и запустит скрипт сборки, если он предусмотрен набором.",
+      "uk": "Composer завантажить Laravel і залежності за допомогою вибраного PHP. Перед міграціями буде підготовлено вибрану базу даних. Встановлення виконується в тимчасовому каталозі зі збереженням .osp. Якщо вибрано менеджер пакунків, OSP Control встановить залежності фронтенду й запустить скрипт збирання, якщо він є в наборі.",
+      "be": "Composer спампуе Laravel і залежнасці з дапамогай выбранага PHP. Перад міграцыямі будзе падрыхтавана выбраная база даных. Усталяванне выконваецца ў часовым каталогу са захаваннем .osp. Калі выбраны менеджар пакетаў, OSP Control усталюе залежнасці фронтэнду і запусціць скрыпт зборкі, калі ён ёсць у камплекце.",
+      "es": "Composer descargará Laravel y sus dependencias usando el PHP seleccionado. Antes de las migraciones se prepara la base de datos seleccionada. La instalación usa un directorio temporal y conserva .osp. Si eliges un gestor de paquetes, OSP Control instala las dependencias del frontend y ejecuta el script de compilación si está disponible."
     },
     "unsaved": {
       "en": "Save or discard your project changes before installing Laravel.",
@@ -140,11 +140,11 @@
       "es": "Laravel instalado en la raíz del proyecto. Reinicia OSPanel para aplicar los cambios."
     },
     "log": {
-      "en": "Composer output",
-      "ru": "Вывод Composer",
-      "uk": "Вивід Composer",
-      "be": "Вывад Composer",
-      "es": "Salida de Composer"
+      "en": "Installation output",
+      "ru": "Журнал установки",
+      "uk": "Журнал встановлення",
+      "be": "Журнал усталявання",
+      "es": "Registro de instalación"
     },
     "backup": {
       "en": "Project backup before installation: {path}",
@@ -191,6 +191,7 @@
       }
     },
     "createProject": "laravel/laravel",
+    "nodeBuildScript": "build",
     "projectVariants": {
       "label": {
         "en": "Laravel starter kit",
@@ -210,50 +211,22 @@
         {
           "package": "laravel/react-starter-kit",
           "label": "React",
-          "repository": "https://github.com/laravel/react-starter-kit",
-          "hint": {
-            "en": "After installation, run npm install and npm run build in the project root.",
-            "ru": "После установки выполните npm install и npm run build в корне проекта.",
-            "uk": "Після встановлення виконайте npm install і npm run build у корені проєкту.",
-            "be": "Пасля ўсталявання выканайце npm install і npm run build у корані праекта.",
-            "es": "Tras instalar, ejecuta npm install y npm run build en la raíz del proyecto."
-          }
+          "repository": "https://github.com/laravel/react-starter-kit"
         },
         {
           "package": "laravel/vue-starter-kit",
           "label": "Vue",
-          "repository": "https://github.com/laravel/vue-starter-kit",
-          "hint": {
-            "en": "After installation, run npm install and npm run build in the project root.",
-            "ru": "После установки выполните npm install и npm run build в корне проекта.",
-            "uk": "Після встановлення виконайте npm install і npm run build у корені проєкту.",
-            "be": "Пасля ўсталявання выканайце npm install і npm run build у корані праекта.",
-            "es": "Tras instalar, ejecuta npm install y npm run build en la raíz del proyecto."
-          }
+          "repository": "https://github.com/laravel/vue-starter-kit"
         },
         {
           "package": "laravel/livewire-starter-kit",
           "label": "Livewire",
-          "repository": "https://github.com/laravel/livewire-starter-kit",
-          "hint": {
-            "en": "After installation, run npm install and npm run build in the project root.",
-            "ru": "После установки выполните npm install и npm run build в корне проекта.",
-            "uk": "Після встановлення виконайте npm install і npm run build у корені проєкту.",
-            "be": "Пасля ўсталявання выканайце npm install і npm run build у корані праекта.",
-            "es": "Tras instalar, ejecuta npm install y npm run build en la raíz del proyecto."
-          }
+          "repository": "https://github.com/laravel/livewire-starter-kit"
         },
         {
           "package": "laravel/svelte-starter-kit",
           "label": "Svelte",
-          "repository": "https://github.com/laravel/svelte-starter-kit",
-          "hint": {
-            "en": "After installation, run npm install and npm run build in the project root.",
-            "ru": "После установки выполните npm install и npm run build в корне проекта.",
-            "uk": "Після встановлення виконайте npm install і npm run build у корені проєкту.",
-            "be": "Пасля ўсталявання выканайце npm install і npm run build у корані праекта.",
-            "es": "Tras instalar, ejecuta npm install y npm run build en la raíz del proyecto."
-          }
+          "repository": "https://github.com/laravel/svelte-starter-kit"
         },
         {
           "package": "statamic/statamic",
@@ -275,11 +248,11 @@
           "label": "Wave",
           "repository": "https://github.com/thedevdojo/wave",
           "hint": {
-            "en": "With the database configured, run php artisan db:seed. Then run npm install and npm run build in the project root.",
-            "ru": "После настройки базы данных выполните php artisan db:seed. Затем выполните npm install и npm run build в корне проекта.",
-            "uk": "Після налаштування бази даних виконайте php artisan db:seed. Потім виконайте npm install і npm run build у корені проєкту.",
-            "be": "Пасля наладжвання базы даных выканайце php artisan db:seed. Потым выканайце npm install і npm run build у корані праекта.",
-            "es": "Con la base de datos configurada, ejecuta php artisan db:seed. Después ejecuta npm install y npm run build en la raíz del proyecto."
+            "en": "With the database configured, run php artisan db:seed.",
+            "ru": "После настройки базы данных выполните php artisan db:seed.",
+            "uk": "Після налаштування бази даних виконайте php artisan db:seed.",
+            "be": "Пасля наладжвання базы даных выканайце php artisan db:seed.",
+            "es": "Con la base de datos configurada, ejecuta php artisan db:seed."
           }
         },
         {
@@ -417,11 +390,11 @@
           "label": "Nuno Maduro · Blade",
           "repository": "https://github.com/nunomaduro/laravel-starter-kit",
           "hint": {
-            "en": "After installation, run bun install and bun run build in the project root.",
-            "ru": "После установки выполните bun install и bun run build в корне проекта.",
-            "uk": "Після встановлення виконайте bun install і bun run build у корені проєкту.",
-            "be": "Пасля ўсталявання выканайце bun install і bun run build у корані праекта.",
-            "es": "Tras instalar, ejecuta bun install y bun run build en la raíz del proyecto."
+            "en": "This starter kit uses Bun. Select Bun to install and build its frontend.",
+            "ru": "Этот стартовый набор использует Bun. Выберите Bun для установки зависимостей и сборки.",
+            "uk": "Цей стартовий набір використовує Bun. Виберіть Bun для встановлення залежностей і збирання.",
+            "be": "У гэтым стартавым камплекце выкарыстоўваецца Bun. Выберыце Bun для ўсталявання залежнасцей і зборкі.",
+            "es": "Este kit de inicio usa Bun. Selecciona Bun para instalar las dependencias y compilar el frontend."
           }
         },
         {
@@ -429,11 +402,11 @@
           "label": "Nuno Maduro · Inertia & React",
           "repository": "https://github.com/nunomaduro/laravel-starter-kit-inertia-react",
           "hint": {
-            "en": "After installation, run bun install and bun run build in the project root.",
-            "ru": "После установки выполните bun install и bun run build в корне проекта.",
-            "uk": "Після встановлення виконайте bun install і bun run build у корені проєкту.",
-            "be": "Пасля ўсталявання выканайце bun install і bun run build у корані праекта.",
-            "es": "Tras instalar, ejecuta bun install y bun run build en la raíz del proyecto."
+            "en": "This starter kit uses Bun. Select Bun to install and build its frontend.",
+            "ru": "Этот стартовый набор использует Bun. Выберите Bun для установки зависимостей и сборки.",
+            "uk": "Цей стартовий набір використовує Bun. Виберіть Bun для встановлення залежностей і збирання.",
+            "be": "У гэтым стартавым камплекце выкарыстоўваецца Bun. Выберыце Bun для ўсталявання залежнасцей і зборкі.",
+            "es": "Este kit de inicio usa Bun. Selecciona Bun para instalar las dependencias y compilar el frontend."
           }
         },
         {
@@ -441,11 +414,11 @@
           "label": "Nuno Maduro · Inertia & Vue",
           "repository": "https://github.com/nunomaduro/laravel-starter-kit-inertia-vue",
           "hint": {
-            "en": "After installation, run bun install and bun run build in the project root.",
-            "ru": "После установки выполните bun install и bun run build в корне проекта.",
-            "uk": "Після встановлення виконайте bun install і bun run build у корені проєкту.",
-            "be": "Пасля ўсталявання выканайце bun install і bun run build у корані праекта.",
-            "es": "Tras instalar, ejecuta bun install y bun run build en la raíz del proyecto."
+            "en": "This starter kit uses Bun. Select Bun to install and build its frontend.",
+            "ru": "Этот стартовый набор использует Bun. Выберите Bun для установки зависимостей и сборки.",
+            "uk": "Цей стартовий набір використовує Bun. Виберіть Bun для встановлення залежностей і збирання.",
+            "be": "У гэтым стартавым камплекце выкарыстоўваецца Bun. Выберыце Bun для ўсталявання залежнасцей і зборкі.",
+            "es": "Este kit de inicio usa Bun. Selecciona Bun para instalar las dependencias y compilar el frontend."
           }
         }
       ]

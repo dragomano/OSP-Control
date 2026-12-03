@@ -1,6 +1,7 @@
 import { Download } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
+import type { NodePackageManager } from '../../nodePackageManagers';
 import {
   getProjectStarterModuleStatuses,
   installProjectStarter,
@@ -16,6 +17,7 @@ import { composerProjectSelection, starterText } from '../../projectTemplates';
 import type { WorkspaceDatabase } from '../../projectWorkspace';
 import { stripTerminalColors } from '../shared';
 import { Button, Field, Input, NoticeText, SectionPanel, Select } from '../ui';
+import { NodePackageManagerSelect } from '../widgets/NodePackageManagerSelect';
 import { PathText } from '../widgets/PathText';
 import './applicationSetup.css';
 
@@ -25,6 +27,9 @@ export function ApplicationSetup({
   status,
   database: savedDatabase,
   install,
+  packageManagers,
+  packageManager,
+  onPackageManagerChange,
   disabled,
   dirty,
   onBusyChange,
@@ -35,6 +40,9 @@ export function ApplicationSetup({
   status: 'pending' | 'installed' | null | undefined;
   database?: WorkspaceDatabase | null;
   install?: StarterInstall;
+  packageManagers?: NodePackageManager[];
+  packageManager?: NodePackageManager | null;
+  onPackageManagerChange?: (manager: NodePackageManager | null) => void;
   disabled: boolean;
   dirty: boolean;
   onBusyChange: (busy: boolean) => void;
@@ -76,6 +84,8 @@ export function ApplicationSetup({
   type InstallTextKey = 'title' | 'pending' | 'button' | 'hint' | 'unsaved' | 'done' | 'log' | 'backup';
   const text = (key: InstallTextKey) => starterText(install?.[key], lang);
   const variants = install?.projectVariants;
+  const hasVariants = !!variants?.items.length;
+  const showPackageManager = !!install?.nodeBuildScript && packageManagers !== undefined;
   const selected = variants?.items.find((item) => composerProjectSelection(item) === selection);
   const variant = selected ? composerProjectSelection(selected) : undefined;
   const hint = selected?.hint;
@@ -86,7 +96,11 @@ export function ApplicationSetup({
   const database = setup ? savedDatabase : undefined;
   const done = starterText(setup?.done, lang) || text('done') || t('workspace.restartNeeded');
   const phaseLabel = (key: StarterInstallProgress['phase']) =>
-    key === 'startingModules' ? t('projectModules.starting') : starterText(install?.phases[key] ?? '', lang);
+    key === 'startingModules'
+      ? t('projectModules.starting')
+      : key === 'frontend'
+        ? t('nodeManager.building')
+        : starterText(install?.phases[key] ?? '', lang);
   if (status !== 'pending' && !running && !result) return null;
   const start = async (setupInputs?: StarterSetupInputs) => {
     if (disabled || pending.current || !moduleStatuses) return;
@@ -163,27 +177,41 @@ export function ApplicationSetup({
           />
         </p>
       )}
-      {!result && variants && variants.items.length > 0 && (
+      {!result && (hasVariants || showPackageManager) && (
         <div className="application-setup-variant">
-          <Field>
-            <span>{starterText(variants.label, lang) || t('starter.projectVariant')}</span>
-            <Select
-              value={variant ?? ''}
-              name="projectVariant"
-              disabled={disabled || running}
-              onChange={(event) => selectVariant(event.target.value)}
-            >
-              <option value="">{starterText(variants.baseLabel, lang) || t('starter.baseProject')}</option>
-              {variants.items.map((item) => (
-                <option key={composerProjectSelection(item)} value={composerProjectSelection(item)}>
-                  {starterText(item.label, lang) || composerProjectSelection(item)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          {variant && <code>{variant}</code>}
+          {hasVariants && variants && (
+            <Field>
+              <span>{starterText(variants.label, lang) || t('starter.projectVariant')}</span>
+              <Select
+                value={variant ?? ''}
+                name="projectVariant"
+                disabled={disabled || running}
+                onChange={(event) => selectVariant(event.target.value)}
+              >
+                <option value="">{starterText(variants.baseLabel, lang) || t('starter.baseProject')}</option>
+                {variants.items.map((item) => (
+                  <option key={composerProjectSelection(item)} value={composerProjectSelection(item)}>
+                    {starterText(item.label, lang) || composerProjectSelection(item)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
+          {showPackageManager && (
+            <Field>
+              <span>{t('nodeManager.label')}</span>
+              <NodePackageManagerSelect
+                available={packageManagers}
+                value={packageManager}
+                disabled={disabled || running}
+                emptyLabel={t('nodeManager.skipBuild')}
+                onChange={(manager) => onPackageManagerChange?.(manager)}
+              />
+            </Field>
+          )}
         </div>
       )}
+      {variant && !result && <code className="application-setup-package">{variant}</code>}
       {variantHint && <p className="application-setup-hint application-setup-variant-note">{variantHint}</p>}
       {!result && setup && database && (
         <form

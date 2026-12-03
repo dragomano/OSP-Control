@@ -3,6 +3,7 @@ type Snapshot = { values: Record<string, string>; migrationNeeded: boolean };
 type SettingsError = Error & { params?: Record<string, string> };
 const EVENT = 'ospanel:settings-error';
 export const GITHUB_STAR_DISMISSED_KEY = 'ospanel.githubStarDismissed';
+export const HIDDEN_NODE_PACKAGE_MANAGERS_KEY = 'ospanel.hiddenNodePackageManagers';
 const keys = new Set([
   'ospanel.lang',
   'ospanel.theme',
@@ -21,6 +22,7 @@ const keys = new Set([
   'ospanel.closeToTray',
   'ospanel.moduleUpdateSources',
   'ospanel.backupExcludedFolders',
+  HIDDEN_NODE_PACKAGE_MANAGERS_KEY,
 ]);
 export const MENU_TREE_KEY = 'ospanel.menuTree';
 export const PROJECT_TAGS_KEY = 'ospanel.projectTags';

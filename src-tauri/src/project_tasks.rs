@@ -225,7 +225,7 @@ pub async fn run_project_task(
     .map_err(|_| CommandError::new("err.taskRunFailed"))?
 }
 
-fn node_package(dir: &Path) -> Option<serde_json::Value> {
+pub(crate) fn node_package(dir: &Path) -> Option<serde_json::Value> {
     let package = read(&child(dir, "package.json").ok()?).ok()??;
     serde_json::from_str(&package).ok()
 }
@@ -243,31 +243,6 @@ pub(crate) fn node_tools_for_project(dir: &Path) -> Option<(String, NodeTools)> 
         .find(|(_, tools)| matches_node_tools(dir, &package, tools))
 }
 
-fn project_npm(
-    root: &Path,
-    dir: &Path,
-    domain: &str,
-    tools: &NodeTools,
-) -> Result<(PathBuf, PathBuf), CommandError> {
-    let sections = sections_at(dir)?;
-    let engine = match sections.get(domain).and_then(|values| values.get("node_engine")).map(String::as_str) {
-        None | Some("auto") => crate::projects::read_global_project_engines(root)?.node_engine,
-        Some(engine) => engine.into(),
-    };
-    if !crate::projects::node_options(root).1.contains(&engine) {
-        return Err(tools.runtime_required());
-    }
-    let version = tools.version(&engine).ok_or_else(|| tools.runtime_required())?;
-    let nvm = child(&child(root, "addons")?, "NVM")?;
-    let node_dir = child(&nvm, &format!("v{version}"))?;
-    let npm = child(&child(&node_dir, "node_modules")?, "npm")?;
-    let cli = child(&child(&npm, "bin")?, "npm-cli.js")?;
-    if !cli.is_file() {
-        return Err(tools.runtime_required());
-    }
-    Ok((child(&node_dir, "node.exe")?, cli))
-}
-
 fn run_node_action(
     root: &Path,
     dir: &Path,
@@ -279,46 +254,40 @@ fn run_node_action(
         // A build may clear this directory before writing its output.
         chain_dir(dir, path)?;
     }
-    let (node, npm) = project_npm(root, dir, domain, tools)?;
-    let node = external_path(&node);
-    let npm = external_path(&npm);
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let path = std::env::join_paths(
-        node.parent().into_iter().map(Path::to_path_buf).chain(std::env::split_paths(&path)),
-    )
-    .map_err(|_| invalid())?;
-    let setup = |mut command: Command| {
-        command.current_dir(external_path(dir)).env("PATH", &path).arg(&npm);
-        command
-    };
-    let dependency =
-        child(&child(&child(dir, "node_modules")?, ".bin")?, &format!("{}.cmd", tools.dependency))?;
+    use crate::node_package_manager::{PackageManager, Runner, effective_engine, preference};
+    let engine = effective_engine(root, dir, domain)?;
+    if tools.version(&engine).is_none() {
+        return Err(tools.runtime_required());
+    }
+    let runner = Runner::resolve(root, &engine, preference(dir)?.unwrap_or(PackageManager::Npm))?;
+    let bin = child(&child(dir, "node_modules")?, ".bin")?;
+    let installed = (runner.manager == PackageManager::Yarn && child(dir, ".pnp.cjs")?.is_file())
+        || ["cmd", "exe", "bunx"].iter().any(|suffix| {
+            child(&bin, &format!("{}.{suffix}", tools.dependency)).is_ok_and(|path| path.is_file())
+        });
     let mut result = ProjectTaskResult {
         exit_code: Some(0),
         stdout: String::new(),
         stderr: String::new(),
         truncated: false,
     };
-    if !dependency.is_file() {
-        result = capture(
-            setup(hidden_command(&node)).args(["install", "--include=dev", "--no-audit", "--no-fund"]),
-            None,
-        )?;
+    if !installed {
+        result = capture(runner.command(dir, false, &[])?.args(runner.install_args()), None)?;
         if result.exit_code != Some(0) {
             return Ok(result);
         }
     }
     if action.console {
-        let mut console = setup(Command::new(&node));
+        let mut console = runner.script_command(dir, true, &[], &action.script)?;
         // Closing the console stops the task and its child processes.
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             console.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
         }
-        console.args(["run", &action.script]).spawn().map_err(spawn_failed)?;
+        console.spawn().map_err(spawn_failed)?;
     } else {
-        let run = capture(setup(hidden_command(&node)).args(["run", &action.script]), None)?;
+        let run = capture(&mut runner.script_command(dir, false, &[], &action.script)?, None)?;
         result.exit_code = run.exit_code;
         result.stdout.push_str(&run.stdout);
         result.stderr.push_str(&run.stderr);

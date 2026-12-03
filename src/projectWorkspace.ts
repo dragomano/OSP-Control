@@ -1,3 +1,4 @@
+import type { NodePackageManager } from './nodePackageManagers';
 import { displayProjectDomain, normalizeProjectDomain } from './projectDomain';
 
 export const PROJECT_ENGINES_UPDATED_EVENT = 'osp-project-engines-updated';
@@ -16,6 +17,7 @@ export type ProjectWorkspace = {
   database?: WorkspaceDatabase | null;
   siteUrl?: string | null;
   nodeStarterId?: string | null;
+  nodePackageManager?: NodePackageManager | null;
 };
 export type ProjectFileSave = { content: string; backupPath: string | null };
 export type ProjectDomainSettings = { domain: string; values: Record<string, string> };

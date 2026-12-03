@@ -116,6 +116,9 @@ export function ProjectStartersWorkspace({
   >({});
   const [language, setLanguage] = useState(() => starterLanguage(lang));
   const projectVariants = draft?.manifest.install?.projectVariants;
+  const nodeBuildScript = draft?.manifest.install?.nodeBuildScript;
+  const nodeBuildScriptInvalid =
+    nodeBuildScript !== undefined && !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(nodeBuildScript);
   const variantItems = projectVariants?.items;
   const variantsInvalid =
     !!projectVariants &&
@@ -126,6 +129,7 @@ export function ProjectStartersWorkspace({
   const invalid =
     jsonInvalid ||
     variantsInvalid ||
+    nodeBuildScriptInvalid ||
     Boolean(objects.settings?.invalid || (draft?.manifest.install?.setup && objects.request?.invalid));
   const dirty = draft !== null && (JSON.stringify(draft) !== original || invalid);
   useEffect(() => {
@@ -504,22 +508,20 @@ export function ProjectStartersWorkspace({
           role="tablist"
           aria-label={t('starter.tab.install')}
         >
-          {INSTALL_SECTIONS.filter(([section]) => section !== 'options' || engineKind === 'composer').map(
-            ([section, label]) => (
-              <UITab
-                key={section}
-                id={`starter-install-tab-${section}`}
-                type="button"
-                role="tab"
-                aria-selected={installSection === section}
-                aria-controls="starter-install-panel"
-                className={installSection === section ? 'selected' : ''}
-                onClick={() => setInstallSection(section)}
-              >
-                {t(label)}
-              </UITab>
-            ),
-          )}
+          {INSTALL_SECTIONS.map(([section, label]) => (
+            <UITab
+              key={section}
+              id={`starter-install-tab-${section}`}
+              type="button"
+              role="tab"
+              aria-selected={installSection === section}
+              aria-controls="starter-install-panel"
+              className={installSection === section ? 'selected' : ''}
+              onClick={() => setInstallSection(section)}
+            >
+              {t(label)}
+            </UITab>
+          ))}
         </Tabs>
         <div
           id="starter-install-panel"
@@ -714,23 +716,32 @@ export function ProjectStartersWorkspace({
               )}
             </>
           )}
-          {installSection === 'options' && engineKind === 'composer' && (
+          {installSection === 'options' && (
             <>
               <SectionHeader className="workspace-section-head">
                 <h2>{t('starter.installOptions')}</h2>
-                <p>{t('starter.projectVariantsHint')}</p>
+                {engineKind === 'composer' && <p>{t('starter.projectVariantsHint')}</p>}
               </SectionHeader>
-              {(!projectVariants ||
-                (Array.isArray(variantItems) &&
-                  variantItems.every((item) => item && typeof item === 'object'))) && (
-                <StarterProjectVariantsEditor
-                  value={projectVariants ?? { items: [] }}
-                  change={(projectVariants) => changeInstall({ projectVariants })}
-                  language={language}
-                  disabled={busy}
-                  notify={notify}
-                />
+              {installField('starter.nodeBuildScript', install.nodeBuildScript ?? '', (value) =>
+                changeInstall({ nodeBuildScript: value.trim() || undefined }),
               )}
+              {nodeBuildScriptInvalid && (
+                <NoticeText role="alert" className="workspace-error">
+                  {t('starter.nodeBuildScriptInvalid')}
+                </NoticeText>
+              )}
+              {engineKind === 'composer' &&
+                (!projectVariants ||
+                  (Array.isArray(variantItems) &&
+                    variantItems.every((item) => item && typeof item === 'object'))) && (
+                  <StarterProjectVariantsEditor
+                    value={projectVariants ?? { items: [] }}
+                    change={(projectVariants) => changeInstall({ projectVariants })}
+                    language={language}
+                    disabled={busy}
+                    notify={notify}
+                  />
+                )}
               {variantsInvalid && (
                 <NoticeText role="alert" className="workspace-error">
                   {t('starter.projectVariantsInvalid')}
