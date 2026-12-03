@@ -136,7 +136,7 @@ const confirmYes = () => {
 };
 
 const projectRow = async (domain: string) => {
-  const cell = await screen.findByText(domain);
+  const cell = await screen.findByText(domain, { selector: '.project-settings-link' });
   const row = cell.closest<HTMLElement>('.project-row');
   if (!row) throw new Error(`project row not found: ${domain}`);
   return row;
@@ -616,6 +616,28 @@ describe('App (browser mode: adapter serves mocks)', () => {
       expect(await screen.findByText('Действие доступно только в десктопном приложении')).toBeInTheDocument();
       // The browser confirm() receives the message only — the title is desktop-only.
       expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Удалить проект my-shop.test'));
+    });
+
+    it('asks only for project confirmation when the project uses SQLite', async () => {
+      const confirm = confirmYes();
+      render(<App />);
+      fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Проекты' }));
+      fireEvent.click(await screen.findByRole('button', { name: /Новый проект/ }));
+
+      fireEvent.change(await screen.findByLabelText('Имя домена'), { target: { value: 'sqlite-site.test' } });
+      selectOption(screen.getByRole('combobox', { name: 'Шаблон проекта' }), 'Laravel — подготовка');
+      expect(screen.getByRole('combobox', { name: 'Движок базы данных' })).toHaveTextContent('SQLite');
+      fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Все проекты' }));
+
+      const row = await projectRow('sqlite-site.test');
+      fireEvent.click(within(row).getByRole('button', { name: 'Действия' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Удалить проект' }));
+
+      await waitFor(() =>
+        expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Удалить проект sqlite-site.test')),
+      );
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     it('keeps a renamed project when a snapshot still contains the old domain', async () => {

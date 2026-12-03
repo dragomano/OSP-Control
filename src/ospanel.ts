@@ -1692,7 +1692,7 @@ export async function waitForPanelReady(
 
 export type ProjectDeletionDatabase = WorkspaceDatabase & { profile?: string };
 export type ProjectDatabaseChoice = { target: ProjectDeletionDatabase; remove: boolean };
-export type ProjectDeletionResult = { preservedDatabasePath?: string | null; cleanupPath?: string | null };
+export type ProjectDeletionResult = { cleanupPath?: string | null };
 
 export async function getProjectDatabaseForDeletion(
   project: Pick<OsPanelProject, 'domain' | 'path'>,
@@ -1701,8 +1701,8 @@ export async function getProjectDatabaseForDeletion(
     return invoke('project_database_for_deletion', projectFileArgs(project));
   }
   const database = demoProjectDatabases.get(project.path);
-  if (!database) return null;
-  return database.engine === 'sqlite' ? database : { ...database, profile: 'default' };
+  if (!database || database.engine === 'sqlite') return null;
+  return { ...database, profile: 'default' };
 }
 
 export async function deleteProject(

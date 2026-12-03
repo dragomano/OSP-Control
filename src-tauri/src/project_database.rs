@@ -5,11 +5,7 @@ use crate::{
     project_workspace::child,
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::{fs, path::Path, process::Command};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -359,62 +355,18 @@ pub(crate) struct DeletionTarget {
     pub(crate) profile: Option<String>,
 }
 
-pub(crate) enum ProjectDatabase {
-    Server(Database),
-    Sqlite { name: String, file: PathBuf },
-}
-
-impl ProjectDatabase {
+impl Database {
     pub(crate) fn deletion_target(&self, root: &Path) -> DeletionTarget {
-        match self {
-            Self::Server(db) => DeletionTarget {
-                engine: db.engine.clone(),
-                name: db.name.clone(),
-                profile: Some(db.profile.clone().unwrap_or_else(|| active_profile(root, &db.engine).1)),
-            },
-            Self::Sqlite { name, .. } => {
-                DeletionTarget { engine: "sqlite".into(), name: name.clone(), profile: None }
-            }
+        DeletionTarget {
+            engine: self.engine.clone(),
+            name: self.name.clone(),
+            profile: Some(self.profile.clone().unwrap_or_else(|| active_profile(root, &self.engine).1)),
         }
     }
 }
 
-pub(crate) fn for_deletion(project: &Path) -> Result<Option<ProjectDatabase>, CommandError> {
-    let db = read(project)?;
-    if let Some(db) = &db {
-        if db.engine != "sqlite" {
-            return Ok((db.engine != "none" && db.created).then(|| ProjectDatabase::Server(db.clone())));
-        }
-    }
-    sqlite_for_deletion(project, db.as_ref(), crate::project_starters::available_documents())
-}
-
-fn sqlite_for_deletion(
-    project: &Path,
-    db: Option<&Database>,
-    documents: impl IntoIterator<Item = crate::project_starters::Document>,
-) -> Result<Option<ProjectDatabase>, CommandError> {
-    let name = db.map_or("database", |db| db.name.as_str());
-    let mut file = None;
-    for doc in documents {
-        let Some(install) = doc.manifest.install else { continue };
-        if (db.is_none() && !install.sqlite_fallback)
-            || crate::starter_install::state(project, &doc.manifest.id).as_deref() != Some("installed")
-        {
-            continue;
-        }
-        let dir = crate::starter_install::chain_dir(project, install.sqlite_dir.as_deref().unwrap_or("var"))?;
-        let candidate = child(&dir, &format!("{name}.sqlite"))?;
-        if !candidate.is_file() {
-            continue;
-        }
-        let relative = candidate.strip_prefix(project).map_err(|_| error("err.accessDenied"))?;
-        if file.as_deref().is_some_and(|path| path != relative) {
-            return Err(error("err.projectDatabaseInvalid"));
-        }
-        file = Some(relative.to_path_buf());
-    }
-    Ok(file.map(|file| ProjectDatabase::Sqlite { name: name.into(), file }))
+pub(crate) fn server_for_deletion(project: &Path) -> Result<Option<Database>, CommandError> {
+    Ok(read(project)?.filter(|db| db.created && !matches!(db.engine.as_str(), "none" | "sqlite")))
 }
 
 fn drop_sql(db: &Database) -> Result<String, CommandError> {
@@ -617,37 +569,6 @@ mod tests {
             db.name = name.into();
             assert!(drop_sql(&db).is_err());
         }
-    }
-
-    #[test]
-    fn sqlite_detection_uses_the_installed_starters_declared_directory() {
-        let root = std::env::temp_dir().join(format!(
-            "osp-sqlite-deletion-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
-        fs::create_dir_all(root.join(".osp")).unwrap();
-        fs::create_dir(root.join("example-storage")).unwrap();
-        let root = fs::canonicalize(root).unwrap();
-        let mut doc = crate::project_starters::defaults()
-            .unwrap()
-            .into_iter()
-            .find(|doc| doc.manifest.id == "laravel")
-            .unwrap();
-        doc.manifest.id = "example-starter".into();
-        doc.manifest.install.as_mut().unwrap().sqlite_dir = Some("example-storage".into());
-        let locale = crate::project_starter_locale::StarterLocale::new("en").unwrap();
-        let marker =
-            crate::project_starter_locale::installed_marker(locale.marker("fixture").unwrap().as_bytes())
-                .unwrap();
-        fs::write(root.join(".osp/example-starter.json"), marker).unwrap();
-        fs::write(root.join("example-storage/database.sqlite"), []).unwrap();
-
-        let db = sqlite_for_deletion(&root, None, [doc]).unwrap().unwrap();
-        assert!(
-            matches!(db, ProjectDatabase::Sqlite { file, .. } if file == Path::new("example-storage").join("database.sqlite"))
-        );
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

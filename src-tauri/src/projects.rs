@@ -18,7 +18,7 @@ use crate::panel_api::{
 use crate::paths::{
     external_path, hidden_command, is_valid_domain, normalize_project_domain, resolve_installation,
 };
-use crate::project_database::{self, DeletionTarget, ProjectDatabase};
+use crate::project_database::{self, DeletionTarget};
 use crate::project_workspace::child;
 
 // --- Per-project module versions (home/<domain>/.osp/project.ini) ---
@@ -483,7 +483,6 @@ pub(crate) struct ProjectDatabaseChoice {
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DeletedProject {
-    preserved_database_path: Option<String>,
     cleanup_path: Option<String>,
 }
 
@@ -510,38 +509,11 @@ pub(crate) fn project_database_for_deletion(
 ) -> Result<Option<DeletionTarget>, CommandError> {
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
     let project = project_to_delete(&root, &domain, Some(&base_dir))?;
-    Ok(project_database::for_deletion(&project)?.map(|db| db.deletion_target(&root)))
+    Ok(project_database::server_for_deletion(&project)?.map(|db| db.deletion_target(&root)))
 }
 
 fn deletion_recovery(path: &Path) -> CommandError {
     CommandError::new("err.projectDeleteRecovery").with("path", external_path(path).display().to_string())
-}
-
-fn preserve_sqlite(staged: &Path, relative_file: &Path, stage: &Path) -> Result<String, CommandError> {
-    let main_file = staged.join(relative_file);
-    let name = main_file.file_name().unwrap_or_default().to_string_lossy();
-    let parent = main_file.parent().ok_or_else(|| CommandError::new("err.projectDatabaseInvalid"))?;
-    let files = ["", "-wal", "-shm", "-journal"]
-        .map(|suffix| child(parent, &format!("{name}{suffix}")))
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut moved = Vec::new();
-    for (index, file) in files.into_iter().enumerate() {
-        let destination = stage.join(file.file_name().unwrap_or_default());
-        match fs::rename(&file, &destination) {
-            Ok(()) => moved.push((file, destination)),
-            Err(error) if index > 0 && error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                for (file, destination) in moved.into_iter().rev() {
-                    if fs::rename(destination, file).is_err() {
-                        return Err(deletion_recovery(stage));
-                    }
-                }
-                return Err(error.into());
-            }
-        }
-    }
-    Ok(external_path(&stage.join(name.as_ref())).display().to_string())
 }
 
 static PROJECT_DELETE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -552,36 +524,26 @@ fn delete_project_on_disk(
     domain: &str,
     database: Option<ProjectDatabaseChoice>,
 ) -> Result<DeletedProject, CommandError> {
-    let current = project_database::for_deletion(project)?;
+    let current = project_database::server_for_deletion(project)?;
     if database.as_ref().map(|choice| &choice.target)
         != current.as_ref().map(|db| db.deletion_target(root)).as_ref()
     {
         return Err(CommandError::new("err.projectDeleteDatabaseChanged"));
     }
 
-    let remove_database = database.as_ref().is_some_and(|choice| choice.remove);
-    let preserve = matches!(current, Some(ProjectDatabase::Sqlite { .. })) && !remove_database;
-    let drop = matches!(current, Some(ProjectDatabase::Server(_))) && remove_database;
-    if !preserve && !drop {
+    let (Some(db), Some(choice)) = (current, database.filter(|choice| choice.remove)) else {
         remove_project_logs(root, domain)?;
         fs::remove_dir_all(project)?;
         return Ok(DeletedProject::default());
-    }
-
-    let parent = if preserve {
-        child(root, "backups")?;
-        crate::backups::backups_at(root)?
-    } else {
-        root.to_path_buf()
     };
+
     let id = format!(
         "{}-{}-{}",
         crate::paths::unix_now(),
         std::process::id(),
         PROJECT_DELETE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
     );
-    let stage =
-        parent.join(if preserve { format!("{domain}-sqlite-{id}") } else { format!(".osp-delete-{id}") });
+    let stage = root.join(format!(".osp-delete-{id}"));
     fs::create_dir(&stage)?;
     let staged = stage.join("project");
     // Detach the directory first so a failed drop can restore the intact project.
@@ -589,33 +551,17 @@ fn delete_project_on_disk(
         let _ = fs::remove_dir(&stage);
         return Err(error.into());
     }
-    let result = (|| {
-        remove_project_logs(root, domain)?;
-        match (current, database) {
-            (Some(ProjectDatabase::Sqlite { file, .. }), _) => {
-                preserve_sqlite(&staged, &file, &stage).map(Some)
-            }
-            (Some(ProjectDatabase::Server(db)), Some(choice)) => {
-                project_database::drop_database(root, &stage, &db, &choice.target)?;
-                Ok(None)
-            }
-            _ => Err(CommandError::new("err.projectDeleteDatabaseChanged")),
+    let result = remove_project_logs(root, domain)
+        .and_then(|()| project_database::drop_database(root, &stage, &db, &choice.target));
+    if let Err(error) = result {
+        if fs::rename(&staged, project).is_err() {
+            return Err(deletion_recovery(&stage));
         }
-    })();
-    let preserved_database_path = match result {
-        Ok(path) => path,
-        Err(error) => {
-            if error.code == "err.projectDeleteRecovery" || fs::rename(&staged, project).is_err() {
-                return Err(deletion_recovery(&stage));
-            }
-            let _ = fs::remove_dir_all(&stage);
-            return Err(error);
-        }
-    };
-    let cleanup = if preserve { &staged } else { &stage };
-    let cleanup_path =
-        fs::remove_dir_all(cleanup).err().map(|_| external_path(cleanup).display().to_string());
-    Ok(DeletedProject { preserved_database_path, cleanup_path })
+        let _ = fs::remove_dir_all(&stage);
+        return Err(error);
+    }
+    let cleanup_path = fs::remove_dir_all(&stage).err().map(|_| external_path(&stage).display().to_string());
+    Ok(DeletedProject { cleanup_path })
 }
 
 #[tauri::command]
@@ -2152,43 +2098,23 @@ mod tests {
     }
 
     #[test]
-    fn deleting_project_can_keep_or_remove_its_sqlite_files() {
-        for remove in [false, true] {
+    fn deleting_project_removes_its_sqlite_files_without_a_database_choice() {
+        for metadata in [None, Some(r#"{"engine":"sqlite","name":"database"}"#)] {
             let fixture = RenameFixture::new();
             let project = fixture.0.join("home/example.test");
-            let marker =
-                crate::project_starter_locale::StarterLocale::new("en").unwrap().marker("fixture").unwrap();
-            let marker = crate::project_starter_locale::installed_marker(marker.as_bytes()).unwrap();
-            fs::write(project.join(".osp/laravel.json"), marker).unwrap();
+            if let Some(metadata) = metadata {
+                fs::write(project.join(".osp/database.json"), metadata).unwrap();
+            }
             fs::create_dir(project.join("database")).unwrap();
             fs::write(project.join("database/database.sqlite"), "sqlite fixture").unwrap();
             fs::write(project.join("database/database.sqlite-wal"), "wal fixture").unwrap();
 
-            let target =
-                project_database::for_deletion(&project).unwrap().unwrap().deletion_target(&fixture.0);
-            assert_eq!(target.name, "database");
-            assert_eq!(target.engine, "sqlite");
-            let result = delete_project_on_disk(
-                &fixture.0,
-                &project,
-                "example.test",
-                Some(ProjectDatabaseChoice { target, remove }),
-            )
-            .unwrap();
+            assert!(project_database::server_for_deletion(&project).unwrap().is_none());
+            let result = delete_project_on_disk(&fixture.0, &project, "example.test", None).unwrap();
 
             assert!(!project.exists());
             assert!(result.cleanup_path.is_none());
-            if remove {
-                assert!(result.preserved_database_path.is_none());
-                assert!(!fixture.0.join("backups").exists());
-            } else {
-                let path = PathBuf::from(result.preserved_database_path.unwrap());
-                assert_eq!(fs::read_to_string(&path).unwrap(), "sqlite fixture");
-                assert_eq!(
-                    fs::read_to_string(path.with_file_name("database.sqlite-wal")).unwrap(),
-                    "wal fixture",
-                );
-            }
+            assert!(!fixture.0.join("backups").exists());
         }
     }
 
@@ -2200,7 +2126,8 @@ mod tests {
             project.join(".osp/database.json"),
             r#"{"engine":"MySQL-8.4","name":"example_db","username":"demo","created":true,"profile":"default"}"#,
         ).unwrap();
-        let target = project_database::for_deletion(&project).unwrap().unwrap().deletion_target(&fixture.0);
+        let target =
+            project_database::server_for_deletion(&project).unwrap().unwrap().deletion_target(&fixture.0);
         let changed = delete_project_on_disk(&fixture.0, &project, "example.test", None).unwrap_err();
         assert_eq!(changed.code, "err.projectDeleteDatabaseChanged");
 
@@ -2215,7 +2142,8 @@ mod tests {
         assert!(project.join(".osp/project.ini").is_file());
         assert!(project.join(".osp/database.json").is_file());
 
-        let target = project_database::for_deletion(&project).unwrap().unwrap().deletion_target(&fixture.0);
+        let target =
+            project_database::server_for_deletion(&project).unwrap().unwrap().deletion_target(&fixture.0);
         delete_project_on_disk(
             &fixture.0,
             &project,

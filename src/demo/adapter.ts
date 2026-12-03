@@ -511,12 +511,7 @@ export const createDbBackup = (module: string) =>
       : undefined,
   );
 export const createProjectBackup = (domain: string) => addBackup('project', domain);
-export const deleteProject: typeof deleteBrowserProject = async (domain, choice) => ({
-  preservedDatabasePath:
-    choice?.target.engine === 'sqlite' && !choice.remove
-      ? `C:\\Demo\\OSPanel\\backups\\${domain}-sqlite\\${choice.target.name}.sqlite`
-      : null,
-});
+export const deleteProject: typeof deleteBrowserProject = async () => ({});
 export async function deleteBackup(id: string) {
   backups = backups.filter((entry) => entry.id !== id);
   archivedServices.delete(id);

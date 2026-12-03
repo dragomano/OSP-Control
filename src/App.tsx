@@ -508,10 +508,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
       let choice: ProjectDatabaseChoice | undefined;
       if (target) {
         const { name, engine, profile } = target;
-        const option =
-          engine === 'sqlite'
-            ? t('projects.deleteSqliteOption', { name })
-            : t('projects.deleteDatabaseOption', { name, engine, profile: profile ?? '' });
+        const option = t('projects.deleteDatabaseOption', { name, engine, profile: profile ?? '' });
         const remove = await requestAppConfirmWithOption(message, title, option);
         if (remove === null) return;
         choice = { target, remove };
@@ -527,12 +524,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
         label: t('projects.restartPanel'),
         run: () => void restartPanel(),
       });
-      const details = [
-        result.preservedDatabasePath &&
-          t('projects.toastDatabasePreserved', { path: result.preservedDatabasePath }),
-        result.cleanupPath && t('projects.toastDeleteCleanup', { path: result.cleanupPath }),
-      ].filter(Boolean);
-      if (details.length) notify(details.join(' '));
+      if (result.cleanupPath) notify(t('projects.toastDeleteCleanup', { path: result.cleanupPath }));
     } catch (error) {
       notify(errorText(t, error, 'projects.toastDeleteFailed'));
     } finally {
