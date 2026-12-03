@@ -13,6 +13,7 @@ import {
   getProjectModuleOptions,
   installModuleUpdate,
   listModuleProfiles,
+  previewProjectDocker,
   removeModule,
   restoreModule,
 } from '../src/demo/adapter';
@@ -233,6 +234,62 @@ describe('demo isolation and navigation', () => {
       if (template.starter?.manifest.nodeTools)
         expect(nodeStarterId).toBe(template.starter.manifest.install?.nodeScaffold ? undefined : template.id);
     }
+  });
+
+  it('previews Docker export for every demo project with its own services and files', async () => {
+    const { projects } = await discoverOsPanel();
+    for (const project of projects) {
+      const template = PROJECT_TEMPLATES.find(({ id }) => `${id}.test` === project.domain);
+      expect(template).toBeDefined();
+      const preview = await previewProjectDocker(project, { source: 'applied' });
+      expect(preview.webServer.name, project.domain).toBe(project.type);
+      const webConfig = project.type === 'Nginx' ? 'nginx.conf' : 'apache.conf';
+      expect(preview.files[webConfig]).toContain(project.domain);
+      expect(preview.files['compose.yaml']).toContain(preview.webServer.image);
+      expect(preview.files['compose.yaml']).toContain(`./${webConfig}:`);
+      expect(preview.files['compose.yaml']).toContain(`127.0.0.1:\${OSP_HTTP_PORT:-0}:80`);
+      expect(preview.files['.env.example']).toContain('OSP_HTTP_PORT=0\n');
+      expect(preview.warnings.map(({ code }) => code)).toContain('dockerExport.demoPreview');
+      expect(Boolean(preview.php)).toBe(template?.php);
+      if (preview.php) {
+        expect(preview.files['compose.yaml']).toContain(`image: ${preview.php.image}`);
+        const [comment, ...extensions] = preview.files['php-extensions.txt'].trimEnd().split('\n');
+        expect(comment).toMatch(/^# .*docker compose run --rm --no-deps php php -m$/);
+        expect(extensions).toEqual(preview.phpExtensions);
+        expect(preview.phpExtensions).toEqual(expect.arrayContaining(['pdo_pgsql', 'pgsql']));
+        expect(preview.files['php.Dockerfile']).toBeUndefined();
+      }
+      if (template?.settings.backend_enabled === 'on') {
+        expect(preview.node?.command).toEqual(['node', './server.mjs']);
+        expect(preview.files[webConfig]).toContain(`http://app:${preview.node?.backendPort}`);
+      } else {
+        const root = template?.webRoot?.replace('{base_dir}\\', '') || '.';
+        expect(preview.node).toBeNull();
+        expect(preview.webRoot).toBe(root);
+        if (template?.node) {
+          expect(preview.warnings).toContainEqual({
+            code: 'dockerExport.demoBuild',
+            params: { root, runtime: expect.stringMatching(/^Node\.js /) },
+          });
+        }
+      }
+      const defaultDatabase = template?.starter?.manifest.database.defaultEngine;
+      if (defaultDatabase === 'mysql') {
+        expect(preview.database?.module.image).toBe('mysql:8.4');
+        expect(preview.files['.env.example']).toContain(`OSP_DB_NAME=${template?.id}_demo`);
+      } else {
+        expect(preview.database).toBeNull();
+        expect(preview.files['compose.yaml']).not.toContain('  db:');
+        if (defaultDatabase === 'sqlite') {
+          expect(preview.warnings).toContainEqual({ code: 'dockerExport.sqlite' });
+        }
+      }
+    }
+    const wordpress = projects.find(({ domain }) => domain === 'wordpress.test');
+    if (!wordpress) throw new Error('Missing WordPress demo project');
+    const mariadb = await previewProjectDocker(wordpress, { source: 'saved', database: 'MariaDB-11.8' });
+    expect(mariadb.database?.module.image).toBe('mariadb:11.8');
+    expect(mariadb.files['compose.yaml']).toContain('MARIADB_ROOT_PASSWORD');
   });
 
   it('gives every demo project English tags with distinct colors in the Russian interface', async () => {

@@ -31,6 +31,7 @@ mod php_releases;
 mod project_activity;
 mod project_database;
 mod project_diagnostics;
+mod project_docker;
 mod project_editors;
 mod project_modules;
 mod project_starter_locale;
@@ -305,6 +306,8 @@ fn main() {
             projects::read_project_settings,
             project_workspace::read_project_workspace,
             project_diagnostics::diagnose_project,
+            project_docker::preview_project_docker,
+            project_docker::export_project_docker,
             project_workspace::read_project_file,
             project_workspace::save_project_file,
             project_tasks::run_project_task,

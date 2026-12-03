@@ -350,11 +350,12 @@ describe('Projects row menu', () => {
     await waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith('Failed to open the project console'));
   });
 
-  it('separates domain renaming, copying and deletion into action groups', () => {
+  it('puts Docker export in its own action group between renaming and copying', () => {
     renderProjects(vi.fn());
     const menu = openRowMenu();
-    expect(within(menu).getAllByRole('separator')).toHaveLength(4);
-    for (const name of ['Open in browser', 'Rename domain', 'Copy domain', 'Delete project']) {
+    const exportLabel = 'Export to Docker Compose…';
+    expect(within(menu).getAllByRole('separator')).toHaveLength(5);
+    for (const name of ['Open in browser', 'Rename domain', exportLabel, 'Copy domain', 'Delete project']) {
       expect(within(menu).getByRole('menuitem', { name }).previousElementSibling).toHaveProperty(
         'tagName',
         'HR',
@@ -363,7 +364,8 @@ describe('Projects row menu', () => {
     const labels = within(menu)
       .getAllByRole('menuitem')
       .map((item) => item.textContent);
-    expect(labels.indexOf('Rename domain')).toBe(labels.indexOf('Copy domain') - 1);
+    const renameIndex = labels.indexOf('Rename domain');
+    expect(labels.slice(renameIndex, renameIndex + 3)).toEqual(['Rename domain', exportLabel, 'Copy domain']);
   });
 
   it('opens the project settings page from the existing row menu and returns to the full list', async () => {

@@ -159,6 +159,7 @@
   gap: 5px;
 }
 .diagnostic-empty {
+  margin-block-start: 10px;
   text-align: center;
   padding: 40px 20px;
   color: var(--muted);

@@ -1,5 +1,7 @@
 import hljs from 'highlight.js/lib/core';
 import apache from 'highlight.js/lib/languages/apache';
+import bash from 'highlight.js/lib/languages/bash';
+import dockerfile from 'highlight.js/lib/languages/dockerfile';
 import ini from 'highlight.js/lib/languages/ini';
 import json from 'highlight.js/lib/languages/json';
 import nginx from 'highlight.js/lib/languages/nginx';
@@ -12,6 +14,8 @@ import { isProjectEnvironmentFile } from './projectWorkspace';
 
 hljs.registerLanguage('ini', ini);
 hljs.registerLanguage('apache', apache);
+hljs.registerLanguage('bash', bash);
+hljs.registerLanguage('dockerfile', dockerfile);
 hljs.registerLanguage('nginx', nginx);
 hljs.registerLanguage('php', php);
 hljs.registerLanguage('yaml', yaml);
@@ -19,6 +23,13 @@ hljs.registerLanguage('json', json);
 hljs.registerLanguage('xml', xml);
 hljs.registerLanguage('properties', properties);
 hljs.registerLanguage('typescript', typescript);
+hljs.registerLanguage('ignore', (language) => ({
+  contains: [
+    language.COMMENT(/^#/, /$/),
+    { scope: 'keyword', begin: /^!/ },
+    { scope: 'string', begin: /\S[^\n]*/ },
+  ],
+}));
 hljs.registerLanguage('caddy', (language) => ({
   name: 'Caddyfile',
   contains: [
@@ -48,6 +59,9 @@ const LANG_BY_EXT: Record<string, string> = {
   json: 'json',
   xml: 'xml',
   ts: 'typescript',
+  dockerfile: 'dockerfile',
+  dockerignore: 'ignore',
+  gitignore: 'ignore',
 };
 
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

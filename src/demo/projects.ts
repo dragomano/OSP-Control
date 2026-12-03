@@ -125,7 +125,10 @@ async function createExamples(): Promise<OsPanelProject[]> {
         domain,
         language: initialDemoLanguage,
         template: template.id,
-        httpEngine: preferredTemplateHttpEngine(template, options.httpEngines, 'Apache'),
+        httpEngine:
+          template.id === 'wordpress' || template.settings.backend_enabled === 'on'
+            ? 'Nginx'
+            : preferredTemplateHttpEngine(template, options.httpEngines, 'Apache'),
         phpEngine: template.php
           ? preferredTemplateEngine(compatibleStarterPhpEngines(template, options.phpEngines), 'PHP-8.3')
           : '',

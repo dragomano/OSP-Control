@@ -2,6 +2,7 @@ import type { HostsDocument, HostsSaveResult } from './hosts';
 import type { OsPanelMenuDocument, OsPanelMenuItem, OsPanelMenuSaveResult } from './menu';
 import type { ModuleProfiles, ProfileDocument, ProfileSave } from './moduleProfiles';
 import type { NodePackageManager } from './nodePackageManagers';
+import type { DockerExportOptions, DockerExportPreview } from './projectDocker';
 import { normalizeProjectDomain } from './projectDomain';
 import { matchesProjectSearch, type ProjectTags, tagsForProject } from './projectTags';
 import {
@@ -1170,6 +1171,29 @@ const projectFileArgs = (project: Pick<OsPanelProject, 'domain' | 'path'>) => ({
   baseDir: project.path,
   ...customPathArgs(),
 });
+
+export async function previewProjectDocker(
+  project: OsPanelProject,
+  options: DockerExportOptions,
+): Promise<DockerExportPreview> {
+  if (isTauri()) return invoke('preview_project_docker', { ...projectFileArgs(project), options });
+  const [{ previewDemoDocker }, workspace] = await Promise.all([
+    import('./demo/projectDocker'),
+    readProjectWorkspace(project),
+  ]);
+  return previewDemoDocker(project, options, workspace.content, workspace.database);
+}
+
+export async function exportProjectDocker(
+  project: OsPanelProject,
+  options: DockerExportOptions,
+  revision: string,
+  edits: Record<string, string>,
+): Promise<string> {
+  if (isTauri())
+    return invoke('export_project_docker', { ...projectFileArgs(project), options, revision, edits });
+  throw new Error('err.dockerExportDesktop');
+}
 
 export async function diagnoseProject(
   project: OsPanelProject,

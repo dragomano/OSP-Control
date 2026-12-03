@@ -16,7 +16,7 @@ use crate::{
     paths::{external_path, normalize_project_domain, resolve_installation},
 };
 
-const MAX_FILE: u64 = 1_048_576;
+pub(crate) const MAX_FILE: u64 = 1_048_576;
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
 type Sections = BTreeMap<String, BTreeMap<String, String>>;
 

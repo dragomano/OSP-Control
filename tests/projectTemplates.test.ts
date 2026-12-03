@@ -90,7 +90,8 @@ describe('project template catalog', () => {
         .replace('__NODE_READY_JSON__', JSON.stringify(ready))
         .replace('__NODE_LISTENING_JSON__', JSON.stringify(listening));
       expect(localized).not.toMatch(/__[A-Z_]+__/);
-      expect(localized).toContain("Number('4321')");
+      expect(localized).toContain("process.env.HOST || '127.0.0.1'");
+      expect(localized).toContain("Number(process.env.PORT || '4321')");
       expect(() =>
         execFileSync(process.execPath, ['--check', '--input-type=module'], { input: localized }),
       ).not.toThrow();

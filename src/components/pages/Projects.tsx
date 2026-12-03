@@ -6,6 +6,7 @@ import {
   Clock3,
   Code2,
   Copy,
+  Download,
   FolderOpen,
   Globe2,
   Layers,
@@ -55,6 +56,7 @@ import {
   writeProjectTags,
 } from '../../projectTags';
 import { CreateProjectDialog } from '../dialogs/CreateProjectDialog';
+import { DockerExportDialog } from '../dialogs/DockerExportDialog';
 import { HostsEditor } from '../dialogs/HostsEditor';
 import { RenameProjectDialog } from '../dialogs/RenameProjectDialog';
 import { copyText, type Notify } from '../shared';
@@ -133,6 +135,7 @@ function ProjectsContent({
   }, []);
   const [dialog, setDialog] = useState<'create' | 'hosts' | null>(null);
   const [renameFor, setRenameFor] = useState<OsPanelProject | null>(null);
+  const [dockerFor, setDockerFor] = useState<OsPanelProject | null>(null);
   const [sslFilter, setSslFilter] = useState<'all' | 'on' | 'off' | 'auto'>('all');
   const [phpFilter, setPhpFilter] = useState('all');
   const [httpEngineFilter, setHttpEngineFilter] = useState('all');
@@ -174,7 +177,7 @@ function ProjectsContent({
     const kind = shortcut.kind;
     if (kind === 'settings') {
       const project = allProjects.find(({ domain }) => domain === shortcut.domain);
-      if (!project || dialog || renameFor) return;
+      if (!project || dialog || renameFor || dockerFor) return;
       const switchingProject = modulesFor?.domain !== project.domain;
       // The projects page stays mounted when hidden, including any open drafts.
       if (startersState.busy || (switchingProject && workspaceState?.busy)) return;
@@ -195,6 +198,7 @@ function ProjectsContent({
     openSettings,
     openTemplates,
     renameFor,
+    dockerFor,
     shortcut,
     startersState,
     t,
@@ -737,6 +741,12 @@ function ProjectsContent({
                             onSelect: () => setRenameFor(project),
                           },
                           {
+                            label: t('dockerExport.title'),
+                            icon: Download,
+                            separatorBefore: true,
+                            onSelect: () => setDockerFor(project),
+                          },
+                          {
                             label: t('projects.menuCopyDomain'),
                             separatorBefore: true,
                             icon: Copy,
@@ -807,6 +817,7 @@ function ProjectsContent({
           </span>
         </div>
       )}
+      {dockerFor && <DockerExportDialog project={dockerFor} onClose={() => setDockerFor(null)} />}
       {renameFor && (
         <RenameProjectDialog
           project={renameFor}

@@ -1,0 +1,203 @@
+.modal-window.docker-export-dialog {
+  width: min(660px, 100%);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+}
+
+.docker-export-body {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 4px;
+}
+
+.docker-export-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 10px;
+}
+
+.docker-export-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.docker-export-warnings {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--bg);
+  box-shadow: inset 0 2px 5px color-mix(in srgb, black 16%, transparent);
+}
+
+.docker-export-warnings h4 {
+  margin: 0;
+}
+
+.docker-export-warnings .steps {
+  display: grid;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docker-export-warnings .step {
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  min-height: 2rem;
+  padding-block: 4px;
+  text-align: start;
+}
+
+.docker-export-warnings .step::before {
+  width: 2px;
+  border: 0;
+  background: var(--line);
+}
+
+.docker-export-warnings .step::after {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-color: var(--line);
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.docker-export-files {
+  display: grid;
+  gap: 8px;
+}
+
+.docker-export-files h4 {
+  margin: 0;
+}
+
+.docker-export-file {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel2);
+}
+
+.docker-export-file > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.docker-export-file > summary::-webkit-details-marker {
+  display: none;
+}
+
+.docker-export-file > summary svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.docker-export-file[open] > summary svg {
+  transform: rotate(90deg);
+}
+
+.docker-export-file > summary span {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.docker-export-file-body {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.docker-export-editor {
+  position: relative;
+  width: 100%;
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.docker-export-editor :is(pre, textarea) {
+  margin: 0;
+  padding: 8px 10px;
+  font:
+    12px / 1.5 ui-monospace,
+    monospace;
+  font-variant-ligatures: none;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.docker-export-editor pre {
+  position: absolute;
+  inset: 1px;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.docker-export-editor pre code {
+  display: block;
+  font: inherit;
+  font-variant-ligatures: inherit;
+  overflow-wrap: normal;
+}
+
+.docker-export-editor textarea {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 4rem;
+  max-height: 22rem;
+  border: 1px solid var(--line);
+  border-radius: inherit;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--text);
+  resize: vertical;
+  overflow: auto;
+}
+
+.docker-export-editor textarea::selection {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: transparent;
+}
+
+@media (forced-colors: active) {
+  .docker-export-editor pre {
+    display: none;
+  }
+
+  .docker-export-editor textarea {
+    color: CanvasText;
+    caret-color: CanvasText;
+  }
+
+  .docker-export-editor textarea::selection {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+.docker-export-file :is(summary, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.docker-export-dialog .modal-foot {
+  flex-wrap: wrap;
+}
+
+.docker-export-dialog .modal-path {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}

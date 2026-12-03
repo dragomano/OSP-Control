@@ -37,6 +37,10 @@ pub(crate) enum PackageManager {
 impl PackageManager {
     const ALL: [Self; 5] = [Self::Npm, Self::Pnpm, Self::Yarn, Self::Bun, Self::Deno];
 
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|manager| manager.name() == name)
+    }
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Npm => "npm",

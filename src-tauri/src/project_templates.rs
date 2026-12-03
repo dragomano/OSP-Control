@@ -350,9 +350,9 @@ mod tests {
                 }
                 if id == "node" {
                     assert!(ini.contains("backend_port      = 4321\r\n"));
-                    assert!(
-                        fs::read_to_string(created.join("server.mjs")).unwrap().contains("Number('4321')")
-                    );
+                    let server = fs::read_to_string(created.join("server.mjs")).unwrap();
+                    assert!(server.contains("process.env.HOST || '127.0.0.1'"));
+                    assert!(server.contains("Number(process.env.PORT || '4321')"));
                     let package = fs::read_to_string(created.join("package.json")).unwrap();
                     let package: serde_json::Value = serde_json::from_str(&package).unwrap();
                     assert_eq!(package["scripts"]["start"], "node server.mjs");

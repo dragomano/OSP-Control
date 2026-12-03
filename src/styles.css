@@ -2601,6 +2601,7 @@ button {
   color: #a1d3a8;
 }
 .hljs-attr,
+.hljs-attribute,
 .hljs-variable,
 .hljs-template-variable {
   color: #8db4e1;
@@ -2928,6 +2929,7 @@ button {
 }
 .light .key,
 .light .hljs-attr,
+.light .hljs-attribute,
 .light .hljs-variable,
 .light .hljs-template-variable,
 .light .hljs-meta,

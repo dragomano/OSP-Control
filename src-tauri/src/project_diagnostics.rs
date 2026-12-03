@@ -64,16 +64,16 @@ fn check(
         file_path: None,
     }
 }
-fn field(node: Option<&Value>, key: &str) -> String {
+pub(crate) fn field(node: Option<&Value>, key: &str) -> String {
     node.and_then(|node| dat_field(node, key)).map(dat_string_value).unwrap_or_default()
 }
-fn project_node<'a>(projects: Option<&'a Value>, domain: &str) -> Option<&'a Value> {
+pub(crate) fn project_node<'a>(projects: Option<&'a Value>, domain: &str) -> Option<&'a Value> {
     dat_node_map(projects?)?
         .into_iter()
         .find(|(key, _)| normalize_project_domain(key).is_ok_and(|key| key == domain))
         .map(|(_, node)| node)
 }
-fn globals(root: &Path) -> Option<Value> {
+pub(crate) fn globals(root: &Path) -> Option<Value> {
     let text = read(&child(&child(root, "system").ok()?, "program.dat").ok()?).ok()??;
     parse_osp_json(&text)
 }
@@ -111,32 +111,39 @@ fn project_dir(
     Ok(dir)
 }
 
-fn expand(value: &str, root: &Path, dir: &Path, domain: &str, project_root: &str) -> Option<String> {
+pub(crate) fn expand(
+    value: &str,
+    root: &Path,
+    dir: &Path,
+    domain: &str,
+    project_root: &str,
+) -> Option<String> {
     let base = external_path(dir).to_string_lossy().into_owned();
     let root_text = external_path(root).to_string_lossy().into_owned();
     let drive = root_text.get(..2).filter(|s| s.ends_with(':')).unwrap_or("");
-    let mut value = value.trim_matches('"').to_string();
-    for _ in 0..6 {
-        let previous = value.clone();
-        for (key, replacement) in [
-            ("base_dir", base.as_str()),
-            ("root_dir", &root_text),
-            ("root_drive", drive),
-            ("root_path", root_text.strip_prefix(drive).unwrap_or(&root_text)),
-            ("host", domain),
-            ("host_decoded", &idna::domain_to_unicode(domain).0),
-            ("project_root", project_root),
-        ] {
-            value = value.replace(&format!("{{{key}}}"), replacement);
-        }
-        if previous == value {
-            break;
-        }
+    let decoded = idna::domain_to_unicode(domain).0;
+    let mut template = value.trim_matches('"');
+    let mut expanded = String::new();
+    // Inspect variables in the template only. Substituted paths can contain literal '%' or braces.
+    while let Some(index) = template.find(['{', '}', '%']) {
+        let (text, variable) = template.split_at(index);
+        expanded.push_str(text);
+        let (key, tail) = variable.strip_prefix('{')?.split_once('}')?;
+        expanded.push_str(match key {
+            "base_dir" => &base,
+            "root_dir" => &root_text,
+            "root_drive" => drive,
+            "root_path" => root_text.strip_prefix(drive).unwrap_or(&root_text),
+            "host" => domain,
+            "host_decoded" => &decoded,
+            "project_root" if project_root == "{base_dir}" => &base,
+            "project_root" => project_root,
+            _ => return None,
+        });
+        template = tail;
     }
-    if value.contains(['{', '}', '%']) {
-        return None;
-    }
-    Some(value)
+    expanded.push_str(template);
+    Some(expanded)
 }
 fn path_check(
     root: &Path,

@@ -12,6 +12,7 @@ import {
   deleteModuleProfile,
   deleteProject,
   discoverOsPanel,
+  exportProjectDocker,
   fetchOverviewMetrics,
   filterProjects,
   getProjectSettings,
@@ -28,6 +29,7 @@ import {
   openProjectFolder,
   panelOnline,
   persistOsPanelPath,
+  previewProjectDocker,
   readProjectFile,
   readProjectWorkspace,
   refreshService,
@@ -273,6 +275,36 @@ describe('adapter in Tauri mode (invoke mocked)', () => {
   afterEach(() => {
     delete tauriFlag().__TAURI_INTERNALS__;
     invokeMock.mockReset();
+  });
+
+  it('keeps the web server from the desktop Docker preview and passes the revision and edits when exporting', async () => {
+    const project = {
+      domain: 'shop.test',
+      path: 'X:\\TestPanel\\home\\shop.test',
+      type: 'Apache',
+      php: '8.4',
+      ssl: false,
+    };
+    const options = { source: 'saved' } as const;
+    const webServer = { name: 'Apache', image: 'httpd:2.4', profile: 'default', exactVersion: false };
+    const files = { 'compose.yaml': 'services: {}\n', 'apache.conf': '# Generated config\n' };
+    const args = { domain: project.domain, baseDir: project.path, customPath: 'X:\\TestPanel', options };
+    persistOsPanelPath(args.customPath);
+    invokeMock.mockResolvedValueOnce({ webServer, files, revision: 'test-revision' });
+    const preview = await previewProjectDocker(project, options);
+    expect(preview).toMatchObject({ webServer, files });
+    expect(invokeMock).toHaveBeenLastCalledWith('preview_project_docker', args);
+
+    const edits = { 'apache.conf': '# Edited config\n' };
+    invokeMock.mockResolvedValueOnce('.osp-docker/shop.test');
+    await expect(exportProjectDocker(project, options, preview.revision, edits)).resolves.toBe(
+      '.osp-docker/shop.test',
+    );
+    expect(invokeMock).toHaveBeenLastCalledWith('export_project_docker', {
+      ...args,
+      revision: 'test-revision',
+      edits,
+    });
   });
 
   it.each(['console', 'explorer', 'browser', 'shell'] as const)(

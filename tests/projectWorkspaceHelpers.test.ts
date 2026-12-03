@@ -84,7 +84,7 @@ describe('configuration syntax selection', () => {
     const code = 'APP_DEBUG=1\n';
     const highlighted = highlightConfig('.env', code);
     expect(highlighted).toContain('hljs-attr');
-    for (const file of ['.env.local', '.env.dev', '.env.dev.local', 'nginx/.env.staging']) {
+    for (const file of ['.env.example', '.env.local', '.env.dev', '.env.dev.local', 'nginx/.env.staging']) {
       expect(projectFileLanguage(file)).toBe('INI');
       expect(highlightConfig(file, code)).toBe(highlighted);
     }
@@ -105,5 +105,17 @@ describe('configuration syntax selection', () => {
     expect(caddy).not.toContain('<script>');
     expect(highlightConfig('templates/settings.ini', '[main]\nport = 8080', 'Caddy')).toContain('hljs-attr');
     expect(projectFileLanguage('caddy/shop.test.conf')).toBe('Caddyfile');
+  });
+
+  it('highlights Dockerfile instructions and ignore patterns by file name', () => {
+    const dockerfile = highlightConfig('php.Dockerfile', 'FROM php:8.3-fpm\nRUN echo "ready"\n');
+    expect(dockerfile).toContain('<span class="hljs-keyword">FROM</span>');
+    expect(dockerfile).toContain('<span class="hljs-built_in">echo</span>');
+    for (const file of ['.dockerignore', '.gitignore']) {
+      const ignore = highlightConfig(file, '# Exclude local settings\n.env\n!php.Dockerfile\n');
+      expect(ignore).toContain('<span class="hljs-comment"># Exclude local settings</span>');
+      expect(ignore).toContain('<span class="hljs-string">.env</span>');
+      expect(ignore).toContain('<span class="hljs-keyword">!</span>');
+    }
   });
 });
