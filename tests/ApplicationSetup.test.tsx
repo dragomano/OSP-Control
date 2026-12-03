@@ -2,7 +2,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApplicationSetup } from '../src/components/pages/ApplicationSetup';
 import { embeddedDict, I18nContext, makeTranslator } from '../src/i18n';
-import { getProjectStarterModuleStatuses, installProjectStarter } from '../src/ospanel';
+import type { NodePackageManager } from '../src/nodePackageManagers';
+import {
+  getProjectStarterModuleStatuses,
+  installProjectStarter,
+  saveProjectNodePackageManager,
+} from '../src/ospanel';
 import type { StarterInstall } from '../src/projectTemplates';
 import { DEFAULT_STARTERS } from '../src/projectTemplates';
 import type { WorkspaceDatabase } from '../src/projectWorkspace';
@@ -10,6 +15,7 @@ import type { WorkspaceDatabase } from '../src/projectWorkspace';
 vi.mock('../src/ospanel', () => ({
   getProjectStarterModuleStatuses: vi.fn(),
   installProjectStarter: vi.fn(),
+  saveProjectNodePackageManager: vi.fn(),
 }));
 
 const installConfig = (id: string) =>
@@ -39,6 +45,7 @@ const setup = (
   starterId = 'laravel',
   database?: WorkspaceDatabase,
   install: StarterInstall | undefined = installConfig(starterId),
+  packageManagers?: NodePackageManager[],
 ) => {
   const onInstalled = vi.fn().mockResolvedValue(undefined);
   const onBusyChange = vi.fn();
@@ -49,6 +56,7 @@ const setup = (
         starterId={starterId}
         database={database}
         install={install}
+        packageManagers={packageManagers}
         status="pending"
         dirty={dirty}
         disabled={dirty}
@@ -124,6 +132,44 @@ it('renders and submits fields for an arbitrary starter using only its manifest'
     label: 'Example site',
   });
   expect(await screen.findByText('Example installed')).toBeVisible();
+});
+
+describe('Node scaffold package manager', () => {
+  const viteInstall = installConfig('vite');
+  if (!viteInstall?.nodeScaffold) throw new Error('Expected a bundled node scaffold');
+  const install = { ...viteInstall, button: 'Set up example' };
+
+  it('uses available npm for a starter with no saved manager and saves it when installation starts', async () => {
+    vi.mocked(saveProjectNodePackageManager).mockImplementation(async () => {
+      expect(installProjectStarter).not.toHaveBeenCalled();
+    });
+    vi.mocked(installProjectStarter).mockResolvedValue({
+      backupPath: 'C:/OSPanel/backups/starters/site.test',
+    });
+    const { onInstalled } = setup(false, 'example-ui', undefined, install, ['npm', 'pnpm']);
+    expect(screen.getByRole('combobox', { name: 'Package manager' })).toHaveValue('npm');
+    expect(saveProjectNodePackageManager).not.toHaveBeenCalled();
+
+    await clickInstall('Set up example');
+    await waitFor(() => expect(onInstalled).toHaveBeenCalled());
+    expect(saveProjectNodePackageManager).toHaveBeenCalledExactlyOnceWith(project, 'npm');
+    expect(installProjectStarter).toHaveBeenCalledWith(
+      project,
+      'example-ui',
+      expect.any(Function),
+      [],
+      undefined,
+      'react',
+    );
+  });
+
+  it('requires a choice when npm is absent from the selectable managers', async () => {
+    setup(false, 'example-ui', undefined, install, ['pnpm']);
+    await screen.findByRole('option', { name: 'pnpm' });
+    expect(screen.getByRole('combobox', { name: 'Package manager' })).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Set up example' })).toBeDisabled();
+    expect(saveProjectNodePackageManager).not.toHaveBeenCalled();
+  });
 });
 
 describe('Laravel setup', () => {

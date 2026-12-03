@@ -101,6 +101,52 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('passes the chosen framework to the package initializer after a manager is selected', async () => {
+  mocks.readProjectWorkspace.mockResolvedValue({
+    baseDir: project.path,
+    content: '[shop.test]\nnode_engine = Node-24.0.0\n',
+    files: [],
+    installers: { vite: 'pending' },
+  });
+  mocks.getProjectModuleOptions.mockResolvedValue({
+    httpEngines: [],
+    phpEngines: [],
+    nodeEngines: ['Node-24.0.0'],
+  });
+  mocks.getNodePackageManagers.mockResolvedValue(['npm', 'pnpm']);
+  mocks.saveProjectNodePackageManager.mockResolvedValue(undefined);
+  mocks.installProjectStarter.mockResolvedValue({ backupPath: 'C:\\Example\\backups\\vite' });
+  setup();
+
+  const frameworks = await screen.findByRole('combobox', { name: 'Framework' });
+  expect(Array.from((frameworks as HTMLSelectElement).options, ({ text }) => text)).toEqual([
+    'React',
+    'Vue',
+    'Solid.js',
+    'Alpine.js',
+    'Preact',
+    'Svelte',
+  ]);
+  const install = screen.getByRole('button', { name: 'Set up Vite' });
+  fireEvent.change(frameworks, { target: { value: 'alpine' } });
+  const manager = screen.getByRole('combobox', { name: 'Package manager' });
+  await within(manager).findByRole('option', { name: 'pnpm' });
+  expect(manager).toHaveValue('npm');
+  await waitFor(() => expect(install).toBeEnabled());
+  fireEvent.change(manager, { target: { value: 'pnpm' } });
+  await waitFor(() => expect(manager).toHaveValue('pnpm'));
+  await waitFor(() => expect(install).toBeEnabled());
+  fireEvent.click(install);
+  expect(mocks.installProjectStarter).toHaveBeenCalledWith(
+    project,
+    'vite',
+    expect.any(Function),
+    [],
+    undefined,
+    'alpine',
+  );
+});
+
 it('launches VitePress preview and build from the project overview', async () => {
   const stdout = ['Installing dependencies', ...Array(24).fill('Rendering a page'), 'Build complete'].join(
     '\n',
@@ -146,7 +192,13 @@ it('launches VitePress preview and build from the project overview', async () =>
   mocks.runStarterNodeAction.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '', truncated: false });
   fireEvent.click(preview);
   expect(mocks.runStarterNodeAction).toHaveBeenLastCalledWith(project, 'vitepress', 'preview');
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Build' })).toBeEnabled());
+  const update = screen.getByRole('button', { name: 'Update dependencies' });
+  expect(update).toHaveClass('primary-button');
+  await waitFor(() => expect(update).toBeEnabled());
+  fireEvent.click(update);
+  expect(mocks.runStarterNodeAction).toHaveBeenLastCalledWith(project, 'vitepress', null);
+  expect(manager).toBeDisabled();
+  await waitFor(() => expect(manager).toBeEnabled());
 });
 
 it('edits the VitePress config in Application files', async () => {

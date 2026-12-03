@@ -2,10 +2,14 @@
 use crate::{
     composer_installer::{self, Codes, Installed, Progress, Snapshot},
     error::CommandError,
+    node_package_manager::{self, PackageManager, Runner},
     paths::{external_path, hidden_command, is_valid_module_name, resolve_installation},
     project_database::Database,
     project_modules,
-    project_starters::{self, ComposerProjectVariant, Document, InstallArchive, InstallConfig},
+    project_starters::{
+        self, ComposerProjectVariant, Document, InstallArchive, InstallConfig, NodeScaffold,
+        NodeScaffoldTemplate,
+    },
     project_workspace::{base, child, parse},
     starter_setup,
 };
@@ -92,7 +96,10 @@ pub(crate) fn project_starter_module_statuses(
 ) -> Result<BTreeMap<String, String>, CommandError> {
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
     let doc = project_starters::load(&starter_id)?;
-    install_of(&doc)?;
+    if install_of(&doc)?.node_scaffold.is_some() {
+        base(&root, &domain, &base_dir)?;
+        return Ok(BTreeMap::new());
+    }
     let (http, php, db) = starter_modules(&root, &domain, &base_dir, &doc)?;
     Ok(project_modules::statuses(&root, &project_modules::required(&http, &php, db.as_ref())))
 }
@@ -111,6 +118,8 @@ fn prepared(
         return Err(error("err.installNotPrepared"));
     }
     let files = composer_installer::snapshot(&dir)?;
+    let web_dir = install.web_dir();
+    let placeholder_path = install.placeholder();
     let mut allowed: Vec<String> = doc.manifest.directories.clone();
     allowed.push(".osp".into());
     if let Some(readme) = doc.manifest.readme_path.as_deref().filter(|path| !path.contains('/')) {
@@ -129,15 +138,15 @@ fn prepared(
                 !allowed.iter().any(|item| item == &name)
             })
             .unwrap_or(true)
-    }) || files.keys().filter(|path| path.starts_with("public") && path.as_os_str() != "public").any(
+    }) || files.keys().filter(|path| path.starts_with(web_dir) && path.as_os_str() != web_dir).any(
         |path| {
-            path != Path::new("public/index.php") && !install.keep.iter().any(|kept| Path::new(kept) == path)
+            path != Path::new(&placeholder_path) && !install.keep.iter().any(|kept| Path::new(kept) == path)
         },
     ) {
         return Err(error("err.installConflict"));
     }
     let placeholder = files
-        .get(Path::new("public/index.php"))
+        .get(Path::new(&placeholder_path))
         .and_then(Option::as_deref)
         .ok_or_else(|| error("err.installConflict"))?;
     if !crate::project_starter_locale::matches_placeholder(&dir, &doc.manifest.id, placeholder) {
@@ -150,11 +159,20 @@ fn prepared(
     let ini = std::str::from_utf8(ini).map_err(|_| error("err.installNotPrepared"))?;
     let sections = parse(ini)?;
     let values = sections.get(domain).ok_or_else(|| error("err.installNotPrepared"))?;
+    let expected_root = format!("{{base_dir}}\\{web_dir}");
     if sections.values().any(|values| {
         values.get("project_root").is_none_or(|root| root != "{base_dir}")
-            || values.get("web_root").is_none_or(|root| root.replace('/', "\\") != r"{base_dir}\public")
+            || values.get("web_root").is_none_or(|root| root.replace('/', "\\") != expected_root)
     }) {
         return Err(error("err.installDirectories"));
+    }
+    if install.node_scaffold.is_some() {
+        let tools = doc.manifest.node_tools.as_ref().ok_or_else(project_starters::invalid)?;
+        let engine = crate::node_package_manager::effective_engine(root, &dir, domain)?;
+        if tools.version(&engine).is_none() {
+            return Err(tools.runtime_required());
+        }
+        return Ok((dir, engine, files));
     }
     let php = values.get("php_engine").cloned().unwrap_or_default();
     if !php.starts_with("PHP-") || !is_valid_module_name(&php) {
@@ -984,6 +1002,107 @@ fn run_archive(
     Ok(())
 }
 
+fn scaffold_template<'a>(
+    scaffold: &'a NodeScaffold,
+    selection: Option<&str>,
+) -> Result<&'a NodeScaffoldTemplate, CommandError> {
+    match selection {
+        None => scaffold.templates.first(),
+        Some(id) => scaffold.templates.iter().find(|item| item.id == id),
+    }
+    .ok_or_else(|| error("err.installProjectVariant"))
+}
+
+fn configure_scaffold(
+    application: &Path,
+    doc: &Document,
+    domain: &str,
+    template: &NodeScaffoldTemplate,
+) -> Result<(), CommandError> {
+    let path = child(application, "package.json")?;
+    let mut package = crate::project_tasks::node_package(application)
+        .and_then(|value| value.as_object().cloned())
+        .ok_or_else(|| CommandError::new("err.installPayloadFile").with("path", "package.json"))?;
+    package.insert("name".into(), domain.into());
+    let json = serde_json::to_string_pretty(&package).map_err(|_| error("err.installPayload"))?;
+    fs::write(path, format!("{json}\n"))?;
+    for (destination, asset) in &template.files {
+        let (parent, name) = destination.rsplit_once('/').unwrap_or(("", destination));
+        let mut dir = application.to_path_buf();
+        for component in parent.split('/').filter(|part| !part.is_empty()) {
+            dir = composer_installer::ensure_dir(&dir, component)?;
+        }
+        fs::write(child(&dir, name)?, doc.assets.get(asset).ok_or_else(project_starters::invalid)?)?;
+    }
+    Ok(())
+}
+
+fn install_node_scaffold(
+    root: &Path,
+    domain: &str,
+    base_dir: &str,
+    doc: &Document,
+    scaffold: &NodeScaffold,
+    selection: Option<&str>,
+    progress: &Channel<Progress>,
+) -> Result<Installed, CommandError> {
+    let template = scaffold_template(scaffold, selection)?;
+    let domain = crate::paths::normalize_project_domain(domain)?;
+    let dir = base(root, &domain, base_dir)?;
+    let manager =
+        node_package_manager::preference(&dir)?.ok_or_else(|| error("err.nodePackageManagerRequired"))?;
+    let script = install_of(doc)?.node_build_script.as_deref().ok_or_else(project_starters::invalid)?;
+    composer_installer::progress(progress, "preparing", String::new());
+    composer_installer::install_application(
+        &doc.manifest.id,
+        &CODES,
+        root,
+        &domain,
+        base_dir,
+        |root, domain, base_dir| prepared(root, domain, base_dir, doc),
+        |stage| payload(stage, doc),
+        |stage, engine| {
+            let runner = Runner::resolve(root, engine, manager)?;
+            let args = manager.scaffold_args(&scaffold.initializer, "application", &template.preset);
+            let mut command = runner.command(stage, false, &[])?;
+            if manager == PackageManager::Yarn && runner.yarn_classic(stage)? {
+                // Yarn Classic executes the initializer from its global bin directory.
+                command
+                    .env("YARN_PREFIX", external_path(&child(stage, "yarn-prefix")?))
+                    .env("YARN_GLOBAL_FOLDER", external_path(&child(stage, "yarn-global")?));
+            }
+            composer_installer::run(&CODES, command.args(args), progress)
+        },
+        || composer_installer::progress(progress, "publishing", String::new()),
+        |application, _, _| {
+            configure_scaffold(application, doc, &domain, template)?;
+            Ok(false)
+        },
+        |application, engine| {
+            let runner = Runner::resolve(root, engine, manager)?;
+            let mut command = runner.command(application, false, &[])?;
+            if template.packages.is_empty() {
+                command.args(runner.install_args());
+            } else {
+                command.args(manager.add_args(&template.packages));
+            }
+            composer_installer::run_phase(&CODES, &mut command, progress, "frontend")?;
+            composer_installer::run_phase(
+                &CODES,
+                &mut runner.script_command(application, false, &[], script)?,
+                progress,
+                "frontend",
+            )?;
+            let index = child(&child(application, &scaffold.output_dir)?, "index.html")?;
+            if !index.is_file() {
+                return Err(CommandError::new("err.installPayloadFile")
+                    .with("path", format!("{}/index.html", scaffold.output_dir)));
+            }
+            runner.remember_dependencies(application)
+        },
+    )
+}
+
 #[tauri::command]
 pub(crate) async fn install_project_starter(
     app: tauri::AppHandle,
@@ -1002,6 +1121,17 @@ pub(crate) async fn install_project_starter(
         let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
         let doc = project_starters::load(&starter_id)?;
         let install = install_of(&doc)?;
+        if let Some(scaffold) = &install.node_scaffold {
+            return install_node_scaffold(
+                &root,
+                &domain,
+                &base_dir,
+                &doc,
+                scaffold,
+                variant.as_deref(),
+                &on_progress,
+            );
+        }
         let variant = project_variant(install, variant.as_deref())?;
         let dir = base(&root, &domain, &base_dir)?;
         let frontend = if let Some(script) = &install.node_build_script
@@ -1075,7 +1205,7 @@ pub(crate) async fn install_project_starter(
                         runner
                             .command(application, false, paths)?
                             .env("PHPRC", &ini)
-                            .args(runner.staged_install_args()),
+                            .args(runner.install_args()),
                         &on_progress,
                         "frontend",
                     )?;
@@ -1087,6 +1217,7 @@ pub(crate) async fn install_project_starter(
                             "frontend",
                         )?;
                     }
+                    runner.remember_dependencies(application)?;
                 }
                 Ok(())
             },
@@ -1146,6 +1277,59 @@ mod tests {
 
     fn laravel_document() -> Document {
         crate::project_starters::load("laravel").unwrap()
+    }
+
+    #[test]
+    fn publishes_the_selected_node_template_for_a_synthetic_starter() {
+        let mut doc = project_starters::load("vite").unwrap();
+        doc.manifest.id = "example-ui".into();
+        project_starters::validate(&doc).unwrap();
+        let template = crate::project_templates::Template { starter: doc };
+        let doc = &template.starter;
+        let install = install_of(doc).unwrap();
+        let scaffold = install.node_scaffold.as_ref().unwrap();
+        let alpine = scaffold_template(scaffold, Some("alpine")).unwrap();
+        assert_eq!(alpine.preset, "vanilla");
+        assert_eq!(alpine.packages, ["alpinejs"]);
+        assert!(scaffold_template(scaffold, Some("--overwrite")).is_err());
+        let root = Fixture::new("vite", "en");
+        let files = template.files("ui.test", "Nginx", "", "Node-24.0.0", 3000, 0, "en").unwrap();
+        let project = template.create(&root.root.join("home"), "ui.test", &files).unwrap();
+        let base_dir = project.to_str().unwrap();
+        let pending = prepared(&root.root, "ui.test", base_dir, doc).unwrap();
+        assert_eq!(pending.1, "Node-24.0.0");
+        assert!(pending.2.contains_key(Path::new("dist/index.html")));
+        composer_installer::install_application(
+            &doc.manifest.id,
+            &CODES,
+            &root.root,
+            "ui.test",
+            base_dir,
+            |root, domain, base_dir| prepared(root, domain, base_dir, doc),
+            |stage| payload(stage, doc),
+            |stage, _| {
+                let application = composer_installer::ensure_dir(stage, "application")?;
+                fs::write(application.join("index.html"), "<main>Example</main>")?;
+                fs::write(application.join("package.json"), r#"{"name":"application"}"#)?;
+                Ok(())
+            },
+            || {},
+            |application, _, _| {
+                configure_scaffold(application, doc, "ui.test", alpine)?;
+                Ok(false)
+            },
+            |application, _| {
+                assert_eq!(application, fs::canonicalize(&project)?);
+                fs::create_dir(application.join("dist"))?;
+                fs::write(application.join("dist/index.html"), "<main>Built example</main>")?;
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(state(&project, "example-ui").as_deref(), Some("installed"));
+        assert!(fs::read_to_string(project.join("index.html")).unwrap().contains("x-data"));
+        assert!(fs::read_to_string(project.join("src/main.js")).unwrap().contains("Alpine.start()"));
+        assert_eq!(crate::project_tasks::node_package(&project).unwrap()["name"], "ui.test");
     }
 
     #[test]

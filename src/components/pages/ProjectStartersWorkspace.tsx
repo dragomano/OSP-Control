@@ -22,6 +22,7 @@ import {
 import {
   BUILTIN_STARTERS,
   composerProjectSelection,
+  type NodeScaffold,
   type ProjectStarterDocument,
   STARTER_LANGUAGES,
   type StarterEntry,
@@ -112,7 +113,7 @@ export function ProjectStartersWorkspace({
   const [json, setJson] = useState('');
   const [jsonInvalid, setJsonInvalid] = useState(false);
   const [objects, setObjects] = useState<
-    Partial<Record<'settings' | 'request', { text: string; invalid: boolean }>>
+    Partial<Record<'settings' | 'request' | 'nodeScaffold', { text: string; invalid: boolean }>>
   >({});
   const [language, setLanguage] = useState(() => starterLanguage(lang));
   const projectVariants = draft?.manifest.install?.projectVariants;
@@ -130,7 +131,11 @@ export function ProjectStartersWorkspace({
     jsonInvalid ||
     variantsInvalid ||
     nodeBuildScriptInvalid ||
-    Boolean(objects.settings?.invalid || (draft?.manifest.install?.setup && objects.request?.invalid));
+    Boolean(
+      objects.settings?.invalid ||
+        (draft?.manifest.install?.setup && objects.request?.invalid) ||
+        (draft?.manifest.install?.nodeScaffold && objects.nodeScaffold?.invalid),
+    );
   const dirty = draft !== null && (JSON.stringify(draft) !== original || invalid);
   useEffect(() => {
     onStateChange?.({ dirty, busy });
@@ -330,7 +335,7 @@ export function ProjectStartersWorkspace({
       : undefined;
   };
   const objectEditor = (
-    key: 'settings' | 'request',
+    key: 'settings' | 'request' | 'nodeScaffold',
     label: string,
     value: object,
     update: (value: Record<string, unknown>) => void,
@@ -360,7 +365,7 @@ export function ProjectStartersWorkspace({
       />
     </div>
   );
-  const engineKind = install?.archive ? 'archive' : 'composer';
+  const engineKind = install?.nodeScaffold ? 'node' : install?.archive ? 'archive' : 'composer';
   const changeInstall = (patch: Partial<StarterInstall>) => {
     if (!draft?.manifest.install) return;
     change({ install: { ...draft.manifest.install, ...patch } });
@@ -508,7 +513,9 @@ export function ProjectStartersWorkspace({
           role="tablist"
           aria-label={t('starter.tab.install')}
         >
-          {INSTALL_SECTIONS.map(([section, label]) => (
+          {INSTALL_SECTIONS.filter(
+            ([section]) => engineKind !== 'node' || !['environment', 'files', 'setup'].includes(section),
+          ).map(([section, label]) => (
             <UITab
               key={section}
               id={`starter-install-tab-${section}`}
@@ -585,7 +592,17 @@ export function ProjectStartersWorkspace({
               )}
             </>
           )}
-          {installSection === 'engine' && (
+          {installSection === 'engine' && engineKind === 'node' && (
+            <>
+              <SectionHeader className="workspace-section-head">
+                <h2>{t('starter.engineNode')}</h2>
+              </SectionHeader>
+              {collectionArea('starter.payloadFiles', install.payload.files, listText, parseList, (files) =>
+                changeInstall({ payload: { ...install.payload, files } }),
+              )}
+            </>
+          )}
+          {installSection === 'engine' && engineKind !== 'node' && (
             <>
               <FormRow className="workspace-setting">
                 <b>{t('starter.engine')}</b>
@@ -728,6 +745,30 @@ export function ProjectStartersWorkspace({
               {nodeBuildScriptInvalid && (
                 <NoticeText role="alert" className="workspace-error">
                   {t('starter.nodeBuildScriptInvalid')}
+                </NoticeText>
+              )}
+              {install.nodeScaffold &&
+                objectEditor(
+                  'nodeScaffold',
+                  t('starter.nodeScaffoldOptions'),
+                  install.nodeScaffold,
+                  (value) => {
+                    if (
+                      typeof value.initializer !== 'string' ||
+                      typeof value.outputDir !== 'string' ||
+                      !Array.isArray(value.templates) ||
+                      !value.templates.length ||
+                      !value.templates.every(
+                        (item) => item && typeof item.id === 'string' && typeof item.preset === 'string',
+                      )
+                    )
+                      throw new Error();
+                    changeInstall({ nodeScaffold: value as unknown as NodeScaffold });
+                  },
+                )}
+              {install.nodeScaffold && objects.nodeScaffold?.invalid && (
+                <NoticeText role="alert" className="workspace-error">
+                  {t('err.projectTemplateInvalid')}
                 </NoticeText>
               )}
               {engineKind === 'composer' &&

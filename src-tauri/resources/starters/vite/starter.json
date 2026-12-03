@@ -1,0 +1,250 @@
+{
+  "schemaVersion": 1,
+  "id": "vite",
+  "order": 80,
+  "name": {
+    "en": "Vite project",
+    "ru": "Проект Vite",
+    "uk": "Проєкт Vite",
+    "be": "Праект Vite",
+    "es": "Proyecto Vite"
+  },
+  "description": {
+    "en": "A Vite project with a choice of frontend framework.",
+    "ru": "Проект Vite с выбором фронтенд-фреймворка.",
+    "uk": "Проєкт Vite з вибором фронтенд-фреймворку.",
+    "be": "Праект Vite з выбарам фронтэнд-фрэймворка.",
+    "es": "Un proyecto Vite con selección de framework frontend."
+  },
+  "nextStep": {
+    "en": "Open the project overview to choose a framework and package manager.",
+    "ru": "Выберите фреймворк и пакетный менеджер в обзоре проекта.",
+    "uk": "Виберіть фреймворк і менеджер пакунків в огляді проєкту.",
+    "be": "Выберыце фрэймворк і менеджар пакетаў у аглядзе праекта.",
+    "es": "Elige el framework y el gestor de paquetes en la vista general del proyecto."
+  },
+  "createdMessage": {
+    "en": "The Vite scaffold for {domain} is ready. Choose a framework in the project overview.",
+    "ru": "Заготовка Vite для {domain} готова. Выберите фреймворк в обзоре проекта.",
+    "uk": "Заготовка Vite для {domain} готова. Виберіть фреймворк в огляді проєкту.",
+    "be": "Загатоўка Vite для {domain} гатовая. Выберыце фрэймворк у аглядзе праекта.",
+    "es": "La estructura inicial de Vite para {domain} está lista. Elige un framework en la vista general del proyecto."
+  },
+  "httpPreference": "any",
+  "php": false,
+  "node": true,
+  "readmePath": null,
+  "database": {
+    "enabled": false,
+    "engines": [],
+    "defaultEngine": "none"
+  },
+  "projectRoot": "{base_dir}",
+  "webRoot": "{base_dir}\\dist",
+  "settings": {
+    "backend_enabled": "off"
+  },
+  "directories": [
+    "dist"
+  ],
+  "messages": {
+    "START_TITLE_HTML": {
+      "en": "Vite project",
+      "ru": "Проект Vite",
+      "uk": "Проєкт Vite",
+      "be": "Праект Vite",
+      "es": "Proyecto Vite"
+    },
+    "START_HINT_HTML": {
+      "en": "Open the project overview in OSP Control to finish setting up Vite.",
+      "ru": "Откройте обзор проекта в OSP Control, чтобы завершить установку Vite.",
+      "uk": "Відкрийте огляд проєкту в OSP Control, щоб завершити встановлення Vite.",
+      "be": "Адкрыйце агляд праекта ў OSP Control, каб завяршыць усталяванне Vite.",
+      "es": "Abre la vista general del proyecto en OSP Control para finalizar la instalación de Vite."
+    },
+    "DEV_SERVER": {
+      "en": "Dev server",
+      "ru": "Запустить сервер разработки",
+      "uk": "Сервер розробки",
+      "be": "Сервер распрацоўкі",
+      "es": "Servidor de desarrollo"
+    },
+    "BUILD": {
+      "en": "Build",
+      "ru": "Собрать проект",
+      "uk": "Збірка",
+      "be": "Зборка",
+      "es": "Compilar"
+    }
+  },
+  "nodeTools": {
+    "minVersion": [
+      22,
+      12
+    ],
+    "dependency": "vite",
+    "configFiles": [
+      "index.html"
+    ],
+    "portLabel": "",
+    "runtimeHint": {
+      "en": "Select Node.js 22.12 or newer.",
+      "ru": "Выберите Node.js 22.12 или новее.",
+      "uk": "Виберіть Node.js 22.12 або новішу версію.",
+      "be": "Выберыце Node.js 22.12 або навейшую версію.",
+      "es": "Selecciona Node.js 22.12 o posterior."
+    },
+    "actions": [
+      {
+        "id": "dev",
+        "labelKey": "DEV_SERVER",
+        "script": "dev",
+        "console": true
+      },
+      {
+        "id": "build",
+        "labelKey": "BUILD",
+        "script": "build",
+        "outputDir": "dist"
+      }
+    ]
+  },
+  "install": {
+    "title": {
+      "en": "Vite project",
+      "ru": "Проект Vite",
+      "uk": "Проєкт Vite",
+      "be": "Праект Vite",
+      "es": "Proyecto Vite"
+    },
+    "pending": {
+      "en": "The project is ready for Vite setup.",
+      "ru": "Проект готов к установке Vite.",
+      "uk": "Проєкт готовий до встановлення Vite.",
+      "be": "Праект гатовы да ўсталявання Vite.",
+      "es": "El proyecto está listo para instalar Vite."
+    },
+    "button": {
+      "en": "Set up Vite",
+      "ru": "Установить Vite",
+      "uk": "Встановити Vite",
+      "be": "Усталяваць Vite",
+      "es": "Instalar Vite"
+    },
+    "hint": {
+      "en": "The selected package manager creates the app, installs its dependencies and builds the site into dist/.",
+      "ru": "Выбранный менеджер создаст приложение, установит зависимости и соберёт сайт в dist/.",
+      "uk": "Вибраний менеджер створить застосунок, встановить залежності та збере сайт у dist/.",
+      "be": "Выбраны менеджар створыць праграму, усталюе залежнасці і збярэ сайт у dist/.",
+      "es": "El gestor elegido crea la aplicación, instala sus dependencias y compila el sitio en dist/."
+    },
+    "unsaved": {
+      "en": "Save your project settings before installing.",
+      "ru": "Сохраните настройки проекта перед установкой.",
+      "uk": "Збережіть налаштування проєкту перед встановленням.",
+      "be": "Захавайце налады праекта перад усталяваннем.",
+      "es": "Guarda la configuración del proyecto antes de instalar."
+    },
+    "done": {
+      "en": "Vite is ready. Restart OSPanel to open the site.",
+      "ru": "Vite готов. Перезапустите OSPanel, чтобы открыть сайт.",
+      "uk": "Vite готовий. Перезапустіть OSPanel, щоб відкрити сайт.",
+      "be": "Vite гатовы. Перазапусціце OSPanel, каб адкрыць сайт.",
+      "es": "Vite está listo. Reinicia OSPanel para abrir el sitio."
+    },
+    "log": {
+      "en": "Installation output",
+      "ru": "Журнал установки",
+      "uk": "Журнал встановлення",
+      "be": "Журнал усталявання",
+      "es": "Registro de instalación"
+    },
+    "backup": {
+      "en": "Scaffold backup: {path}",
+      "ru": "Резервная копия заготовки: {path}",
+      "uk": "Резервна копія заготовки: {path}",
+      "be": "Рэзервовая копія загатоўкі: {path}",
+      "es": "Copia de seguridad de la estructura inicial: {path}"
+    },
+    "phases": {
+      "preparing": {
+        "en": "Checking the project and Node.js…",
+        "ru": "Проверка проекта и Node.js…",
+        "uk": "Перевірка проєкту та Node.js…",
+        "be": "Праверка праекта і Node.js…",
+        "es": "Comprobando el proyecto y Node.js…"
+      },
+      "installing": {
+        "en": "Creating the Vite project…",
+        "ru": "Создание проекта Vite…",
+        "uk": "Створення проєкту Vite…",
+        "be": "Стварэнне праекта Vite…",
+        "es": "Creando el proyecto Vite…"
+      },
+      "publishing": {
+        "en": "Moving the build to the project folder…",
+        "ru": "Перенос сборки в папку проекта…",
+        "uk": "Перенесення збірки до теки проєкту…",
+        "be": "Перанос зборкі ў папку праекта…",
+        "es": "Moviendo la compilación a la carpeta del proyecto…"
+      }
+    },
+    "nodeScaffold": {
+      "initializer": "vite",
+      "outputDir": "dist",
+      "label": {
+        "en": "Framework",
+        "ru": "Фреймворк",
+        "uk": "Фреймворк",
+        "be": "Фрэймворк",
+        "es": "Framework"
+      },
+      "templates": [
+        {
+          "id": "react",
+          "label": "React",
+          "preset": "react"
+        },
+        {
+          "id": "vue",
+          "label": "Vue",
+          "preset": "vue"
+        },
+        {
+          "id": "solid",
+          "label": "Solid.js",
+          "preset": "solid"
+        },
+        {
+          "id": "alpine",
+          "label": "Alpine.js",
+          "preset": "vanilla",
+          "packages": [
+            "alpinejs"
+          ],
+          "files": {
+            "index.html": "overlays/alpine/index.html",
+            "src/main.js": "overlays/alpine/main.js"
+          }
+        },
+        {
+          "id": "preact",
+          "label": "Preact",
+          "preset": "preact"
+        },
+        {
+          "id": "svelte",
+          "label": "Svelte",
+          "preset": "svelte"
+        }
+      ]
+    },
+    "nodeBuildScript": "build",
+    "payload": {
+      "files": [
+        "package.json",
+        "index.html"
+      ]
+    }
+  }
+}

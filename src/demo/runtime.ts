@@ -17,6 +17,7 @@ const demoProjectTags: Record<string, (keyof typeof projectTagColors)[]> = {
   'static.test': ['Landing page'],
   'symfony.test': ['API', 'Development'],
   'vitepress.test': ['Docs'],
+  'vite.test': ['Development'],
   'wordpress.test': ['Blog', 'Client'],
 };
 

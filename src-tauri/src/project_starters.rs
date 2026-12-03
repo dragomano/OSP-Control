@@ -233,6 +233,27 @@ impl ComposerProjectVariant {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NodeScaffold {
+    pub initializer: String,
+    pub output_dir: String,
+    pub label: Text,
+    pub templates: Vec<NodeScaffoldTemplate>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NodeScaffoldTemplate {
+    pub id: String,
+    pub label: Text,
+    pub preset: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub packages: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub files: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct InstallConfig {
@@ -252,11 +273,13 @@ pub(crate) struct InstallConfig {
     pub backup: Text,
     #[serde(default)]
     pub phases: BTreeMap<String, Text>,
-    // Exactly one engine: composer create-project or an archive download.
+    // Exactly one engine: Composer, an archive download or a package initializer.
     #[serde(default)]
     pub create_project: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive: Option<InstallArchive>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_scaffold: Option<NodeScaffold>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_variants: Option<ComposerProjectVariants>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -307,6 +330,17 @@ pub(crate) struct InstallConfig {
     pub config_patches: Vec<InstallConfigFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<InstallSetup>,
+}
+
+impl InstallConfig {
+    pub(crate) fn web_dir(&self) -> &str {
+        self.node_scaffold.as_ref().map_or("public", |scaffold| &scaffold.output_dir)
+    }
+
+    pub(crate) fn placeholder(&self) -> String {
+        let index = if self.node_scaffold.is_some() { "index.html" } else { "index.php" };
+        format!("{}/{index}", self.web_dir())
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -437,9 +471,10 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
             && url.len() <= 512
             && url.chars().all(|c| c.is_ascii() && !c.is_control())
     };
-    let install_valid = |install: &InstallConfig, has_archive: bool| {
-        // Exactly one engine: the archive download or a composer create-project.
-        (has_archive ^ !install.create_project.is_empty())
+    let install_valid = |install: &InstallConfig| {
+        let has_composer = !install.create_project.is_empty();
+        let engines = [has_composer, install.archive.is_some(), install.node_scaffold.is_some()];
+        engines.into_iter().filter(|enabled| *enabled).count() == 1
             && install.create_project.len() <= 128
             && install.node_build_script.as_deref().is_none_or(valid_id)
             && install
@@ -448,7 +483,7 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'/' | b'_' | b'-'))
             && install.project_variants.as_ref().is_none_or(|variants| {
                 let mut selections = BTreeSet::new();
-                !has_archive
+                has_composer
                     && text_valid(&variants.label)
                     && text_valid(&variants.base_label)
                     && variants.items.len() <= 64
@@ -466,6 +501,48 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                             && text_valid(&item.label)
                             && text_valid(&item.hint)
                             && selections.insert(item.selection())
+                    })
+            })
+            && install.node_scaffold.as_ref().is_none_or(|scaffold| {
+                let mut ids = BTreeSet::new();
+                let npm_name = |name: &str| {
+                    if let Some((scope, name)) = name.strip_prefix('@').and_then(|name| name.split_once('/'))
+                    {
+                        valid_id(scope) && valid_id(name)
+                    } else {
+                        valid_id(name)
+                    }
+                };
+                m.node
+                    && !m.php
+                    && !m.database.enabled
+                    && m.node_tools.is_some()
+                    && install.node_build_script.is_some()
+                    && install.setup.is_none()
+                    && valid_id(&scaffold.initializer)
+                    && valid_id(&scaffold.output_dir)
+                    && m.directories.contains(&scaffold.output_dir)
+                    && text_valid(&scaffold.label)
+                    && (1..=64).contains(&scaffold.templates.len())
+                    && scaffold.templates.iter().all(|item| {
+                        valid_id(&item.id)
+                            && ids.insert(&item.id)
+                            && valid_id(&item.preset)
+                            && text_valid(&item.label)
+                            && item.packages.len() <= 16
+                            && item.packages.iter().all(|name| npm_name(name))
+                            && item.files.len() <= 16
+                            && item.files.iter().all(|(destination, asset)| {
+                                relative(destination)
+                                    && !destination
+                                        .split('/')
+                                        .next()
+                                        .unwrap_or("")
+                                        .eq_ignore_ascii_case(".osp")
+                                    && !destination.eq_ignore_ascii_case("package.json")
+                                    && asset.starts_with("overlays/")
+                                    && doc.assets.contains_key(asset)
+                            })
                     })
             })
             && install.then.len() <= 16
@@ -614,7 +691,6 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                         .is_none_or(|u| u.contains("{version}") == a.release.is_some())
             })
     };
-    let has_install = m.install.is_some();
     let group_a = !valid_id(&m.id)
         || m.schema_version != 1
         || !text_valid(&m.name)
@@ -641,22 +717,19 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                     || action.output_dir.as_ref().is_some_and(|path| !relative(path))
             })
     });
-    let group_b = has_install
-        && (!m.php
-            || m.node
+    let group_b = m.install.as_ref().is_some_and(|install| {
+        (install.node_scaffold.is_none() && (!m.php || m.node))
             || m.project_root != "{base_dir}"
-            || m.web_root.as_deref() != Some("{base_dir}\\public"))
-        || m.database
-            .engines
-            .iter()
-            .any(|s| !matches!(s.as_str(), "sqlite" | "mysql" | "mariadb" | "postgresql"))
+            || m.web_root.as_deref() != Some(&format!("{{base_dir}}\\{}", install.web_dir()))
+    }) || m
+        .database
+        .engines
+        .iter()
+        .any(|s| !matches!(s.as_str(), "sqlite" | "mysql" | "mariadb" | "postgresql"))
         || m.database.default_engine != "none" && !m.database.engines.contains(&m.database.default_engine)
         || m.database.sqlite_hint.as_ref().is_some_and(|v| !text_valid(v))
         || m.database.missing.as_ref().is_some_and(|v| !text_valid(v));
-    let group_c = invalid_node_tools
-        || m.install.as_ref().is_some_and(|install| {
-            !install_valid(install, m.install.as_ref().is_some_and(|a| a.archive.is_some()))
-        });
+    let group_c = invalid_node_tools || m.install.as_ref().is_some_and(|install| !install_valid(install));
     let group_d = m.directories.len() > MAX_FILES
         || m.directories.iter().any(|s| !relative(s))
         || m.application_files.len() > MAX_FILES
@@ -701,7 +774,10 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
             }
         }
     }
-    if has_install && !doc.assets.contains_key("files/public/index.php") {
+    if m.install
+        .as_ref()
+        .is_some_and(|install| !doc.assets.contains_key(&format!("files/{}", install.placeholder())))
+    {
         return Err(invalid());
     }
     Ok(())

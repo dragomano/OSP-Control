@@ -60,6 +60,19 @@ export type ComposerProjectVariants = {
   baseLabel?: StarterText;
   items: ComposerProjectVariant[];
 };
+export type NodeScaffoldTemplate = {
+  id: string;
+  preset: string;
+  label: StarterText;
+  packages?: string[];
+  files?: Record<string, string>;
+};
+export type NodeScaffold = {
+  initializer: string;
+  outputDir: string;
+  label: StarterText;
+  templates: NodeScaffoldTemplate[];
+};
 export const composerProjectSelection = ({ package: name, version }: ComposerProjectVariant) =>
   version ? `${name}:${version}` : name;
 
@@ -104,6 +117,7 @@ export type StarterInstall = {
   phases: Record<string, StarterText>;
   createProject: string;
   projectVariants?: ComposerProjectVariants;
+  nodeScaffold?: NodeScaffold;
   nodeBuildScript?: string;
   archive?: {
     release?: { url: string; path: string[] };

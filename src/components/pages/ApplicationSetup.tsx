@@ -10,6 +10,7 @@ import {
   type StarterInstalled,
   type StarterInstallProgress,
   type StarterSetupInputs,
+  saveProjectNodePackageManager,
 } from '../../ospanel';
 import { modulesNeedingStart } from '../../projectModuleStatus';
 import type { StarterInstall } from '../../projectTemplates';
@@ -27,6 +28,7 @@ export function ApplicationSetup({
   status,
   database: savedDatabase,
   install,
+  nodeRuntimeHint,
   packageManagers,
   packageManager,
   onPackageManagerChange,
@@ -40,6 +42,7 @@ export function ApplicationSetup({
   status: 'pending' | 'installed' | null | undefined;
   database?: WorkspaceDatabase | null;
   install?: StarterInstall;
+  nodeRuntimeHint?: string;
   packageManagers?: NodePackageManager[];
   packageManager?: NodePackageManager | null;
   onPackageManagerChange?: (manager: NodePackageManager | null) => void;
@@ -83,11 +86,16 @@ export function ApplicationSetup({
   const modulesToStart = modulesNeedingStart(moduleStatuses ?? undefined, Object.keys(moduleStatuses ?? {}));
   type InstallTextKey = 'title' | 'pending' | 'button' | 'hint' | 'unsaved' | 'done' | 'log' | 'backup';
   const text = (key: InstallTextKey) => starterText(install?.[key], lang);
+  const scaffold = install?.nodeScaffold;
+  const scaffoldTemplate = scaffold?.templates.find(({ id }) => id === selection) ?? scaffold?.templates[0];
   const variants = install?.projectVariants;
   const hasVariants = !!variants?.items.length;
-  const showPackageManager = !!install?.nodeBuildScript && packageManagers !== undefined;
+  const showPackageManager = (!!scaffold || !!install?.nodeBuildScript) && packageManagers !== undefined;
+  const defaultManager = scaffold && packageManagers?.includes('npm') ? 'npm' : undefined;
+  const selectedManager = packageManager ?? defaultManager;
+  const awaitingManager = !!scaffold && (!packageManagers || !selectedManager);
   const selected = variants?.items.find((item) => composerProjectSelection(item) === selection);
-  const variant = selected ? composerProjectSelection(selected) : undefined;
+  const variant = scaffoldTemplate?.id ?? (selected ? composerProjectSelection(selected) : undefined);
   const hint = selected?.hint;
   const variantHint =
     (typeof hint === 'object' ? (hint[lang] ?? hint[lang.split(/[-_]/)[0]]) : undefined) ??
@@ -103,7 +111,7 @@ export function ApplicationSetup({
         : starterText(install?.phases[key] ?? '', lang);
   if (status !== 'pending' && !running && !result) return null;
   const start = async (setupInputs?: StarterSetupInputs) => {
-    if (disabled || pending.current || !moduleStatuses) return;
+    if (disabled || pending.current || !moduleStatuses || awaitingManager) return;
     pending.current = true;
     setRunning(true);
     onBusyChange(true);
@@ -112,6 +120,9 @@ export function ApplicationSetup({
     setDownload(null);
     setPhase(modulesToStart.length ? 'startingModules' : 'preparing');
     try {
+      if (!packageManager && defaultManager) {
+        await saveProjectNodePackageManager(project, defaultManager);
+      }
       const options: [StarterSetupInputs?, string?] = variant
         ? [setupInputs, variant]
         : setupInputs
@@ -156,7 +167,7 @@ export function ApplicationSetup({
             type={database ? 'submit' : 'button'}
             form={database ? formId : undefined}
             className="primary-button"
-            disabled={disabled || running || !moduleStatuses}
+            disabled={disabled || running || !moduleStatuses || awaitingManager}
             onClick={database ? undefined : () => void start()}
           >
             <Download size={15} />
@@ -177,8 +188,25 @@ export function ApplicationSetup({
           />
         </p>
       )}
-      {!result && (hasVariants || showPackageManager) && (
+      {!result && (scaffold || hasVariants || showPackageManager) && (
         <div className="application-setup-variant">
+          {scaffold && (
+            <Field>
+              <span>{starterText(scaffold.label, lang)}</span>
+              <Select
+                name="projectVariant"
+                value={scaffoldTemplate?.id ?? ''}
+                disabled={disabled || running}
+                onChange={(event) => selectVariant(event.target.value)}
+              >
+                {scaffold.templates.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {starterText(label, lang)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
           {hasVariants && variants && (
             <Field>
               <span>{starterText(variants.label, lang) || t('starter.projectVariant')}</span>
@@ -202,16 +230,23 @@ export function ApplicationSetup({
               <span>{t('nodeManager.label')}</span>
               <NodePackageManagerSelect
                 available={packageManagers}
-                value={packageManager}
+                value={selectedManager}
+                required={!!scaffold}
                 disabled={disabled || running}
-                emptyLabel={t('nodeManager.skipBuild')}
+                emptyLabel={t(scaffold ? 'nodeManager.choose' : 'nodeManager.skipBuild')}
                 onChange={(manager) => onPackageManagerChange?.(manager)}
               />
             </Field>
           )}
         </div>
       )}
-      {variant && !result && <code className="application-setup-package">{variant}</code>}
+      {selected && variant && !result && <code className="application-setup-package">{variant}</code>}
+      {scaffold && packageManagers && packageManagers.length === 0 && !packageManager && (
+        <p className="application-setup-hint">{t('nodeManager.noneSelectable')}</p>
+      )}
+      {!result && scaffold && !packageManagers && nodeRuntimeHint && (
+        <p className="application-setup-hint">{nodeRuntimeHint}</p>
+      )}
       {variantHint && <p className="application-setup-hint application-setup-variant-note">{variantHint}</p>}
       {!result && setup && database && (
         <form

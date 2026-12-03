@@ -230,7 +230,8 @@ describe('demo isolation and navigation', () => {
       const { content, installers, nodeStarterId } = await readProjectWorkspace(projects[index]);
       expect(content).toContain(`project_root = ${template.projectRoot}\n`);
       if (template.starter?.manifest.install) expect(installers?.[template.id]).toBe('pending');
-      if (template.starter?.manifest.nodeTools) expect(nodeStarterId).toBe(template.id);
+      if (template.starter?.manifest.nodeTools)
+        expect(nodeStarterId).toBe(template.starter.manifest.install?.nodeScaffold ? undefined : template.id);
     }
   });
 

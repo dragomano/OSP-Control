@@ -72,12 +72,14 @@ export function NodePackageManagerSelect({
   value,
   disabled,
   emptyLabel,
+  required = false,
   onChange,
 }: {
   available: NodePackageManager[];
   value?: NodePackageManager | null;
   disabled?: boolean;
   emptyLabel?: string;
+  required?: boolean;
   onChange: (manager: NodePackageManager | null) => void;
 }) {
   const { t } = useI18n();
@@ -86,12 +88,17 @@ export function NodePackageManagerSelect({
       aria-label={t('nodeManager.label')}
       value={value ?? ''}
       disabled={disabled}
+      required={required}
       onChange={(event) => {
         const selected = available.find((manager) => manager === event.target.value);
         onChange(selected ?? null);
       }}
     >
-      <option value="">{emptyLabel ?? t('nodeManager.unselected')}</option>
+      {(!required || !value) && (
+        <option value="" disabled={required}>
+          {emptyLabel ?? t('nodeManager.unselected')}
+        </option>
+      )}
       {value && !available.includes(value) && (
         <option value={value} disabled>
           {t('nodeManager.savedUnavailable', { manager: nodePackageManagerNames[value] })}

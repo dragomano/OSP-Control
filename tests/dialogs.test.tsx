@@ -380,7 +380,7 @@ describe('CreateProjectDialog', () => {
     fireEvent.change(domain, { target: { value: 'CAFÉ.test' } });
     expect(
       within(screen.getByRole('combobox', { name: 'Project template' })).getAllByRole('option'),
-    ).toHaveLength(11);
+    ).toHaveLength(12);
     pickMenu('Project template', 'Laravel — preparation');
     expect(domain).toHaveValue('CAFÉ.test');
     expect(screen.getByText('{base_dir}\\public')).toBeInTheDocument();
@@ -671,6 +671,7 @@ describe('CreateProjectDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh versions' }));
     const node = await screen.findByRole('combobox', { name: 'Node.js version' });
     expect(node).toHaveTextContent('Node-24.10.0');
+    expect(screen.queryByRole('combobox', { name: 'Package manager' })).not.toBeInTheDocument();
     expect(domain).toHaveValue('shop.test');
     expect(screen.getByRole('combobox', { name: 'Project template' })).toHaveTextContent(
       'Node.js application',

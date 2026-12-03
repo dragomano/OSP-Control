@@ -965,7 +965,6 @@ pub(crate) struct CreateProjectParams {
     http_engine: Option<String>,
     php_engine: Option<String>,
     node_engine: Option<String>,
-    node_package_manager: Option<crate::node_package_manager::PackageManager>,
     template: Option<String>,
     backend_port: Option<u16>,
     language: Option<String>,
@@ -1124,16 +1123,6 @@ fn create_project_with_modules(
         php_port,
         params.language.as_deref().unwrap_or("en"),
     )?;
-    if let Some(manager) = params.node_package_manager {
-        use crate::node_package_manager::{FILE, Runner, serialize};
-        let engine = if node.is_empty() || node == ENGINE_AUTO {
-            globals.as_ref().map(|g| g.node_engine.as_str()).unwrap_or_default()
-        } else {
-            &node
-        };
-        Runner::resolve(&root, engine, manager)?;
-        files.push((FILE.into(), serialize(Some(manager))));
-    }
     if let Some(db) = &params.database {
         // Starters declare the database families they support; installers provision later.
         let families: Vec<&str> = template.database.engines.iter().map(String::as_str).collect();

@@ -418,22 +418,32 @@ pub(crate) fn publish_project(
     stage: &Path,
     codes: &Codes,
     mut move_dir: impl FnMut(&Path, &Path) -> std::io::Result<()>,
+    finish: impl FnOnce() -> Result<(), CommandError>,
 ) -> Result<(), CommandError> {
+    let recovery = || {
+        CommandError::new(codes.recovery)
+            .with("path", external_path(backup).to_string_lossy())
+            .with("staging", external_path(stage).to_string_lossy())
+    };
     move_dir(dir, backup)?;
     if let Err(publish_error) = move_dir(application, dir) {
         if move_dir(backup, dir).is_err() {
-            return Err(CommandError::new(codes.recovery)
-                .with("path", external_path(backup).to_string_lossy())
-                .with("staging", external_path(stage).to_string_lossy()));
+            return Err(recovery());
         }
         return Err(publish_error.into());
+    }
+    if let Err(error) = finish() {
+        if move_dir(dir, application).is_err() || move_dir(backup, dir).is_err() {
+            return Err(recovery());
+        }
+        return Err(error);
     }
     Ok(())
 }
 
 // The whole one-click installation: prepare, run the installer in isolation, verify the
 // payload, set the application up, re-check for conflicts, then swap directories
-// with an exact backup and rollback. kind names the marker (".osp/<kind>.json")
+// and run path-sensitive steps with an exact backup and rollback. kind names the marker (".osp/<kind>.json")
 // and the backup folder prefix.
 // Setup reports whether it initialized a server database, which survives a failed file transfer.
 #[allow(clippy::too_many_arguments)]
@@ -448,7 +458,7 @@ pub(crate) fn install_application(
     runner: impl FnOnce(&Path, &str) -> Result<(), CommandError>,
     publishing: impl FnOnce(),
     setup: impl FnOnce(&Path, &str, &Path) -> Result<bool, CommandError>,
-    after_setup: impl FnOnce(&Path, &str) -> Result<(), CommandError>,
+    after_publish: impl FnOnce(&Path, &str) -> Result<(), CommandError>,
 ) -> Result<Installed, CommandError> {
     let (dir, php, original) = prepared(root, domain, base_dir)?;
     let temp = ensure_dir(root, "temp")?;
@@ -468,7 +478,6 @@ pub(crate) fn install_application(
         let backups = ensure_dir(&ensure_dir(root, "backups")?, "starters")?;
         let backup = child(&backups, &format!("{kind}-{domain}-{nonce}"))?;
         server_configured = setup(&application, &php, &dir)?;
-        after_setup(&application, &php)?;
         let mut expected = original.clone();
         let after_setup = snapshot(&dir)?;
         if let Some(value) = after_setup.get(Path::new(".osp/database.json")) {
@@ -492,13 +501,19 @@ pub(crate) fn install_application(
         if current != dir || current_php != php || files != expected {
             return Err(CommandError::new(codes.conflict));
         }
-        // Retain a recovery record if a process interruption occurs during the final pair of moves.
+        // Retain a recovery record until the final directory and its path-sensitive steps are ready.
         fs::write(stage.join("recovery.json"), serde_json::to_vec(&serde_json::json!({
             "project": external_path(&dir), "backup": external_path(&backup), "application": external_path(&application)
         })).map_err(|_| CommandError::new(codes.install))?)?;
-        if let Err(error) =
-            publish_project(&dir, &application, &backup, &stage, codes, |from, to| fs::rename(from, to))
-        {
+        if let Err(error) = publish_project(
+            &dir,
+            &application,
+            &backup,
+            &stage,
+            codes,
+            |from, to| fs::rename(from, to),
+            || after_publish(&dir, &php),
+        ) {
             retain = error.code == codes.recovery;
             return Err(error);
         }
@@ -550,14 +565,22 @@ mod tests {
             fs::write(app.join("staged.txt"), "staged").unwrap();
             let backup = root.join("backup");
             let mut count = 0;
-            let error = publish_project(&dir, &app, &backup, &root, &CODES, |from, to| {
-                count += 1;
-                if count == 2 || (restore_fails && count == 3) {
-                    Err(std::io::ErrorKind::PermissionDenied.into())
-                } else {
-                    fs::rename(from, to)
-                }
-            })
+            let error = publish_project(
+                &dir,
+                &app,
+                &backup,
+                &root,
+                &CODES,
+                |from, to| {
+                    count += 1;
+                    if count == 2 || (restore_fails && count == 3) {
+                        Err(std::io::ErrorKind::PermissionDenied.into())
+                    } else {
+                        fs::rename(from, to)
+                    }
+                },
+                || panic!("publication did not complete"),
+            )
             .unwrap_err();
             assert!(app.join("staged.txt").is_file());
             if restore_fails {
@@ -570,6 +593,40 @@ mod tests {
             }
             fs::remove_dir_all(&root).unwrap();
         }
+    }
+
+    #[test]
+    fn finishing_in_the_project_directory_restores_the_scaffold_on_failure() {
+        let root = fixture("publish-finish");
+        let dir = root.join("project");
+        let application = root.join("application");
+        let backup = root.join("backup");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("scaffold.txt"), "scaffold").unwrap();
+        fs::create_dir(&application).unwrap();
+        fs::write(application.join("package.json"), "{}").unwrap();
+
+        let error = publish_project(
+            &dir,
+            &application,
+            &backup,
+            &root,
+            &CODES,
+            |from, to| fs::rename(from, to),
+            || {
+                assert!(dir.join("package.json").is_file());
+                assert!(!application.exists());
+                fs::write(dir.join("partial.txt"), "step output")?;
+                Err(CommandError::new("err.testStep"))
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "err.testStep");
+        assert!(dir.join("scaffold.txt").is_file());
+        assert!(!dir.join("partial.txt").exists());
+        assert!(application.join("partial.txt").is_file());
+        assert!(!backup.exists());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

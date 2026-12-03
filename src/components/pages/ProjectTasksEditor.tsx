@@ -66,7 +66,7 @@ export function TaskRunOutput({ run }: { run: TaskRun }) {
           domain: displayProjectDomain(run.domain),
         })}
       </p>
-      <code className="tasks-run-command">{run.command}</code>
+      {run.command && <code className="tasks-run-command">{run.command}</code>}
       {run.state === 'error' && (
         <Notice className="workspace-error" role="alert">
           {errorText(t, run.error, 'err.taskRunFailed')}

@@ -208,6 +208,28 @@ describe('ProjectStartersWorkspace', () => {
     expect(screen.getByLabelText('Installation note (optional)')).toHaveValue(note);
   });
 
+  it('edits framework presets on a starter with a synthetic ID', async () => {
+    const doc = structuredClone(DEFAULT_STARTERS.find((item) => item.manifest.id === 'vite'));
+    if (!doc?.manifest.install?.nodeScaffold) throw new Error('Missing package initializer fixture');
+    doc.manifest.id = 'example-ui';
+    doc.manifest.name = 'Example UI';
+    mocks.listProjectStarters.mockResolvedValue([{ id: doc.manifest.id, document: doc, error: null }]);
+
+    renderWorkspace();
+    fireEvent.click(await screen.findByRole('button', { name: /Example UI/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Install' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Install options' }));
+    const editor = await screen.findByRole('textbox', { name: 'Framework presets' });
+    const config = {
+      ...doc.manifest.install.nodeScaffold,
+      templates: [{ id: 'plain', preset: 'vanilla', label: 'Plain JavaScript' }],
+    };
+    fireEvent.change(editor, { target: { value: JSON.stringify(config) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
+    expect(mocks.saveProjectStarter.mock.calls[0][0].manifest.install.nodeScaffold).toEqual(config);
+  });
+
   it('edits Node.js actions and package translations independently of the app language', async () => {
     renderWorkspace();
     fireEvent.click(await screen.findByRole('button', { name: /VitePress/ }));

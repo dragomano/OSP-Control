@@ -1332,7 +1332,11 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
         .filter((doc) => doc.manifest.install)
         .map((doc) => [
           doc.manifest.id,
-          demoProjectFiles.has(`${project.path}/${doc.manifest.id}.json`) ? 'pending' : null,
+          demoProjectFiles.has(`${prefix}${doc.manifest.id}.json`)
+            ? demoProjectFiles.get(`${prefix}${doc.manifest.id}.json`)?.includes('"status":"installed"')
+              ? 'installed'
+              : 'pending'
+            : null,
         ]),
     ),
     applicationFiles,
@@ -1387,7 +1391,7 @@ export async function runProjectTask(
 export async function runStarterNodeAction(
   project: OsPanelProject,
   starterId: string,
-  actionId: string,
+  actionId: string | null,
 ): Promise<ProjectTaskResult> {
   if (isTauri())
     return invoke('run_starter_node_action', { ...projectFileArgs(project), starterId, actionId });
@@ -1450,7 +1454,6 @@ export type CreateProjectParams = {
   httpEngine?: string;
   phpEngine?: string;
   nodeEngine?: string;
-  nodePackageManager?: NodePackageManager;
   template?: import('./projectTemplates').ProjectTemplateId;
   backendPort?: number;
   database?: { engine: string; name: string; username: string; password: string };
@@ -1474,8 +1477,7 @@ export async function createProject(params: CreateProjectParams): Promise<Create
     return invoke<CreatedProject>('create_project', { params: { ...params, domain }, ...customPathArgs() });
 
   const projectPath = `C:\\OSPanel\\home\\${domain}`;
-  if (params.nodePackageManager) demoProjectNodeManagers.set(projectPath, params.nodePackageManager);
-  else demoProjectNodeManagers.delete(projectPath);
+  demoProjectNodeManagers.delete(projectPath);
   if (!params.template && params.nodeEngine) {
     demoProjectFiles.set(
       `${projectPath}/project.ini`,
@@ -1584,7 +1586,30 @@ export async function installProjectStarter(
   setupInputs?: StarterSetupInputs,
   variant?: string,
 ): Promise<StarterInstalled> {
-  if (!isTauri()) throw new Error('err.desktopOnly');
+  if (!isTauri()) {
+    if (import.meta.env.VITE_UI_WORKSHOP !== '1') throw new Error('err.desktopOnly');
+    const { listProjectStarters } = await import('./projectStarters');
+    const doc = (await listProjectStarters()).find(({ id }) => id === starterId)?.document;
+    const scaffold = doc?.manifest.install?.nodeScaffold;
+    if (!doc || !scaffold) throw new Error('err.desktopOnly');
+    const prefix = `${project.path}/`;
+    const key = `${prefix}${starterId}.json`;
+    const marker = demoProjectFiles.get(key);
+    if (!marker?.includes('"status":"pending"')) throw new Error('err.installNotPrepared');
+    if (!demoProjectNodeManagers.get(project.path)) throw new Error('err.nodePackageManagerRequired');
+    const template = variant ? scaffold.templates.find(({ id }) => id === variant) : scaffold.templates[0];
+    if (!template) throw new Error('err.installProjectVariant');
+    const scripts = Object.fromEntries(
+      doc.manifest.nodeTools?.actions.map(({ script }) => [script, '']) ?? [],
+    );
+    demoProjectFiles.set(`${prefix}package.json`, JSON.stringify({ name: project.domain, scripts }));
+    for (const file of doc.manifest.nodeTools?.configFiles ?? []) demoProjectFiles.set(prefix + file, '');
+    for (const [file, asset] of Object.entries(template.files ?? {}))
+      demoProjectFiles.set(prefix + file, doc.assets[asset] ?? '');
+    demoProjectFiles.set(key, marker.replace('"status":"pending"', '"status":"installed"'));
+    onProgress({ phase: 'publishing', output: '' });
+    return { backupPath: `C:\\OSPanel\\backups\\starters\\${starterId}-${project.domain}` };
+  }
   const { Channel } = await import('@tauri-apps/api/core');
   const channel = new Channel<StarterInstallProgress>();
   channel.onmessage = onProgress;

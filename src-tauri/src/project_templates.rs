@@ -177,10 +177,11 @@ fn starter_files(
         }
     }
     // Installers record their readiness in .osp/<starter id>.json.
-    if starter.manifest.install.is_some() {
+    if let Some(install) = &starter.manifest.install {
+        let entry = install.placeholder();
         let placeholder = files
             .iter()
-            .find(|(p, _)| p == "public/index.php")
+            .find(|(path, _)| path == &entry)
             .ok_or_else(|| CommandError::new("err.projectTemplateInvalid"))?;
         let marker = locale.marker(&placeholder.1)?.replace('\n', "\r\n");
         files.push((format!(".osp/{}.json", starter.manifest.id), marker));
@@ -293,6 +294,7 @@ mod tests {
                 "bitrix",
                 "node",
                 "vitepress",
+                "vite",
             ] {
                 let template = template(id).unwrap();
                 let files = template

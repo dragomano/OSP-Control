@@ -37,6 +37,7 @@ describe('project template catalog', () => {
       'flarum',
       'bitrix',
       'vitepress',
+      'vite',
     ]);
     for (const template of PROJECT_TEMPLATES) {
       const paths = [...template.directories, ...template.files.map((file) => file.path)];

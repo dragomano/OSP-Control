@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Vite + Alpine.js</title>
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body>
+    <main id="app" x-data="{ count: 0 }">
+      <h1>Vite + Alpine.js</h1>
+      <button type="button" x-on:click="count++">
+        Count <output x-text="count">0</output>
+      </button>
+    </main>
+  </body>
+</html>

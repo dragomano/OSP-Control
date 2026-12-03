@@ -8,12 +8,14 @@ use std::{
     process::{Command, Stdio},
     sync::Mutex,
     thread,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde::Serialize;
 
 use crate::{
     error::{CommandError, spawn_failed},
+    node_package_manager::{PackageManager, Runner, effective_engine, preference},
     panel_api::{dat_field, dat_string_value, parse_osp_json},
     paths::{external_path, hidden_command, normalize_project_domain, resolve_installation},
     project_starters::{self, NodeAction, NodeTools},
@@ -243,18 +245,60 @@ pub(crate) fn node_tools_for_project(dir: &Path) -> Option<(String, NodeTools)> 
         .find(|(_, tools)| matches_node_tools(dir, &package, tools))
 }
 
+fn replace_node_modules(
+    dir: &Path,
+    install: impl FnOnce() -> Result<ProjectTaskResult, CommandError>,
+) -> Result<ProjectTaskResult, CommandError> {
+    let modules = child(dir, "node_modules")?;
+    if !modules.exists() {
+        return install();
+    }
+    if !modules.is_dir() {
+        return Err(invalid());
+    }
+    // A package manager may reuse incompatible modules or prompt before replacing them.
+    // Keep the previous tree intact until the new install has succeeded in this directory.
+    let osp = crate::composer_installer::ensure_dir(dir, ".osp")?;
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let backup = child(&osp, &format!(".node-modules-{}-{stamp}", std::process::id()))?;
+    fs::create_dir(&backup)?;
+    let previous = backup.join("node_modules");
+    if let Err(error) = fs::rename(&modules, &previous) {
+        let _ = fs::remove_dir(&backup);
+        return Err(error.into());
+    }
+    let result = install();
+    if result.as_ref().is_ok_and(|result| result.exit_code == Some(0)) {
+        let _ = fs::remove_dir_all(&backup);
+    } else {
+        let restore = (|| {
+            let modules = child(dir, "node_modules")?;
+            if modules.exists() {
+                fs::rename(&modules, backup.join("incomplete"))?;
+            }
+            fs::rename(&previous, &modules)?;
+            Ok::<(), CommandError>(())
+        })();
+        if restore.is_err() {
+            return Err(CommandError::new("err.nodeDependenciesRestore")
+                .with("path", external_path(&previous).to_string_lossy()));
+        }
+        let _ = fs::remove_dir_all(&backup);
+    }
+    result
+}
+
 fn run_node_action(
     root: &Path,
     dir: &Path,
     domain: &str,
     tools: &NodeTools,
-    action: &NodeAction,
+    action: Option<&NodeAction>,
 ) -> Result<ProjectTaskResult, CommandError> {
-    if let Some(path) = &action.output_dir {
+    if let Some(path) = action.and_then(|action| action.output_dir.as_ref()) {
         // A build may clear this directory before writing its output.
         chain_dir(dir, path)?;
     }
-    use crate::node_package_manager::{PackageManager, Runner, effective_engine, preference};
     let engine = effective_engine(root, dir, domain)?;
     if tools.version(&engine).is_none() {
         return Err(tools.runtime_required());
@@ -271,13 +315,19 @@ fn run_node_action(
         stderr: String::new(),
         truncated: false,
     };
-    if !installed {
-        result = capture(runner.command(dir, false, &[])?.args(runner.install_args()), None)?;
+    if !installed || !runner.dependencies_current(dir)? {
+        result = replace_node_modules(dir, || {
+            let result = capture(runner.command(dir, false, &[])?.args(runner.install_args()), None)?;
+            if result.exit_code == Some(0) {
+                runner.remember_dependencies(dir)?;
+            }
+            Ok(result)
+        })?;
         if result.exit_code != Some(0) {
             return Ok(result);
         }
     }
-    if action.console {
+    if let Some(action) = action.filter(|action| action.console) {
         let mut console = runner.script_command(dir, true, &[], &action.script)?;
         // Closing the console stops the task and its child processes.
         #[cfg(windows)]
@@ -287,7 +337,15 @@ fn run_node_action(
         }
         console.spawn().map_err(spawn_failed)?;
     } else {
-        let run = capture(&mut runner.script_command(dir, false, &[], &action.script)?, None)?;
+        let mut command = match action {
+            Some(action) => runner.script_command(dir, false, &[], &action.script)?,
+            None => {
+                let mut command = runner.command(dir, false, &[])?;
+                command.args(runner.update_args(dir)?);
+                command
+            }
+        };
+        let run = capture(&mut command, None)?;
         result.exit_code = run.exit_code;
         result.stdout.push_str(&run.stdout);
         result.stderr.push_str(&run.stderr);
@@ -300,7 +358,7 @@ pub(crate) async fn run_starter_node_action(
     domain: String,
     base_dir: String,
     starter_id: String,
-    action_id: String,
+    action_id: Option<String>,
     custom_path: Option<String>,
 ) -> Result<ProjectTaskResult, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -313,7 +371,9 @@ pub(crate) async fn run_starter_node_action(
         if !matches_node_tools(&dir, &package, &tools) {
             return Err(invalid());
         }
-        let action = tools.actions.iter().find(|action| action.id == action_id).ok_or_else(invalid)?;
+        let action = action_id
+            .map(|id| tools.actions.iter().find(|action| action.id == id).ok_or_else(invalid))
+            .transpose()?;
         if !NODE_ACTION_RUNS.lock().map_err(|_| failed())?.insert(dir.clone()) {
             return Err(failed());
         }
@@ -347,6 +407,35 @@ mod tests {
             expand(r#"echo {json} & cd "{web_root}" & echo %PATH%"#, &variables, 0).unwrap(),
             r#"echo {json} & cd "C:\Dev Folder\example.test\public" & echo %PATH%"#
         );
+    }
+
+    #[test]
+    fn dependency_install_restores_the_previous_tree_when_the_manager_fails() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("osp-dependency-test-{}-{nonce}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let dir = fs::canonicalize(dir).unwrap();
+        let modules = dir.join("node_modules");
+        fs::create_dir(&modules).unwrap();
+        fs::write(modules.join("previous.txt"), "previous").unwrap();
+
+        let result = replace_node_modules(&dir, || {
+            assert!(!modules.exists());
+            fs::create_dir(&modules)?;
+            fs::write(modules.join("incomplete.txt"), "incomplete")?;
+            Ok(ProjectTaskResult {
+                exit_code: Some(1),
+                stdout: String::new(),
+                stderr: "install failed".into(),
+                truncated: false,
+            })
+        })
+        .unwrap();
+        assert_eq!(result.exit_code, Some(1));
+        assert!(modules.join("previous.txt").is_file());
+        assert!(!modules.join("incomplete.txt").exists());
+        assert_eq!(fs::read_dir(dir.join(".osp")).unwrap().count(), 0);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

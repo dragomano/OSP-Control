@@ -17,7 +17,7 @@ use crate::{
 
 pub(crate) const HIDDEN_KEY: &str = "ospanel.hiddenNodePackageManagers";
 const FILE_NAME: &str = "osp-control.node-package-manager.json";
-pub(crate) const FILE: &str = ".osp/osp-control.node-package-manager.json";
+const DEPENDENCIES_FILE: &str = "osp-control.node-dependencies.json";
 
 pub(crate) fn valid_hidden(managers: &[String]) -> bool {
     managers.len() <= PackageManager::ALL.len()
@@ -49,6 +49,39 @@ impl PackageManager {
 
     fn unavailable(self) -> CommandError {
         CommandError::new("err.nodePackageManagerUnavailable").with("manager", self.name())
+    }
+
+    pub(crate) fn scaffold_args(self, initializer: &str, directory: &str, preset: &str) -> Vec<String> {
+        let mut args = match self {
+            Self::Npm => vec![
+                "create".into(),
+                "--yes".into(),
+                format!("{initializer}@latest"),
+                directory.into(),
+                "--".into(),
+            ],
+            Self::Deno => vec![
+                "create".into(),
+                "--yes".into(),
+                format!("npm:{initializer}"),
+                "--".into(),
+                directory.into(),
+            ],
+            _ => vec!["create".into(), initializer.into(), directory.into()],
+        };
+        args.extend(["--template", preset, "--no-interactive", "--no-immediate"].map(str::to_owned));
+        args
+    }
+
+    pub(crate) fn add_args(self, packages: &[String]) -> Vec<String> {
+        let args: &[&str] = match self {
+            Self::Npm => &["install", "--no-audit", "--no-fund"],
+            Self::Deno => {
+                &["add", "--package-json", "--node-modules-dir=manual", "--node-modules-linker=hoisted"]
+            }
+            _ => &["add"],
+        };
+        args.iter().map(|arg| (*arg).into()).chain(packages.iter().cloned()).collect()
     }
 }
 
@@ -153,6 +186,25 @@ pub(crate) fn preference(dir: &Path) -> Result<Option<PackageManager>, CommandEr
         .map_err(|_| CommandError::new("err.projectWorkspaceInvalid"))
 }
 
+fn write_project_data(dir: &Path, name: &str, data: &[u8]) -> Result<(), CommandError> {
+    let osp = crate::composer_installer::ensure_dir(dir, ".osp")?;
+    let path = child(&osp, name)?;
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let temporary = osp.join(format!(".node-manager-{}-{stamp}.tmp", std::process::id()));
+    let mut output = fs::OpenOptions::new().create_new(true).write(true).open(&temporary)?;
+    let result = (|| -> Result<(), CommandError> {
+        output.write_all(data)?;
+        output.sync_all()?;
+        drop(output);
+        fs::rename(&temporary, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    result
+}
+
 #[tauri::command]
 pub(crate) async fn save_project_node_package_manager(
     domain: String,
@@ -169,30 +221,18 @@ pub(crate) async fn save_project_node_package_manager(
         {
             return Err(manager.unavailable());
         }
-        let osp = crate::composer_installer::ensure_dir(&dir, ".osp")?;
-        let path = project_file(&dir)?;
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-        let temporary = osp.join(format!(".node-package-manager-{}-{stamp}.tmp", std::process::id()));
-        let mut output = fs::OpenOptions::new().create_new(true).write(true).open(&temporary)?;
-        let result = (|| -> Result<(), CommandError> {
-            output.write_all(serialize(manager).as_bytes())?;
-            output.sync_all()?;
-            drop(output);
-            fs::rename(&temporary, path)?;
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(temporary);
-        }
-        result?;
-        Ok(())
+        let json = serde_json::to_string(&manager).expect("package manager is a string or null");
+        write_project_data(&dir, FILE_NAME, json.as_bytes())
     })
     .await
     .map_err(|_| CommandError::new("err.projectWorkspaceInvalid"))?
 }
 
-pub(crate) fn serialize(manager: Option<PackageManager>) -> String {
-    serde_json::to_string(&manager).expect("package manager is a string or null")
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+struct DependencyInstall {
+    manager: PackageManager,
+    project_dir: PathBuf,
+    node_dir: PathBuf,
 }
 
 pub(crate) struct Runner {
@@ -263,19 +303,45 @@ impl Runner {
     pub(crate) fn install_args(&self) -> &'static [&'static str] {
         match self.manager {
             PackageManager::Npm => &["install", "--include=dev", "--no-audit", "--no-fund"],
+            PackageManager::Deno => {
+                &["install", "--node-modules-dir=manual", "--node-modules-linker=hoisted"]
+            }
             _ => &["install"],
         }
     }
 
-    pub(crate) fn staged_install_args(&self) -> &'static [&'static str] {
-        // Isolated layouts use absolute Windows junctions that break when the staging directory moves.
-        match self.manager {
-            PackageManager::Pnpm => &["install", "--config.node-linker=hoisted"],
-            PackageManager::Deno => {
-                &["install", "--node-modules-dir=manual", "--node-modules-linker=hoisted"]
-            }
-            _ => self.install_args(),
+    pub(crate) fn yarn_classic(&self, dir: &Path) -> Result<bool, CommandError> {
+        let version = self.command(dir, false, &[])?.arg("--version").output()?;
+        Ok(version.status.success() && String::from_utf8_lossy(&version.stdout).trim().starts_with("1."))
+    }
+
+    pub(crate) fn update_args(&self, dir: &Path) -> Result<&'static [&'static str], CommandError> {
+        Ok(match self.manager {
+            PackageManager::Npm => &["update", "--include=dev", "--no-audit", "--no-fund"],
+            PackageManager::Yarn if self.yarn_classic(dir)? => &["upgrade", "--non-interactive"],
+            PackageManager::Yarn => &["up", "-R", "*", "@*/*"],
+            _ => &["update"],
+        })
+    }
+
+    fn dependency_install(&self, dir: &Path) -> DependencyInstall {
+        DependencyInstall {
+            manager: self.manager,
+            project_dir: dir.to_path_buf(),
+            node_dir: self.node_dir.clone(),
         }
+    }
+
+    pub(crate) fn dependencies_current(&self, dir: &Path) -> Result<bool, CommandError> {
+        let state = read(&child(&child(dir, ".osp")?, DEPENDENCIES_FILE)?)?;
+        Ok(state.and_then(|json| serde_json::from_str::<DependencyInstall>(&json).ok())
+            == Some(self.dependency_install(dir)))
+    }
+
+    pub(crate) fn remember_dependencies(&self, dir: &Path) -> Result<(), CommandError> {
+        let data = serde_json::to_vec(&self.dependency_install(dir))
+            .map_err(|_| CommandError::new("err.projectWorkspaceInvalid"))?;
+        write_project_data(dir, DEPENDENCIES_FILE, &data)
     }
 
     pub(crate) fn script_command(
@@ -332,6 +398,15 @@ mod tests {
             [PackageManager::Pnpm, PackageManager::Bun, PackageManager::Deno]
         );
         let runner = Runner::resolve(&root, "Node-22.0.0", PackageManager::Npm).unwrap();
+        assert!(!runner.dependencies_current(&scripts).unwrap());
+        runner.remember_dependencies(&scripts).unwrap();
+        assert!(runner.dependencies_current(&scripts).unwrap());
+        let other = Runner::resolve(&root, "Node-24.0.0", PackageManager::Pnpm).unwrap();
+        assert!(!other.dependencies_current(&scripts).unwrap());
+        let moved = root.join("moved");
+        fs::rename(&scripts, &moved).unwrap();
+        assert!(!runner.dependencies_current(&moved).unwrap());
+        fs::rename(&moved, &scripts).unwrap();
         let command = runner.command(&scripts, false, &[]).unwrap();
         assert!(command.get_program().to_string_lossy().ends_with("node.exe"));
         assert!(command.get_args().next().unwrap().to_string_lossy().ends_with("npm-cli.js"));
@@ -339,17 +414,11 @@ mod tests {
         {
             fs::write(newer.join("pnpm.cmd"), "@echo off\r\necho %~1 %~2\r\n").unwrap();
             let runner = Runner::resolve(&root, "Node-24.0.0", PackageManager::Pnpm).unwrap();
-            let output = runner
-                .command(&scripts, false, &[])
-                .unwrap()
-                .args(runner.staged_install_args())
-                .output()
-                .unwrap();
+            assert_eq!(runner.update_args(&scripts).unwrap(), ["update"]);
+            let output =
+                runner.command(&scripts, false, &[]).unwrap().args(runner.install_args()).output().unwrap();
             assert!(output.status.success());
-            assert_eq!(
-                String::from_utf8_lossy(&output.stdout).trim(),
-                "install --config.node-linker=hoisted"
-            );
+            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "install");
             fs::write(newer.join("deno.cmd"), "@echo off\r\necho %~1 %~2\r\n").unwrap();
             let runner = Runner::resolve(&root, "Node-24.0.0", PackageManager::Deno).unwrap();
             let script = runner.script_command(&scripts, false, &[], "build").unwrap();
@@ -357,8 +426,7 @@ mod tests {
             assert_eq!(script.get_args().collect::<Vec<_>>(), ["--run", "build"]);
         }
         assert_eq!(preference(&scripts).unwrap(), None);
-        fs::create_dir(scripts.join(".osp")).unwrap();
-        fs::write(scripts.join(FILE), serialize(Some(PackageManager::Deno))).unwrap();
+        write_project_data(&scripts, FILE_NAME, br#""deno""#).unwrap();
         assert_eq!(preference(&scripts).unwrap(), Some(PackageManager::Deno));
         assert_eq!(root.parent(), Some(env::temp_dir().as_path()));
         fs::remove_dir_all(root).unwrap();

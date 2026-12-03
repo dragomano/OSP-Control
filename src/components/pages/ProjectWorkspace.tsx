@@ -205,7 +205,8 @@ export function ProjectWorkspace({
   );
   const tasksDirty = tasks !== null && JSON.stringify(tasks) !== JSON.stringify(tasksDocument.tasks);
   const dirty = iniDirty || menuState.dirty || tasksDirty || Object.values(files).some(fileDirty);
-  const locked = busy || installingApplication || blocked || menuState.busy;
+  const locked =
+    busy || installingApplication || blocked || menuState.busy || nodeActionRun?.state === 'running';
   const applicationFiles = doc?.applicationFiles ?? [];
   const phpFiles = doc?.files.filter(isPhpFile) ?? [];
   const htaccessFiles = doc?.files.filter(isHtaccess) ?? [];
@@ -465,15 +466,17 @@ export function ProjectWorkspace({
       setLastTaskRun({ ...task, state: 'error', error });
     }
   };
-  const runNodeAction = async (starterId: string, action: NodeAction, label: string) => {
+  const runNodeAction = async (starterId: string, action: NodeAction | null, label: string) => {
     const task = {
-      command: nodePackageManagerScript(doc?.nodePackageManager ?? 'npm', action.script, installerNode),
+      command: action
+        ? nodePackageManagerScript(doc?.nodePackageManager ?? 'npm', action.script, installerNode)
+        : '',
       domain: project.domain,
       name: label,
     };
     setNodeActionRun({ ...task, state: 'running' });
     try {
-      const result = await runStarterNodeAction(project, starterId, action.id);
+      const result = await runStarterNodeAction(project, starterId, action?.id ?? null);
       setNodeActionRun({ ...task, state: 'finished', result });
     } catch (error) {
       setNodeActionRun({ ...task, state: 'error', error });
@@ -825,7 +828,7 @@ export function ProjectWorkspace({
                                 available={packageManagers}
                                 value={doc?.nodePackageManager}
                                 emptyLabel={t('nodeManager.defaultNpm')}
-                                disabled={locked || iniDirty || nodeActionRun?.state === 'running'}
+                                disabled={locked || iniDirty}
                                 onChange={(manager) => void changeNodePackageManager(manager)}
                               />
                             </Field>
@@ -839,7 +842,7 @@ export function ProjectWorkspace({
                                   variant="primary"
                                   type="button"
                                   className="primary-button"
-                                  disabled={locked || iniDirty || nodeActionRun?.state === 'running'}
+                                  disabled={locked || iniDirty}
                                   onClick={() => void runNodeAction(nodeStarterId, action, label)}
                                 >
                                   {action.outputDir ? <Hammer size={15} /> : <Play size={15} />}
@@ -847,6 +850,18 @@ export function ProjectWorkspace({
                                 </Button>
                               );
                             })}
+                            <Button
+                              variant="primary"
+                              type="button"
+                              className="primary-button"
+                              disabled={locked || iniDirty || !installerHasNode}
+                              onClick={() =>
+                                void runNodeAction(nodeStarterId, null, t('nodeManager.updateDependencies'))
+                              }
+                            >
+                              <RefreshCw size={15} />
+                              {t('nodeManager.updateDependencies')}
+                            </Button>
                           </Actions>
                           {nodeActionRun && (
                             <Suspense fallback={null}>
@@ -860,6 +875,10 @@ export function ProjectWorkspace({
                           key={starterId}
                           starterId={starterId}
                           install={starterManifests[starterId]?.install}
+                          nodeRuntimeHint={starterText(
+                            starterManifests[starterId]?.nodeTools?.runtimeHint,
+                            lang,
+                          )}
                           project={project}
                           database={doc?.database}
                           packageManagers={installerHasNode ? packageManagers : undefined}
