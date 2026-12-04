@@ -451,8 +451,32 @@ select.ui-select {
   color: var(--accent);
 }
 .settings-palette-select {
-  width: min(280px, 100%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.75rem;
+}
+.settings-palette-select > * {
+  grid-area: 1 / 1;
+}
+.settings-palette-select > select {
+  width: auto;
   min-height: 36px;
+  font: inherit;
+}
+.settings-palette-select > span {
+  display: none;
+}
+@supports (appearance: base-select) {
+  /* The styled select measures only the selected text. Size its grid cell from all the labels. */
+  .settings-palette-select > span {
+    display: block;
+    visibility: hidden;
+    overflow: hidden;
+    white-space: nowrap;
+    padding-inline: 13px 33px; /* Control padding, borders and picker arrow. */
+  }
 }
 .setting-block label[for="color-theme"] {
   font-size: 11px;

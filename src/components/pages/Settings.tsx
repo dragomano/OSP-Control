@@ -43,6 +43,7 @@ const settingsTabs = [
   { id: 'updates', key: 'settings.navUpdates', icon: RefreshCw, description: 'settings.updatesText' },
   { id: 'interface', key: 'settings.navInterface', icon: Palette, description: 'settings.interfaceText' },
 ] as const;
+const colorThemeOptions = Object.entries(COLOR_THEMES);
 
 export function Settings({
   notify,
@@ -452,18 +453,24 @@ export function Settings({
                     <label htmlFor="color-theme">{t('settings.paletteTitle')}</label>
                     <p>{t('settings.paletteText')}</p>
                   </div>
-                  <Select
-                    id="color-theme"
-                    className="settings-palette-select"
-                    value={colorTheme}
-                    onChange={(event) => onColorThemeChange?.(event.target.value)}
-                  >
-                    {Object.entries(COLOR_THEMES).map(([id, palette]) => (
-                      <option key={id} value={id}>
+                  <span className="settings-palette-select">
+                    <Select
+                      id="color-theme"
+                      value={colorTheme}
+                      onChange={(event) => onColorThemeChange?.(event.target.value)}
+                    >
+                      {colorThemeOptions.map(([id, palette]) => (
+                        <option key={id} value={id}>
+                          {palette.name}
+                        </option>
+                      ))}
+                    </Select>
+                    {colorThemeOptions.map(([id, palette]) => (
+                      <span key={id} aria-hidden="true">
                         {palette.name}
-                      </option>
+                      </span>
                     ))}
-                  </Select>
+                  </span>
                 </FormRow>
                 <FormRow id="settings.accentTitle" className="setting-block" tabIndex={-1}>
                   <div>
