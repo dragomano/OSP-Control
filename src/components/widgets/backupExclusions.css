@@ -28,8 +28,9 @@
 .backup-exclusions li {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding-left: 12px;
+  gap: 8px;
+  padding-block: 4px;
+  padding-inline: 12px 5px;
   max-width: 100%;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -39,7 +40,16 @@
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.backup-exclusions .ui-button {
+.backup-exclusions li > .btn-circle {
+  width: 28px;
+  height: 28px;
+  color: light-dark(var(--lt-err-text, var(--color-error)), var(--ui-error-ink, var(--color-error)));
+  border-color: currentColor;
+}
+.backup-exclusions li > .btn-circle:is(:hover, :focus-visible, :active) {
+  background: color-mix(in srgb, var(--color-error) 10%, var(--bg));
+}
+.backup-exclusions form .ui-button {
   min-height: 36px;
   flex-shrink: 0;
 }

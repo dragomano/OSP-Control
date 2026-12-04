@@ -217,11 +217,15 @@
   color: var(--accent);
   font: inherit;
   text-align: start;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration: none;
   white-space: normal;
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+.overview-bar-detail-action:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .overview-bar-detail-action:focus-visible {

@@ -15,7 +15,9 @@ function renderEditor() {
 }
 const enter = (value: string) => {
   fireEvent.change(screen.getByRole('textbox', { name: 'Folder name' }), { target: { value } });
-  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  const button = screen.getByRole('button', { name: 'Add' });
+  button.focus();
+  fireEvent.click(button);
 };
 
 afterEach(() => {
@@ -46,17 +48,29 @@ describe('backup exclusion settings', () => {
 
   it('adds trimmed folder names by button and Enter, and rejects duplicates', () => {
     renderEditor();
+    const input = screen.getByRole('textbox', { name: 'Folder name' });
     enter(' .git ');
     expect(screen.getByRole('button', { name: 'Remove .git' })).toBeInTheDocument();
+    expect(input).toHaveFocus();
     enter('VENDOR');
     expect(screen.getByRole('alert')).toHaveTextContent('already in the list');
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'cache' } });
-    const form = screen.getByRole('textbox').closest('form');
+    expect(input).toHaveFocus();
+    fireEvent.change(input, { target: { value: 'cache' } });
+    const form = input.closest('form');
     if (!form) throw new Error('Missing folder form');
     fireEvent.submit(form);
     expect(screen.getByRole('button', { name: 'Remove cache' })).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it.each(['', '   '])('focuses the folder field without adding a blank name (%j)', (name) => {
+    renderEditor();
+    enter(name);
+    expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: 'Folder name' })).toHaveFocus();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(localStorage.getItem(BACKUP_EXCLUSIONS_KEY)).toBeNull();
   });
 
   it.each(['../cache', 'C:\\cache', '..', '.', 'cache*', 'NUL', 'cache.'])(

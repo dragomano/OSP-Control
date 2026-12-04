@@ -1,5 +1,5 @@
 import { FolderMinus, Plus, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { BACKUP_EXCLUSIONS_KEY, readBackupExclusions, validBackupFolder } from '../../backupExclusions';
 import { useI18n } from '../../i18n';
 import { settingsStorage } from '../../settingsStorage';
@@ -8,6 +8,7 @@ import './backupExclusions.css';
 
 export function BackupExclusions() {
   const { t } = useI18n();
+  const folderInput = useRef<HTMLInputElement>(null);
   const [folders, setFolders] = useState<string[]>(() => {
     try {
       return readBackupExclusions();
@@ -23,6 +24,7 @@ export function BackupExclusions() {
   };
   const add = () => {
     const name = draft.trim();
+    if (!name) return;
     if (!validBackupFolder(name)) {
       setError('invalid');
       return;
@@ -48,8 +50,8 @@ export function BackupExclusions() {
             <li key={name}>
               <code>{name}</code>
               <Button
-                variant="ghost"
-                square
+                variant="dangerOutline"
+                className="btn-circle"
                 type="button"
                 aria-label={t('backups.exclusions.remove', { name })}
                 onClick={() => {
@@ -71,11 +73,13 @@ export function BackupExclusions() {
         onSubmit={(event) => {
           event.preventDefault();
           add();
+          folderInput.current?.focus();
         }}
       >
         <Field htmlFor="backup-exclusion-name">
           {t('backups.exclusions.label')}
           <Input
+            ref={folderInput}
             id="backup-exclusion-name"
             value={draft}
             placeholder={t('backups.exclusions.placeholder')}
@@ -88,7 +92,7 @@ export function BackupExclusions() {
             }}
           />
         </Field>
-        <Button type="submit" disabled={!draft.trim()}>
+        <Button type="submit">
           <Plus size={15} aria-hidden="true" />
           {t('common.add')}
         </Button>

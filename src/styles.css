@@ -602,11 +602,23 @@ button {
   border: 0;
   padding: 10px 13px;
 }
+.hero-projects-aura {
+  --aura-radius: 7px;
+  display: inline-flex;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-projects-aura {
+    animation: none;
+  }
+}
 .ghost-button {
-  background: transparent;
+  background: var(--panel2);
   border: 1px solid #3b3a34;
   color: #d4d0c8;
-  padding: 9px 12px;
+  padding: 7px 12px;
+}
+.ghost-button:hover {
+  background: color-mix(in srgb, var(--text) 7%, var(--panel2));
 }
 .hero-orb {
   position: absolute;
@@ -2323,12 +2335,16 @@ button {
   background: currentColor;
   mask: var(--backup-action-icon) center / contain no-repeat;
 }
-.backup-row .row-actions .secondary-button.backup-restore {
-  --backup-action-icon: url("@fortawesome/fontawesome-free/svgs/solid/clock-rotate-left.svg");
+.backup-row .row-actions .secondary-button.backup-restore,
+.app-shell .backup-filter .secondary-button.backup-delete-all {
   border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
 }
-.backup-row .row-actions .secondary-button.backup-restore:hover:not(:disabled) {
+.backup-row .row-actions .secondary-button.backup-restore:hover:not(:disabled),
+.app-shell .backup-filter .secondary-button.backup-delete-all:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
+}
+.backup-restore {
+  --backup-action-icon: url("@fortawesome/fontawesome-free/svgs/solid/clock-rotate-left.svg");
 }
 .backup-open-folder {
   --backup-action-icon: url("@fortawesome/fontawesome-free/svgs/solid/folder-open.svg");
@@ -3348,6 +3364,7 @@ button {
 }
 .sidebar.collapsed .sidebar-ideas .sidebar-ideas-link:hover {
   border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--k-332a1e));
 }
 
 /* Light theme for the overlays: these rules have to follow their base rules. */

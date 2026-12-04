@@ -13,6 +13,7 @@ const tones = {
 const variants = {
   primary: 'btn-primary',
   danger: 'btn-error',
+  dangerOutline: 'btn-error btn-outline',
   secondary: '',
   ghost: 'btn-ghost',
   link: 'btn-link',

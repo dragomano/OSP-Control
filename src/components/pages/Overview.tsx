@@ -21,7 +21,7 @@ import type { RamHistory } from '../../moduleRam';
 import type { DocumentationTopic, OsPanelProject, OverviewMetrics } from '../../ospanel';
 import { copyText, formatRam, type Notify, type Page, type Service, type SettingsTab } from '../shared';
 import { buildActivityRows, logAliasesFromTranslator } from '../tables/Logs';
-import { Button, Panel, SectionPanel } from '../ui';
+import { Aura, Button, Panel, SectionPanel } from '../ui';
 import { ActivityRow } from '../widgets/ActivityRow';
 import { Metric } from '../widgets/Metric';
 import { PageHeader } from '../widgets/PageHeader';
@@ -262,14 +262,16 @@ export function Overview({
               <Power size={16} />
               {t('overview.heroServices')}
             </Button>
-            <Button
-              variant="ghost"
-              type="button"
-              className="ghost-button"
-              onClick={() => onNavigate('projects')}
-            >
-              {t('overview.heroProjects')} <ArrowUpRight size={15} />
-            </Button>
+            <Aura className="hero-projects-aura">
+              <Button
+                variant="ghost"
+                type="button"
+                className="ghost-button"
+                onClick={() => onNavigate('projects')}
+              >
+                {t('overview.heroProjects')} <ArrowUpRight size={15} />
+              </Button>
+            </Aura>
           </div>
         </div>
         <div className={`hero-orb${panelOnline ? '' : ' offline'}`}>

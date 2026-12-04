@@ -225,7 +225,7 @@
 .app-shell .ui-button.ui-button-swatch .ui-swatch-check {
   color: var(--ui-swatch-ink);
 }
-.ui-button.btn-error {
+.ui-button.btn-error:where(:not(.btn-outline)) {
   background: var(--color-error);
   border-color: var(--color-error);
   color: var(--color-error-content);
