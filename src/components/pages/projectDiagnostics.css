@@ -135,9 +135,7 @@
   margin-top: 12px;
 }
 .diagnostic-check pre {
-  font:
-    11px / 1.7 Consolas,
-    monospace;
+  font: 11px / 1.7 var(--font-code);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   padding: 12px;

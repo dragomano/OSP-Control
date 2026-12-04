@@ -10,10 +10,7 @@
 .project-code-editor textarea {
   margin: 0;
   padding: 16px;
-  font:
-    12px / 1.8 Consolas,
-    "Cascadia Code",
-    monospace;
+  font: 12px / 1.8 var(--font-code);
   white-space: pre;
   tab-size: 4;
   letter-spacing: normal;

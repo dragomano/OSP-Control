@@ -36,6 +36,10 @@ import { getDemoProjects } from './projects';
 
 const nodeEngine = (version: string) => `Node-${version}`;
 
+export async function listMonospaceFonts(): Promise<string[]> {
+  return ['Cascadia Code', 'Consolas', 'Courier New', 'Fira Code', 'Intel One Mono', 'JetBrains Mono'];
+}
+
 export async function getNodePackageManagers() {
   return [...NODE_PACKAGE_MANAGERS];
 }

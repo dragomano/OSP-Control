@@ -5,6 +5,7 @@ mod app;
 mod app_update_handoff;
 mod app_updates;
 mod backups;
+mod code_fonts;
 mod composer_installer;
 mod database_update;
 mod db;
@@ -274,6 +275,7 @@ fn main() {
             settings::load_settings,
             settings::save_settings,
             settings::migrate_settings,
+            code_fonts::list_monospace_fonts,
             app_updates::check_app_update,
             app_updates::install_app_update,
             app_update_handoff::app_update_startup,

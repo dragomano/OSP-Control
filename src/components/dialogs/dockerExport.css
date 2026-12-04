@@ -129,9 +129,7 @@
 .docker-export-editor :is(pre, textarea) {
   margin: 0;
   padding: 8px 10px;
-  font:
-    12px / 1.5 ui-monospace,
-    monospace;
+  font: 12px / 1.5 var(--font-code);
   font-variant-ligatures: none;
   white-space: pre;
   tab-size: 4;

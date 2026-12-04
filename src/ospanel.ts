@@ -278,6 +278,10 @@ export function isDesktopApp() {
   return isTauri();
 }
 
+export async function listMonospaceFonts(): Promise<string[]> {
+  return isTauri() ? invoke('list_monospace_fonts') : [];
+}
+
 let demoHosts: HostsDocument = {
   path: 'C:\\Windows\\System32\\drivers\\etc\\hosts',
   content: '# Windows hosts\n127.0.0.1 localhost\n::1 localhost\n',

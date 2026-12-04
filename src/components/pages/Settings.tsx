@@ -16,6 +16,7 @@ import { useModuleUpdates } from '../../moduleUpdates';
 import {
   autostartEnabled,
   closeToTrayEnabled,
+  listMonospaceFonts,
   persistOsPanelPath,
   pickOsPanelDirectory,
   setAutostart,
@@ -26,6 +27,7 @@ import { settingsStorage } from '../../settingsStorage';
 import {
   ACCENT_THEMES,
   accentSwatch,
+  codeFontStack,
   FONT_OPTIONS,
   type ThemeMode,
   useSystemPrefersLight,
@@ -44,6 +46,9 @@ const settingsTabs = [
   { id: 'interface', key: 'settings.navInterface', icon: Palette, description: 'settings.interfaceText' },
 ] as const;
 const colorThemeOptions = Object.entries(COLOR_THEMES);
+const codeFontSample = `const site = { host: "site.test", port: 443 };
+const isHttps = (port: number) => port === 443;
+console.log(site.host, isHttps(site.port));`;
 
 export function Settings({
   notify,
@@ -60,6 +65,8 @@ export function Settings({
   onAccentChange,
   font,
   onFontChange,
+  codeFont,
+  onCodeFontChange,
   scale,
   onScaleChange,
   lang,
@@ -80,6 +87,8 @@ export function Settings({
   onAccentChange: (id: string) => void;
   font: string;
   onFontChange: (id: string) => void;
+  codeFont: string;
+  onCodeFontChange: (family: string) => void;
   scale: number;
   onScaleChange: (value: number) => void;
   lang: string;
@@ -101,6 +110,8 @@ export function Settings({
   );
   const [autostart, setAutostartState] = useState(false);
   const [closeToTray, setCloseToTrayState] = useState(false);
+  const [codeFonts, setCodeFonts] = useState<string[]>([]);
+  const [highlightedCodeSample, setHighlightedCodeSample] = useState<string>();
   const [notifications, setNotifications] = useState(() => settingsStorage.getItem('ospanel.notify') !== '0');
   const [projectAutostart, setProjectAutostartState] = useState(
     () => settingsStorage.getItem('ospanel.autostartProjects') === '1',
@@ -119,6 +130,24 @@ export function Settings({
       .then(setCloseToTrayState)
       .catch(() => setCloseToTrayState(false));
   }, []);
+
+  useEffect(() => {
+    if (tab !== 'interface') return;
+    let active = true;
+    void listMonospaceFonts()
+      .then((families) => {
+        if (active) setCodeFonts(families);
+      })
+      .catch(() => {});
+    void import('../../highlight')
+      .then(({ highlightConfig }) => {
+        if (active) setHighlightedCodeSample(highlightConfig('example.ts', codeFontSample));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [tab]);
 
   // The path is saved automatically, like the other settings: committed on blur or Enter,
   // Esc reverts the input. Saving triggers a re-resolve of the installation (loadSnapshot),
@@ -221,6 +250,12 @@ export function Settings({
   };
 
   const currentTab = settingsTabs.find((item) => item.id === tab) ?? settingsTabs[0];
+  // Match the fallback order in --font-code-default.
+  const defaultCodeFont = ['Cascadia Code', 'Consolas'].find((family) =>
+    codeFonts.some((installed) => installed.toLowerCase() === family.toLowerCase()),
+  );
+  const defaultFontKey = defaultCodeFont?.toLowerCase();
+  const selectableCodeFonts = codeFonts.filter((family) => family.toLowerCase() !== defaultFontKey);
   return (
     <>
       <PageHeader
@@ -555,6 +590,52 @@ export function Settings({
                     }))}
                     onChange={onFontChange}
                   />
+                </FormRow>
+                <FormRow
+                  id="settings.codeFontTitle"
+                  className="setting-block settings-code-font"
+                  tabIndex={-1}
+                >
+                  <div>
+                    <h3>{t('settings.codeFontTitle')}</h3>
+                    <p>{t('settings.codeFontText')}</p>
+                  </div>
+                  <MenuSelect
+                    ariaLabel={t('settings.codeFontTitle')}
+                    name="code-font"
+                    value={selectableCodeFonts.includes(codeFont) ? codeFont : ''}
+                    options={[
+                      {
+                        value: '',
+                        label: defaultCodeFont
+                          ? t('settings.codeFontDefaultNamed', { family: defaultCodeFont })
+                          : t('settings.codeFontDefault'),
+                        style: { fontFamily: codeFontStack('') },
+                      },
+                      ...selectableCodeFonts.map((family) => ({
+                        value: family,
+                        label: family,
+                        style: { fontFamily: codeFontStack(family) },
+                      })),
+                    ]}
+                    onChange={onCodeFontChange}
+                  />
+                  <figure
+                    className="settings-code-preview editor-preview"
+                    aria-label={t('settings.codeFontPreview')}
+                  >
+                    <pre>
+                      {highlightedCodeSample ? (
+                        <code
+                          className="hljs"
+                          // biome-ignore lint/security/noDangerouslySetInnerHtml: highlightConfig escapes the static code sample
+                          dangerouslySetInnerHTML={{ __html: highlightedCodeSample }}
+                        />
+                      ) : (
+                        <code className="hljs">{codeFontSample}</code>
+                      )}
+                    </pre>
+                  </figure>
                 </FormRow>
                 <FormRow id="settings.sizeTitle" className="setting-block settings-scale" tabIndex={-1}>
                   <div>

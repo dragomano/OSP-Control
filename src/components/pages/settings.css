@@ -41,6 +41,23 @@
   min-width: 0;
   width: auto;
 }
+.setting-block.settings-code-font {
+  row-gap: 12px;
+}
+.settings-code-font > .ui-select-wrap {
+  margin-inline-start: auto;
+}
+.settings-code-preview {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.settings-code-preview.editor-preview pre {
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .settings-scale {
   container-type: inline-size;
 }
@@ -189,10 +206,7 @@
   border-radius: 6px;
   background: var(--panel2);
   color: var(--text);
-  font:
-    12px / 1.8 "Cascadia Code",
-    Consolas,
-    monospace;
+  font: 12px / 1.8 var(--font-code);
   resize: vertical;
   overflow-wrap: anywhere;
 }

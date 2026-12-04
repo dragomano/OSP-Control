@@ -192,9 +192,7 @@
 .tasks-run-stream pre {
   margin: 0;
   padding: 10px;
-  font:
-    12px / 1.55 Consolas,
-    monospace;
+  font: 12px / 1.55 var(--font-code);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -217,7 +215,7 @@
 }
 .tasks-cron-fields input,
 .tasks-field textarea {
-  font-family: Consolas, monospace;
+  font-family: var(--font-code);
 }
 .tasks-field textarea {
   height: auto;

@@ -187,6 +187,13 @@ const settingOptions: (SearchLabel & { settingsTab: SettingsTab })[] = [
     icon: Code2,
   },
   {
+    id: 'settings.codeFont',
+    settingsTab: 'interface',
+    titleKey: 'settings.codeFontTitle',
+    sectionKey: 'nav.settings',
+    icon: Code2,
+  },
+  {
     id: 'settings.scale',
     settingsTab: 'interface',
     titleKey: 'settings.sizeTitle',

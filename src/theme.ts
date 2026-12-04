@@ -171,6 +171,17 @@ export function applyFont(id: string) {
   document.documentElement.style.setProperty('--font-ui', font.stack);
 }
 
+export function codeFontStack(family: string): string {
+  const fallback = 'var(--font-code-default)';
+  return family ? `${JSON.stringify(family)},${fallback}` : fallback;
+}
+
+export function applyCodeFont(family: string) {
+  const style = document.documentElement.style;
+  if (family) style.setProperty('--font-code', codeFontStack(family));
+  else style.removeProperty('--font-code');
+}
+
 export function accentSwatch(delta: number, base: string): string {
   return rotateHex(base, delta);
 }

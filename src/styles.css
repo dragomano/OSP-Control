@@ -33,6 +33,8 @@
   margin: 14px -16px -14px;
 }
 :root {
+  --font-code-default: "Cascadia Code", Consolas, monospace;
+  --font-code: var(--font-code-default);
   font-family: var(--font-ui);
   color: #e0e4e8;
   background: #16191e;
@@ -42,6 +44,9 @@
   -webkit-font-smoothing: antialiased;
   font-weight: 400;
   font-size: 14px;
+}
+:where(code, pre:not(.mail-text), .ui-code-input) {
+  font-family: var(--font-code);
 }
 * {
   box-sizing: border-box;
@@ -1631,11 +1636,11 @@ button {
 .editor-preview pre {
   margin: 0;
   padding: 16px 20px;
-  font:
-    11px / 1.9 "Cascadia Code",
-    Consolas,
-    monospace;
+  font: 11px / 1.9 var(--font-code);
   color: #c4cad1;
+}
+.editor-preview :where(pre) code {
+  font-family: inherit;
 }
 .comment {
   color: #697783;
@@ -1781,10 +1786,7 @@ button {
   padding: 9px 15px;
   display: flex;
   gap: 16px;
-  font:
-    10px "Cascadia Code",
-    Consolas,
-    monospace;
+  font: 10px var(--font-code);
   color: #aab3bc;
 }
 .log-line > span {

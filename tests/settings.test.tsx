@@ -10,6 +10,7 @@ import { selectOption } from './selectOption';
 const mocks = vi.hoisted(() => ({
   autostartEnabled: vi.fn(),
   closeToTrayEnabled: vi.fn(),
+  listMonospaceFonts: vi.fn(),
   setAutostart: vi.fn(),
   setCloseToTray: vi.fn(),
   pickOsPanelDirectory: vi.fn(),
@@ -36,6 +37,8 @@ const baseProps = () => ({
   onAccentChange: vi.fn(),
   font: 'dm-sans',
   onFontChange: vi.fn(),
+  codeFont: '',
+  onCodeFontChange: vi.fn(),
   scale: 100,
   onScaleChange: vi.fn(),
   lang: 'en',
@@ -77,6 +80,7 @@ beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.autostartEnabled.mockResolvedValue(false);
   mocks.closeToTrayEnabled.mockResolvedValue(false);
+  mocks.listMonospaceFonts.mockResolvedValue([]);
   mocks.setAutostart.mockResolvedValue(undefined);
   mocks.setCloseToTray.mockResolvedValue(undefined);
   localStorage.clear();
@@ -325,6 +329,29 @@ describe('Settings appearance tab', () => {
     expect(control.parentElement?.querySelector('.ui-select-label')).toHaveStyle({
       fontFamily: FONT_OPTIONS[0].stack,
     });
+  });
+
+  it.each([
+    {
+      defaultFamily: 'cascadia code',
+      otherFamilies: ['Consolas', 'Fira Code'],
+      label: 'Cascadia Code (default)',
+    },
+    { defaultFamily: 'Consolas', otherFamilies: ['Fira Code'], label: 'Consolas (default)' },
+  ])('shows $label only once', async ({ defaultFamily, otherFamilies, label }) => {
+    mocks.listMonospaceFonts.mockResolvedValue([...otherFamilies, defaultFamily]);
+    const { props } = renderSettings({ tab: 'interface', codeFont: defaultFamily });
+
+    const control = screen.getByRole('combobox', { name: 'Code font' });
+    const defaultOption = await within(control).findByRole('option', { name: label });
+    const optionLabels = within(control)
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+    expect(defaultOption).toHaveValue('');
+    expect(optionLabels).toEqual([label, ...otherFamilies]);
+    expect(control).toHaveValue('');
+    expect(control.parentElement?.querySelector('.ui-select-label')).toHaveTextContent(label);
+    expect(props.onCodeFontChange).not.toHaveBeenCalled();
   });
 
   it('offers every UI scale from 80 to 130 in steps of ten', () => {

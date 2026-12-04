@@ -180,9 +180,7 @@
   padding: 12px;
   background: var(--panel2);
   color: var(--text);
-  font:
-    12px / 1.75 Consolas,
-    monospace;
+  font: 12px / 1.75 var(--font-code);
   tab-size: 4;
 }
 .hosts-file-text {

@@ -5,7 +5,8 @@ import { APP_NAME } from '../src/brand';
 import { embeddedDict } from '../src/i18n';
 import type { OsPanelSnapshot } from '../src/ospanel';
 import * as ospanel from '../src/ospanel';
-import { GITHUB_STAR_DISMISSED_KEY } from '../src/settingsStorage';
+import { CODE_FONT_KEY, GITHUB_STAR_DISMISSED_KEY } from '../src/settingsStorage';
+import { codeFontStack } from '../src/theme';
 import { selectOption } from './selectOption';
 
 // discoverOsPanel is mocked file-wide but delegates to the real adapter: the browser
@@ -902,6 +903,40 @@ describe('App (browser mode: adapter serves mocks)', () => {
       await waitFor(() => expect(localStorage.getItem('ospanel.scale')).toBe('120'));
       expect(screen.getByRole('button', { name: '120%' })).toHaveAttribute('aria-pressed', 'true');
       expect(document.body.style.zoom).toBe('1.2');
+    });
+
+    it('previews installed code fonts and restores the code font independently of the interface', async () => {
+      vi.spyOn(ospanel, 'listMonospaceFonts').mockResolvedValue(['Fira Code', 'Intel One Mono']);
+      const rootStyle = document.documentElement.style;
+      const openCodeFont = async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Настройки' }));
+        fireEvent.click(await screen.findByRole('tab', { name: 'Интерфейс' }));
+        const control = screen.getByRole('combobox', { name: 'Шрифт кода' });
+        const option = await within(control).findByRole<HTMLOptionElement>('option', { name: 'Fira Code' });
+        expect(option.style.fontFamily).toBe(codeFontStack('Fira Code'));
+        return control;
+      };
+
+      const view = render(<App />);
+      const initialFont = rootStyle.getPropertyValue('--font-ui');
+      const codeFontControl = await openCodeFont();
+      const sample = screen.getByLabelText('Пример кода');
+      await waitFor(() => expect(sample.querySelector('.hljs-string')).toHaveTextContent('site.test'));
+      selectOption(codeFontControl, 'Fira Code');
+      expect(localStorage.getItem(CODE_FONT_KEY)).toBe('Fira Code');
+      expect(rootStyle.getPropertyValue('--font-code')).toBe(codeFontStack('Fira Code'));
+      expect(sample.querySelector('.hljs-string')).toHaveTextContent('site.test');
+      expect(rootStyle.getPropertyValue('--font-ui')).toBe(initialFont);
+
+      view.unmount();
+      render(<App />);
+      const control = await openCodeFont();
+      expect(control).toHaveValue('Fira Code');
+      const selectedLabel = control.parentElement?.querySelector<HTMLElement>('.ui-select-label');
+      expect(selectedLabel?.style.fontFamily).toBe(codeFontStack('Fira Code'));
+      selectOption(control, 'По умолчанию');
+      expect(localStorage.getItem(CODE_FONT_KEY)).toBe('');
+      expect(rootStyle.getPropertyValue('--font-code')).toBe('');
     });
 
     it('re-resolves the installation after the connection path is saved', async () => {

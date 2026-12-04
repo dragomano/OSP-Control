@@ -31,6 +31,7 @@ const FIELDS: &[(&str, &str, &str, &str)] = &[
     ("ospanel.colorTheme", "interface", "color_theme", "string"),
     ("ospanel.accent", "interface", "accent", "string"),
     ("ospanel.font", "interface", "font", "string"),
+    ("ospanel.codeFont", "interface", "code_font", "string"),
     ("ospanel.scale", "interface", "scale", "integer"),
     ("ospanel.sidebar", "interface", "sidebar_collapsed", "bool"),
     ("ospanel.notify", "behavior", "notifications", "bool"),
@@ -125,6 +126,7 @@ fn valid_scalar(key: &str, v: &str) -> bool {
         }
         "ospanel.accent" => ["orange", "blue", "green", "purple", "red", "pink"].contains(&v),
         "ospanel.font" => ["dm-sans", "segoe", "arial", "tahoma", "verdana", "consolas"].contains(&v),
+        "ospanel.codeFont" => crate::code_fonts::valid_family_name(v),
         "ospanel.scale" => v.parse::<i64>().is_ok_and(|n| (80..=130).contains(&n)),
         "ospanel.windowWidth" => valid_dimension(v, 980, 100_000),
         "ospanel.windowHeight" => valid_dimension(v, 680, 100_000),
@@ -631,6 +633,19 @@ mod tests {
         for id in ["", "../night", "night\n", "Night", "theme with spaces"] {
             assert!(f.store.save([("ospanel.colorTheme".into(), id.into())].into(), false).is_err());
         }
+    }
+
+    #[test]
+    fn code_font_round_trips_independently_of_the_interface_font() {
+        let f = Fixture::new();
+        f.save("ospanel.font", "segoe");
+        for family in ["Intel One Mono", "Example Mono", ""] {
+            f.save("ospanel.codeFont", family);
+            let values = f.store.load().unwrap().values;
+            assert_eq!(values["ospanel.codeFont"], family);
+            assert_eq!(values["ospanel.font"], "segoe");
+        }
+        assert!(f.store.save([("ospanel.codeFont".into(), "broken\nname".into())].into(), false).is_err());
     }
 
     #[test]

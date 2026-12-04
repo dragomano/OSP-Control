@@ -114,8 +114,15 @@ import {
 } from './ospanel';
 import { displayProjectDomain } from './projectDomain';
 import { patchProjectIni } from './projectWorkspace';
-import { GITHUB_STAR_DISMISSED_KEY, settingsStorage } from './settingsStorage';
-import { applyAccentTheme, applyFont, applyUiScale, type ThemeMode, useSystemPrefersLight } from './theme';
+import { CODE_FONT_KEY, GITHUB_STAR_DISMISSED_KEY, settingsStorage } from './settingsStorage';
+import {
+  applyAccentTheme,
+  applyCodeFont,
+  applyFont,
+  applyUiScale,
+  type ThemeMode,
+  useSystemPrefersLight,
+} from './theme';
 
 export { buildActivityRows } from './components/tables/Logs';
 
@@ -242,6 +249,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
   const isLight = colorThemeIsLight(colorTheme, themeMode, systemLight);
   const [accent, setAccent] = useState(() => settingsStorage.getItem('ospanel.accent') ?? 'blue');
   const [font, setFont] = useState(() => settingsStorage.getItem('ospanel.font') ?? 'dm-sans');
+  const [codeFont, setCodeFont] = useState(() => settingsStorage.getItem(CODE_FONT_KEY) ?? '');
   const [scale, setScale] = useState(() => Number(settingsStorage.getItem('ospanel.scale') ?? 100));
   const [lang, setLang] = useState(() => initialLang());
   const documentationUrl = documentationUrlFor(lang);
@@ -763,6 +771,8 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
     applyFont(font);
     applyUiScale(scale);
   }, [accent, font, scale, colorTheme, isLight]);
+
+  useLayoutEffect(() => applyCodeFont(codeFont), [codeFont]);
 
   const changeLang = useCallback((code: string) => {
     if (langRef.current !== code) {
@@ -1655,6 +1665,11 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
                     onFontChange={(id: string) => {
                       setFont(id);
                       settingsStorage.setItem('ospanel.font', id);
+                    }}
+                    codeFont={codeFont}
+                    onCodeFontChange={(family) => {
+                      setCodeFont(family);
+                      settingsStorage.setItem(CODE_FONT_KEY, family);
                     }}
                     scale={scale}
                     onScaleChange={(value: number) => {

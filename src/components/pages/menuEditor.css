@@ -364,7 +364,7 @@ button.menu-icon-choice:hover {
   width: 100%;
 }
 .menu-field input.menu-monospace {
-  font-family: "Cascadia Code", Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 11px;
 }
 .menu-check {
