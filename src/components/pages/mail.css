@@ -58,8 +58,17 @@
 }
 
 .mail-list-header {
+  display: grid;
+  gap: 8px;
   padding: 12px;
   border-bottom: 1px solid var(--line);
+}
+
+.mail-domain-filter.ui-select {
+  width: 100%;
+  min-width: 0;
+  background-color: var(--panel);
+  border-color: var(--line);
 }
 
 .mail-search {
@@ -129,13 +138,14 @@
 }
 
 .mail-row strong,
-.mail-row span {
+.mail-row > span,
+.mail-project-domain.ui-badge {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.mail-row span,
+.mail-row > span:not(.mail-project-domain),
 .mail-row time,
 .mail-list-empty,
 .mail-pagination {
@@ -145,6 +155,18 @@
 
 .mail-row time {
   font-size: 11px;
+}
+
+.mail-project-domain.ui-badge {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.mail-row[aria-current="true"] > .mail-project-domain.ui-badge {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--panel);
 }
 
 .mail-list-empty {
@@ -227,6 +249,14 @@
 
 .mail-message-title > .secondary-button {
   flex-shrink: 0;
+}
+
+.mail-message-subject {
+  min-width: 0;
+}
+
+.mail-message-subject .mail-project-domain {
+  margin-top: 5px;
 }
 
 .mail-delete-error {

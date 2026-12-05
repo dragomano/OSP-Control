@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 import { Mail } from '../src/components/pages/Mail';
 import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i18n';
-import { askConfirm, deleteMail, listMail, type MailMessage, readMail } from '../src/ospanel';
+import { askConfirm, deleteMail, listMail, type MailInbox, type MailMessage, readMail } from '../src/ospanel';
 
 vi.mock('../src/ospanel', () => ({
   askConfirm: vi.fn(),
@@ -29,7 +29,11 @@ function renderMail(onMailChanged = vi.fn()) {
   const onOpenModules = vi.fn();
   render(
     <I18nContext.Provider value={{ lang: 'en', t, plural: makePlural(t, 'en', dict) }}>
-      <Mail onOpenModules={onOpenModules} onMailChanged={onMailChanged} />
+      <Mail
+        projects={[{ domain: 'other.test' }, { domain: 'shop.test' }]}
+        onOpenModules={onOpenModules}
+        onMailChanged={onMailChanged}
+      />
     </I18nContext.Provider>,
   );
   return onOpenModules;
@@ -73,6 +77,36 @@ it('opens a message in a sandbox and lets the user read its plain text', async (
   expect(screen.getByText(message.text)).toBeVisible();
 });
 
+it('shows the project under the subject in both panes until the match becomes ambiguous', async () => {
+  const projectDomain = 'shop.test';
+  const inbox: MailInbox = {
+    status: 'ready',
+    source: 'active',
+    total: 1,
+    pageSize: 30,
+    messages: [{ ...message, projectDomain }],
+  };
+  const list = vi.mocked(listMail);
+  list.mockResolvedValue(inbox);
+  vi.mocked(readMail).mockResolvedValue(message);
+  renderMail();
+  const row = await screen.findByRole('button', { name: /preview is ready/i });
+  const inboxList = within(screen.getByRole('list', { name: 'Inbox' }));
+  expect(within(row).getByText(projectDomain)).toBeVisible();
+  fireEvent.click(row);
+  const reader = within(screen.getByRole('article'));
+  expect(await reader.findByText(projectDomain)).toBeVisible();
+  expect(await reader.findByTitle('HTML preview')).toBeVisible();
+
+  list.mockResolvedValue({ ...inbox, messages: [message] });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() => {
+    expect(inboxList.queryByText(projectDomain)).not.toBeInTheDocument();
+    expect(reader.queryByText(projectDomain)).not.toBeInTheDocument();
+  });
+  expect(reader.getByTitle('HTML preview')).toBeVisible();
+});
+
 it('clears the reader when the active module changes and searches from the first page', async () => {
   const list = vi.mocked(listMail);
   list.mockResolvedValue({ status: 'ready', source: 'first', total: 31, pageSize: 30, messages: [message] });
@@ -84,12 +118,46 @@ it('clears the reader when the active module changes and searches from the first
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   await waitFor(() => expect(screen.queryByText(message.text)).not.toBeInTheDocument());
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-  await waitFor(() => expect(list).toHaveBeenLastCalledWith(1, ''));
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith(1, '', ''));
   list.mockResolvedValue({ status: 'ready', source: 'second', total: 0, pageSize: 30, messages: [] });
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'missing' } });
   expect(await screen.findByText('No messages match your search.')).toBeVisible();
-  expect(list).toHaveBeenLastCalledWith(0, 'missing');
+  expect(list).toHaveBeenLastCalledWith(0, 'missing', '');
   expect(within(screen.getByRole('article')).getByText('Select a message to read it')).toBeVisible();
+});
+
+it('filters by a local project from the first page and keeps the text search', async () => {
+  const projectDomain = 'shop.test';
+  const tagged = { ...message, projectDomain };
+  const other = { ...message, id: 'fixture-2', subject: 'Another project', projectDomain: 'other.test' };
+  const inbox: MailInbox = {
+    status: 'ready',
+    source: 'active',
+    total: 32,
+    pageSize: 30,
+    messages: [tagged, other],
+  };
+  const list = vi.mocked(listMail);
+  list.mockResolvedValue(inbox);
+  renderMail();
+  await screen.findByRole('button', { name: /another project/i });
+  fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith(1, '', ''));
+
+  const filter = screen.getByRole('combobox', { name: 'Filter by project domain' });
+  list.mockResolvedValue({ ...inbox, messages: [tagged], total: 1 });
+  fireEvent.change(filter, { target: { value: projectDomain } });
+  expect(await screen.findByRole('button', { name: /preview is ready/i })).toBeVisible();
+  expect(list).toHaveBeenLastCalledWith(0, '', projectDomain);
+  expect(screen.queryByRole('button', { name: /another project/i })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+
+  list.mockResolvedValue({ ...inbox, total: 0, messages: [] });
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'absent' } });
+  expect(await screen.findByText('No messages match your search.')).toBeVisible();
+  expect(list).toHaveBeenLastCalledWith(0, 'absent', projectDomain);
+  fireEvent.change(filter, { target: { value: '' } });
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith(0, 'absent', ''));
 });
 
 it('deletes only the selected message after confirmation and refreshes the inbox and badge', async () => {

@@ -272,24 +272,26 @@ export async function discoverOsPanel() {
 const demoMail: MailMessage[] = [
   {
     id: 'welcome',
-    subject: 'Welcome to Field Notes',
-    from: 'Field Notes <welcome@field-notes.test>',
+    subject: 'Welcome to WordPress',
+    projectDomain: 'wordpress.test',
+    from: 'WordPress <welcome@wordpress.test>',
     to: ['reader@example.test'],
     cc: [],
     bcc: [],
     receivedAt: '2026-11-26T12:35:00Z',
-    text: 'Welcome aboard!\n\nYour Field Notes account is ready. You can now create your first notebook.',
+    text: 'Welcome aboard!\n\nYour WordPress account is ready. You can now write your first post.',
     html: `<div style="max-width:440px;margin:24px auto;padding:28px;border:1px solid #d6ded4;border-radius:12px;font:16px/1.5 system-ui,sans-serif;color:#203527">
-      <p style="margin:0;color:#507259;font-weight:700">Field Notes</p>
+      <p style="margin:0;color:#507259;font-weight:700">WordPress</p>
       <h1 style="margin:12px 0;font-size:26px">Welcome aboard!</h1>
-      <p>Your Field Notes account is ready. You can now create your first notebook.</p>
-      <span style="display:inline-block;background:#295d3f;color:white;padding:8px 16px;border-radius:6px">Open your notebook</span>
+      <p>Your WordPress account is ready. You can now write your first post.</p>
+      <span style="display:inline-block;background:#295d3f;color:white;padding:8px 16px;border-radius:6px">Open your dashboard</span>
     </div>`,
   },
   {
     id: 'order',
     subject: 'Order #1042 confirmed',
-    from: 'Trail Supply <orders@trail-supply.test>',
+    projectDomain: 'laravel.test',
+    from: 'Laravel Store <orders@laravel.test>',
     to: ['customer@example.test'],
     cc: [],
     bcc: [],
@@ -300,7 +302,7 @@ const demoMail: MailMessage[] = [
   {
     id: 'build',
     subject: 'Preview build is ready',
-    from: 'Build Desk <builds@build-desk.test>',
+    from: 'Build notifications <builds@vite.test>',
     to: ['developer@example.test'],
     cc: [],
     bcc: [],
@@ -321,13 +323,15 @@ export async function getMailUnreadCount(): Promise<number> {
   return (await demoMailSource()) ? unreadMailIds.size : 0;
 }
 
-export async function listMail(page: number, query: string): Promise<MailInbox> {
+export async function listMail(page: number, query: string, projectDomain = ''): Promise<MailInbox> {
   const source = await demoMailSource();
   if (!source) return { status: 'disabled' };
   const pageSize = 30;
   const search = query.toLowerCase();
-  const matches = demoMail.filter(({ subject, from, to, text }) =>
-    [subject, from, ...to, text].some((value) => value.toLowerCase().includes(search)),
+  const matches = demoMail.filter(
+    ({ subject, from, to, text, projectDomain: messageDomain }) =>
+      (!projectDomain || projectDomain === messageDomain) &&
+      [subject, from, ...to, text].some((value) => value.toLowerCase().includes(search)),
   );
   const messages = matches.slice(page * pageSize, (page + 1) * pageSize);
   return { status: 'ready', source, messages, pageSize, total: matches.length };

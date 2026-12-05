@@ -1552,6 +1552,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
                   <Suspense fallback={<Notice role="status">{t('common.loading')}</Notice>}>
                     <Mail
                       key={snapshot?.path}
+                      projects={projects}
                       onOpenModules={() => navigateTo('services')}
                       onMailChanged={refreshMailUnread}
                     />

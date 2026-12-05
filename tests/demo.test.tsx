@@ -12,6 +12,7 @@ import {
   getProjectActivity,
   getProjectModuleOptions,
   installModuleUpdate,
+  listMail,
   listModuleProfiles,
   previewProjectDocker,
   refreshService,
@@ -274,6 +275,25 @@ describe('demo isolation and navigation', () => {
       if (template.starter?.manifest.nodeTools)
         expect(nodeStarterId).toBe(template.starter.manifest.install?.nodeScaffold ? undefined : template.id);
     }
+  });
+
+  it('uses existing demo projects for mail labels and filters them before pagination', async () => {
+    const { projects } = await discoverOsPanel();
+    const inbox = await listMail(0, '');
+    if (inbox.status !== 'ready') throw new Error('Expected demo mail');
+    const labelled = inbox.messages.filter(({ projectDomain }) => !!projectDomain);
+    expect(labelled.length).toBeGreaterThan(1);
+    for (const { projectDomain } of labelled) {
+      expect(projects.some(({ domain }) => domain === projectDomain)).toBe(true);
+    }
+
+    const filtered = await listMail(0, 'welcome', 'wordpress.test');
+    expect(filtered).toMatchObject({
+      status: 'ready',
+      total: 1,
+      messages: [{ projectDomain: 'wordpress.test' }],
+    });
+    await expect(listMail(1, 'welcome', 'wordpress.test')).resolves.toMatchObject({ total: 1, messages: [] });
   });
 
   it('previews Docker export for every demo project with its own services and files', async () => {

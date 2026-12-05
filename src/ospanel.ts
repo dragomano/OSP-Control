@@ -420,6 +420,7 @@ export type MailSummary = {
   from: string;
   to: string[];
   receivedAt: string;
+  projectDomain?: string;
 };
 
 export type MailMessage = MailSummary & { cc: string[]; bcc: string[]; html: string; text: string };
@@ -428,9 +429,14 @@ export type MailInbox =
   | { status: 'disabled' }
   | { status: 'ready'; source: string; messages: MailSummary[]; total: number; pageSize: number };
 
-export async function listMail(page: number, query: string): Promise<MailInbox> {
+export async function listMail(page: number, query: string, projectDomain = ''): Promise<MailInbox> {
   if (!isTauri()) return { status: 'disabled' };
-  return invoke<MailInbox>('list_mail', { ...customPathArgs(), page, query });
+  return invoke<MailInbox>('list_mail', {
+    ...customPathArgs(),
+    page,
+    query,
+    projectDomain: projectDomain || null,
+  });
 }
 
 export async function getMailUnreadCount(installation: string): Promise<number> {

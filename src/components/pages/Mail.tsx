@@ -1,13 +1,22 @@
 import { ChevronLeft, ChevronRight, Inbox, MailOpen, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { errorText, localeTag, useI18n } from '../../i18n';
-import { askConfirm, deleteMail, listMail, type MailInbox, type MailMessage, readMail } from '../../ospanel';
-import { Button, Input, Notice } from '../ui';
+import {
+  askConfirm,
+  deleteMail,
+  listMail,
+  type MailInbox,
+  type MailMessage,
+  type OsPanelProject,
+  readMail,
+} from '../../ospanel';
+import { displayProjectDomain, normalizeProjectDomain } from '../../projectDomain';
+import { Badge, Button, Input, Notice, Select } from '../ui';
 import './mail.css';
 
-type Selection = { source: string; id: string; subject: string };
+type Selection = { source: string; id: string; subject: string; projectDomain?: string };
 type Result<T> = { value: T } | { error: unknown };
-type Filter = { query: string; page: number };
+type Filter = { query: string; projectDomain: string; page: number };
 type MailDateFormatter = (date: Date) => string;
 
 function MailNotice({
@@ -53,6 +62,15 @@ function MailTime({ value, formatter }: { value: string; formatter: MailDateForm
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
   return <time dateTime={value}>{formatter(date)}</time>;
+}
+
+function MailProjectDomain({ domain }: { domain?: string }) {
+  const { t } = useI18n();
+  return domain ? (
+    <Badge className="mail-project-domain" title={t('mail.projectDomain', { domain })}>
+      {displayProjectDomain(domain)}
+    </Badge>
+  ) : null;
 }
 
 function MailBody({ message }: { message: MailMessage }) {
@@ -154,7 +172,10 @@ function MailReader({
     <>
       <header className="mail-message-header">
         <div className="mail-message-title">
-          <h2>{subject}</h2>
+          <div className="mail-message-subject">
+            <h2>{subject}</h2>
+            <MailProjectDomain domain={selection.projectDomain} />
+          </div>
           <Button
             type="button"
             className="secondary-button"
@@ -212,17 +233,31 @@ function MailReader({
 }
 
 export function Mail({
+  projects,
   onOpenModules,
   onMailChanged,
 }: {
+  projects: readonly Pick<OsPanelProject, 'domain'>[];
   onOpenModules: () => void;
   onMailChanged: () => void;
 }) {
   const { t, lang } = useI18n();
-  const [filter, setFilter] = useState<Filter>({ query: '', page: 0 });
+  const [filter, setFilter] = useState<Filter>({ query: '', projectDomain: '', page: 0 });
   const [result, setResult] = useState<{ filter: Filter; data: Result<MailInbox> } | null>(null);
   const [selected, setSelected] = useState<Selection | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const domains = useMemo(() => {
+    const options = new Set<string>();
+    for (const project of projects) {
+      const domain = normalizeProjectDomain(project.domain);
+      if (domain) options.add(domain);
+    }
+    if (filter.projectDomain) options.add(filter.projectDomain);
+    const collator = new Intl.Collator(localeTag(lang), { numeric: true });
+    return [...options]
+      .map((domain) => ({ domain, label: displayProjectDomain(domain) }))
+      .sort((a, b) => collator.compare(a.label, b.label));
+  }, [projects, lang, filter.projectDomain]);
   const formatter = useMemo(() => {
     const locale = localeTag(lang);
     const date = new Intl.DateTimeFormat(locale, { dateStyle: 'long' });
@@ -236,16 +271,18 @@ export function Mail({
     async function load() {
       setRefreshing(true);
       try {
-        const value = await listMail(filter.page, filter.query.trim());
+        const value = await listMail(filter.page, filter.query.trim(), filter.projectDomain);
         if (cancelled) return;
         if (value.status === 'ready' && filter.page > 0 && filter.page * value.pageSize >= value.total) {
           setFilter({ ...filter, page: Math.max(0, Math.ceil(value.total / value.pageSize) - 1) });
           return;
         }
         setResult({ filter, data: { value } });
-        setSelected((current) =>
-          value.status === 'ready' && value.source === current?.source ? current : null,
-        );
+        setSelected((current) => {
+          if (value.status !== 'ready' || value.source !== current?.source) return null;
+          const message = value.messages.find(({ id }) => id === current.id);
+          return message ? { ...current, projectDomain: message.projectDomain } : current;
+        });
       } catch (error) {
         if (!cancelled) setResult({ filter, data: { error } });
       } finally {
@@ -264,10 +301,15 @@ export function Mail({
   }, [filter]);
 
   const current =
-    result?.filter.page === filter.page && result.filter.query === filter.query ? result.data : null;
+    result?.filter.page === filter.page &&
+    result.filter.query === filter.query &&
+    result.filter.projectDomain === filter.projectDomain
+      ? result.data
+      : null;
   const inbox = current && 'value' in current ? current.value : null;
   const ready = inbox?.status === 'ready' ? inbox : null;
   const active = ready && selected?.source === ready.source ? selected : null;
+  const filtering = Boolean(filter.query.trim() || filter.projectDomain);
   const changeFilter = (next: Filter) => {
     setSelected(null);
     setFilter(next);
@@ -326,9 +368,26 @@ export function Mail({
                     aria-label={t('mail.search')}
                     placeholder={t('mail.search')}
                     value={filter.query}
-                    onChange={(event) => changeFilter({ query: event.target.value, page: 0 })}
+                    onChange={(event) => changeFilter({ ...filter, query: event.target.value, page: 0 })}
                   />
                 </div>
+                {domains.length > 0 && (
+                  <Select
+                    className="mail-domain-filter"
+                    aria-label={t('mail.filterByDomain')}
+                    value={filter.projectDomain}
+                    onChange={(event) =>
+                      changeFilter({ ...filter, projectDomain: event.target.value, page: 0 })
+                    }
+                  >
+                    <option value="">{t('mail.allDomains')}</option>
+                    {domains.map(({ domain, label }) => (
+                      <option key={domain} value={domain}>
+                        {label}
+                      </option>
+                    ))}
+                  </Select>
+                )}
               </div>
               {!ready ? (
                 <p className="mail-list-empty" role="status">
@@ -336,7 +395,7 @@ export function Mail({
                 </p>
               ) : ready.messages.length === 0 ? (
                 <p className="mail-list-empty" role="status">
-                  {t(filter.query.trim() ? 'mail.noMatches' : 'mail.empty')}
+                  {t(filtering ? 'mail.noMatches' : 'mail.empty')}
                 </p>
               ) : (
                 <ul className="mail-messages" aria-label={t('mail.inbox')}>
@@ -348,10 +407,16 @@ export function Mail({
                         className="mail-row"
                         aria-current={active?.id === message.id ? 'true' : undefined}
                         onClick={() =>
-                          setSelected({ source: ready.source, id: message.id, subject: message.subject })
+                          setSelected({
+                            source: ready.source,
+                            id: message.id,
+                            subject: message.subject,
+                            projectDomain: message.projectDomain,
+                          })
                         }
                       >
                         <strong>{message.subject || t('mail.noSubject')}</strong>
+                        <MailProjectDomain domain={message.projectDomain} />
                         <span>{message.from || t('mail.unknownSender')}</span>
                         <MailTime value={message.receivedAt} formatter={formatter} />
                       </Button>
@@ -407,10 +472,8 @@ export function Mail({
                   <span className="mail-notice-icon">
                     <MailOpen size={23} aria-hidden="true" />
                   </span>
-                  <h2>
-                    {t(ready?.total === 0 && !filter.query.trim() ? 'mail.waiting' : 'mail.selectMessage')}
-                  </h2>
-                  {ready?.total === 0 && !filter.query.trim() && <p>{t('mail.waitingHint')}</p>}
+                  <h2>{t(ready?.total === 0 && !filtering ? 'mail.waiting' : 'mail.selectMessage')}</h2>
+                  {ready?.total === 0 && !filtering && <p>{t('mail.waitingHint')}</p>}
                 </div>
               )}
             </article>

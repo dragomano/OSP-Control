@@ -1,6 +1,9 @@
 //! Inbox and read status from the active OSPanel mail capture module.
 
-use std::collections::hash_map::DefaultHasher;
+mod project_headers;
+mod project_labels;
+
+use std::collections::{HashSet, hash_map::DefaultHasher};
 use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::Path;
@@ -14,10 +17,13 @@ use reqwest::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::error::CommandError;
-use crate::panel_api::{active_profile_settings, api_json, dat_field, dat_node_map, dat_string_value};
-use crate::paths::resolve_installation;
+use crate::panel_api::{
+    active_profile_settings, api_json, dat_field, dat_node_map, dat_string_value, projects_from_api,
+};
+use crate::paths::{normalize_project_domain, resolve_installation};
 
 const PAGE_SIZE: u32 = 30;
+const PROJECT_SCAN_PAGE_SIZE: u32 = 100;
 const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 
 #[derive(Clone, Copy, Hash)]
@@ -40,6 +46,10 @@ pub(crate) struct Summary {
     from: String,
     to: Vec<String>,
     received_at: String,
+    #[serde(skip)]
+    recipient_addresses: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project_domain: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -96,12 +106,16 @@ fn mailpit_addresses(addresses: Option<Vec<MailpitAddress>>) -> Vec<String> {
 
 impl From<MailpitSummary> for Summary {
     fn from(message: MailpitSummary) -> Self {
+        let recipient_addresses =
+            message.to.as_ref().map(|to| to.iter().map(|recipient| recipient.address.clone()).collect());
         Self {
             id: message.id,
             subject: message.subject,
             from: message.from.map(MailpitAddress::display).unwrap_or_default(),
             to: mailpit_addresses(message.to),
             received_at: message.created,
+            recipient_addresses,
+            project_domain: None,
         }
     }
 }
@@ -147,6 +161,8 @@ impl From<Smtp4devSummary> for Summary {
             from: message.from.unwrap_or_default(),
             to: message.to.unwrap_or_default(),
             received_at: message.received_date,
+            recipient_addresses: None,
+            project_domain: None,
         }
     }
 }
@@ -313,15 +329,51 @@ impl Mailbox {
         }
     }
 
-    fn list(&self, client: &Client, page: u32, query: &str) -> Result<Inbox, CommandError> {
-        let limit = PAGE_SIZE.to_string();
+    fn list(
+        &self,
+        client: &Client,
+        root: &Path,
+        page: u32,
+        query: &str,
+        project_domain: Option<&str>,
+    ) -> Result<Inbox, CommandError> {
+        let annotate = |messages: &mut [Summary]| {
+            if messages.is_empty() {
+                return;
+            }
+            let projects = projects_from_api(root);
+            if projects.is_empty() {
+                return;
+            }
+            let allow_php_log = project_headers::apply(self, client, messages, &projects);
+            project_labels::annotate(root, messages, &projects, &allow_php_log);
+        };
+        let (messages, total) = if let Some(domain) = project_domain {
+            list_project_messages(page, query, domain, annotate, |page, query| {
+                self.list_page(client, page, PROJECT_SCAN_PAGE_SIZE, query)
+            })?
+        } else {
+            let (mut messages, total) = self.list_page(client, page, PAGE_SIZE, query)?;
+            annotate(&mut messages);
+            (messages, total)
+        };
+        Ok(Inbox::Ready { source: self.source.clone(), messages, total, page_size: PAGE_SIZE })
+    }
+
+    fn list_page(
+        &self,
+        client: &Client,
+        page: u32,
+        page_size: u32,
+        query: &str,
+    ) -> Result<(Vec<Summary>, u32), CommandError> {
         let (messages, total) = match self.provider {
             Provider::Mailpit => {
                 let route = if query.is_empty() { "messages" } else { "search" };
                 let mut url = endpoint(&self.url, &["api", "v1", route]);
                 url.query_pairs_mut()
-                    .append_pair("start", &(page * PAGE_SIZE).to_string())
-                    .append_pair("limit", &limit);
+                    .append_pair("start", &(page * page_size).to_string())
+                    .append_pair("limit", &page_size.to_string());
                 if !query.is_empty() {
                     url.query_pairs_mut().append_pair("query", query);
                 }
@@ -332,7 +384,7 @@ impl Mailbox {
                 )
             }
             Provider::Smtp4dev => {
-                let mut url = self.smtp4dev_page_url(page + 1, PAGE_SIZE);
+                let mut url = self.smtp4dev_page_url(page + 1, page_size);
                 if !query.is_empty() {
                     url.query_pairs_mut().append_pair("searchTerms", query);
                 }
@@ -340,7 +392,7 @@ impl Mailbox {
                 (inbox.results.into_iter().map(Summary::from).collect(), inbox.row_count)
             }
         };
-        Ok(Inbox::Ready { source: self.source.clone(), messages, total, page_size: PAGE_SIZE })
+        Ok((messages, total))
     }
 
     fn message(&self, client: &Client, id: &str) -> Result<Message, CommandError> {
@@ -396,6 +448,44 @@ impl Mailbox {
     }
 }
 
+fn collect_messages(
+    mut fetch: impl FnMut(u32) -> Result<(Vec<Summary>, u32), CommandError>,
+) -> Result<Vec<Summary>, CommandError> {
+    let (mut messages, total) = fetch(0)?;
+    for page in 1..total.div_ceil(PROJECT_SCAN_PAGE_SIZE) {
+        let (batch, _) = fetch(page)?;
+        if batch.is_empty() {
+            break;
+        }
+        messages.extend(batch);
+    }
+    // Arrivals during a scan can shift provider pages and repeat a message ID.
+    let mut ids = HashSet::new();
+    messages.retain(|message| ids.insert(message.id.clone()));
+    Ok(messages)
+}
+
+fn list_project_messages(
+    page: u32,
+    query: &str,
+    domain: &str,
+    annotate: impl FnOnce(&mut [Summary]),
+    mut fetch: impl FnMut(u32, &str) -> Result<(Vec<Summary>, u32), CommandError>,
+) -> Result<(Vec<Summary>, u32), CommandError> {
+    let mut messages = collect_messages(|page| fetch(page, ""))?;
+    // Include all candidates in attribution before search can hide a conflicting message.
+    annotate(&mut messages);
+    messages.retain(|message| message.project_domain.as_deref() == Some(domain));
+    if !query.is_empty() && !messages.is_empty() {
+        let matches: HashSet<_> =
+            collect_messages(|page| fetch(page, query))?.into_iter().map(|message| message.id).collect();
+        messages.retain(|message| matches.contains(&message.id));
+    }
+    let total = messages.len() as u32;
+    let messages = messages.into_iter().skip((page * PAGE_SIZE) as usize).take(PAGE_SIZE as usize).collect();
+    Ok((messages, total))
+}
+
 fn count_sorted_unread(
     mut fetch: impl FnMut(u32, u32) -> Result<Smtp4devUnreadPage, CommandError>,
 ) -> Result<u32, CommandError> {
@@ -439,17 +529,29 @@ pub async fn mail_unread_count(custom_path: String) -> Result<u32, CommandError>
 }
 
 #[tauri::command]
-pub async fn list_mail(custom_path: Option<String>, page: u32, query: String) -> Result<Inbox, CommandError> {
+pub async fn list_mail(
+    custom_path: Option<String>,
+    page: u32,
+    query: String,
+    project_domain: Option<String>,
+) -> Result<Inbox, CommandError> {
     if page >= i32::MAX as u32 / PAGE_SIZE || query.chars().count() > 256 {
         return Err(unavailable());
     }
+    let project_domain = project_domain.as_deref().map(normalize_project_domain).transpose()?;
     tauri::async_runtime::spawn_blocking(move || {
         let root = resolve_installation(custom_path.as_deref())?.canonicalize()?;
         let Some(mailbox) = active_mailbox(&root)? else { return Ok(Inbox::Disabled) };
-        mailbox.list(&client(&root, &mailbox.url)?, page, query.trim())
+        mailbox.list(&client(&root, &mailbox.url)?, &root, page, query.trim(), project_domain.as_deref())
     })
     .await
     .map_err(|_| unavailable())?
+}
+
+fn valid_message_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
 fn message_target(
@@ -457,10 +559,7 @@ fn message_target(
     source: &str,
     id: &str,
 ) -> Result<(Mailbox, Client), CommandError> {
-    if id.is_empty()
-        || id.len() > 128
-        || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
-    {
+    if !valid_message_id(id) {
         return Err(CommandError::new("err.mailMessageMissing"));
     }
     let root = resolve_installation(custom_path)?.canonicalize()?;
@@ -586,6 +685,46 @@ mod tests {
             assert_eq!(count, unread);
             assert!(requests <= if unread < PAGE_SIZE { 1 } else { 7 });
         }
+    }
+
+    #[test]
+    fn filters_and_paginates_project_mail_across_provider_pages() {
+        let total = PROJECT_SCAN_PAGE_SIZE + PAGE_SIZE + 10;
+        let fetch = |page, query: &str| {
+            let ids: Vec<_> = (0..total)
+                .filter(|&id| query.is_empty() || id <= PROJECT_SCAN_PAGE_SIZE || id == total - 1)
+                .collect();
+            let messages = ids
+                .iter()
+                .skip((page * PROJECT_SCAN_PAGE_SIZE) as usize)
+                .take(PROJECT_SCAN_PAGE_SIZE as usize)
+                .map(|&id| {
+                    Summary::from(Smtp4devSummary {
+                        id: id.to_string(),
+                        from: None,
+                        to: None,
+                        subject: None,
+                        received_date: "2026-11-25T07:01:00Z".into(),
+                    })
+                })
+                .collect();
+            Ok((messages, ids.len() as u32))
+        };
+        let annotate = |messages: &mut [Summary]| {
+            assert_eq!(messages.len(), total as usize);
+            for message in &mut messages[PROJECT_SCAN_PAGE_SIZE as usize..] {
+                message.project_domain = Some("shop.test".into());
+            }
+        };
+        let (messages, count) = list_project_messages(1, "", "shop.test", annotate, fetch).unwrap();
+        assert_eq!(count, PAGE_SIZE + 10);
+        assert_eq!(messages.len(), 10);
+        assert_eq!(messages[0].id, (PROJECT_SCAN_PAGE_SIZE + PAGE_SIZE).to_string());
+
+        let (messages, count) = list_project_messages(0, "body match", "shop.test", annotate, fetch).unwrap();
+        assert_eq!(count, 2);
+        let ids: Vec<_> = messages.into_iter().map(|message| message.id).collect();
+        assert_eq!(ids, [PROJECT_SCAN_PAGE_SIZE.to_string(), (total - 1).to_string()]);
     }
 
     #[test]
