@@ -6,6 +6,10 @@ export function validDatabaseName(name: string): boolean {
   return /^[a-z_][a-z0-9_]{0,62}$/i.test(name);
 }
 
+export function defaultDatabaseUser(engine: string): string {
+  return /^postgresql(?:-|$)/i.test(engine) ? 'postgres' : 'root';
+}
+
 // Database families allowed per template; starters declare them in starter.json.
 const FAMILY_PREFIXES: [string, string][] = [
   ['mysql', 'MySQL-'],

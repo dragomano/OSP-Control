@@ -6,12 +6,13 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use crate::panel_api::{DocumentationLinks, ModuleActions, Project, Service, classify_module, module_port};
+use crate::panel_api::{
+    DocumentationLinks, ModuleActions, ModuleConnection, Project, Service, classify_module,
+    module_connection, module_port, profile_port,
+};
 use crate::paths::normalize_project_domain;
 
-/// A service reconstructed from disk. Carries the extra fields (`ip`, `listen_port`,
-/// `enabled`, `running`) that only the UI service needs, so the overview page can
-/// probe reachability without a second read of the configuration.
+/// A service reconstructed from disk, including the listener port used by the overview.
 #[derive(Clone)]
 pub(crate) struct ScanService {
     pub(crate) name: String,
@@ -19,6 +20,7 @@ pub(crate) struct ScanService {
     pub(crate) port: String,
     pub(crate) listen_port: Option<u16>,
     pub(crate) profile: Option<String>,
+    pub(crate) connection: Option<ModuleConnection>,
     pub(crate) enabled: bool,
     pub(crate) running: bool,
     pub(crate) kind: &'static str,
@@ -42,6 +44,7 @@ impl ScanService {
             version: self.version,
             port: self.port,
             profile: self.profile,
+            connection: self.connection,
             status: status.into(),
             detail: format!("svc.detail.{}", self.kind),
             kind: self.kind.into(),
@@ -120,24 +123,37 @@ pub(crate) fn scan_module(root: &Path, name: &str, module_dir: &Path) -> Option<
 
     // Active profile: the name in module.ini, falling back to `default` when the
     // named profile (or the config folder) has no settings.ini.
-    let mut profile = read_pair(&cfg, "module.ini", "profile");
-    let mut profile_dir = match &profile {
-        Some(name) => cfg.join(name),
-        None => cfg.join("default"),
+    let active_profile = read_pair(&cfg, "module.ini", "profile");
+    let settings_file = |profile: &str| {
+        if !crate::module_profiles::valid_name(profile) {
+            return None;
+        }
+        fs::canonicalize(cfg.join(profile).join("settings.ini"))
+            .ok()
+            .filter(|file| file.starts_with(root) && file.is_file())
     };
-    if !profile_dir.join("settings.ini").is_file() {
-        profile_dir = cfg.join("default");
-        profile = profile_dir.join("settings.ini").is_file().then(|| "default".to_string());
-    }
+    let active_settings = settings_file(active_profile.as_deref().unwrap_or("default"));
+    let fallback_settings = active_settings.is_none().then(|| settings_file("default")).flatten();
+    let profile = if active_settings.is_some() {
+        active_profile
+    } else {
+        fallback_settings.as_ref().map(|_| "default".to_string())
+    };
+    let settings = active_settings.as_ref().or(fallback_settings.as_ref());
+    let text = settings.and_then(|file| fs::read_to_string(file).ok()).unwrap_or_default();
 
-    let listen_port = read_pair(&profile_dir, "settings.ini", "port")
-        .as_deref()
-        .and_then(|value| value.trim().trim_start_matches(':').parse::<u16>().ok())
-        .filter(|port| *port > 0);
-    let port = listen_port.map(|p| format!(":{}", p)).unwrap_or_else(|| module_port(name));
+    let listen_port = ini_value(&text, "port").as_deref().and_then(profile_port);
+    let kind = classify_module(name, None);
+    let connection = module_connection(name, kind, listen_port.filter(|_| active_settings.is_some()));
+    let port = connection
+        .as_ref()
+        .map(|connection| connection.port)
+        .or(listen_port)
+        .map(|port| format!(":{port}"))
+        .unwrap_or_else(|| module_port(name));
 
-    let web_ui = read_pair(&profile_dir, "settings.ini", "web_ui_url").is_some();
-    let shell_cmd = read_pair(&profile_dir, "settings.ini", "shell_command").is_some();
+    let web_ui = ini_value(&text, "web_ui_url").is_some();
+    let shell_cmd = ini_value(&text, "shell_command").is_some();
 
     // Without the panel's process table we do not probe running state — probing
     // every process is too expensive for the cold startup path. Offline, a module
@@ -156,9 +172,10 @@ pub(crate) fn scan_module(root: &Path, name: &str, module_dir: &Path) -> Option<
         port,
         listen_port,
         profile,
+        connection,
         enabled,
         running,
-        kind: classify_module(name, None),
+        kind,
         module_actions: ModuleActions { browser: enabled && web_ui, shell: enabled && shell_cmd },
         module_docs: metadata.docs,
     })
@@ -417,7 +434,9 @@ mod tests {
         assert_eq!(example.profile.as_deref(), Some("dev"));
         assert_eq!(example.port, ":4040");
         assert_eq!(example.listen_port, Some(4040));
-        let docs = example.clone().into_service().module_docs;
+        let service = example.clone().into_service();
+        assert_eq!(service.connection, Some(ModuleConnection { host: "Example".into(), port: 4040 }));
+        let docs = service.module_docs;
         assert_eq!(docs.russian.as_deref(), Some("https://module.example/ru/"));
         assert!(docs.english.is_none());
 
@@ -432,5 +451,34 @@ mod tests {
         assert_eq!(idle.profile.as_deref(), None);
         assert_eq!(idle.port, "—");
         assert_eq!(idle.clone().into_service().status, "warning");
+        assert!(idle.connection.is_none());
+    }
+
+    #[test]
+    fn offline_connection_does_not_copy_the_display_fallback_for_a_missing_active_profile() {
+        let f = Fixture::new();
+        f.file("modules/MySQL-8.4/fixture.exe", "");
+        f.file("config/MySQL-8.4/module.ini", "[main]\nprofile = missing\n");
+        f.file("config/MySQL-8.4/default/settings.ini", "[main]\nport = 4406\n");
+
+        let service = scan_services(&f.0).pop().unwrap().into_service();
+        assert_eq!(service.port, ":4406");
+        assert!(service.connection.is_none());
+    }
+
+    #[test]
+    fn bundled_dns_connections_are_available_offline_without_a_profile_port() {
+        let f = Fixture::new();
+        f.file("modules/Bind/fixture.exe", "");
+        f.file("modules/Unbound/fixture.exe", "");
+        f.file("config/Bind/default/settings.ini", "[main]\nport = 0\n");
+        f.file("config/Unbound/default/settings.ini", "[main]\nport = 5300\n");
+
+        let services = scan_services(&f.0);
+        assert_eq!(services.len(), 2);
+        for service in services {
+            assert_eq!(service.port, ":53");
+            assert_eq!(service.connection, Some(ModuleConnection { host: "localhost".into(), port: 53 }));
+        }
     }
 }

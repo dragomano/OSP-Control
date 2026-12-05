@@ -14,6 +14,7 @@ import {
 import { browserStorage, flushSettings, settingsFailure, settingsStorage } from './settingsStorage';
 
 export type ServiceStatus = 'running' | 'stopped' | 'warning' | 'unknown';
+export type ModuleConnection = { host: string; port: number };
 export type ProjectModuleStatuses = Record<string, ServiceStatus>;
 export type DocumentationLinks = { english: string | null; russian: string | null };
 export type DocumentationTopic =
@@ -30,6 +31,7 @@ export type OsPanelService = {
   version: string;
   port: string;
   profile?: string | null;
+  connection?: ModuleConnection;
   moduleActions?: { browser: boolean; shell: boolean };
   moduleDocs?: DocumentationLinks;
   status: ServiceStatus;
@@ -155,6 +157,7 @@ const mockSnapshot: OsPanelSnapshot = {
       name: 'Apache',
       version: '2.4.62',
       port: ':80',
+      connection: { host: 'Apache', port: 80 },
       status: 'running',
       detail: 'svc.detail.web',
       kind: 'web',
@@ -174,6 +177,7 @@ const mockSnapshot: OsPanelSnapshot = {
       moduleActions: { browser: false, shell: true },
       version: '8.0.40',
       port: ':3306',
+      connection: { host: 'MySQL', port: 3306 },
       status: 'running',
       detail: 'svc.detail.database',
       kind: 'database',
@@ -182,6 +186,7 @@ const mockSnapshot: OsPanelSnapshot = {
       name: 'Redis',
       version: '7.2.6',
       port: ':6379',
+      connection: { host: 'Redis', port: 6379 },
       status: 'warning',
       detail: 'svc.detail.cache',
       kind: 'cache',
@@ -190,6 +195,7 @@ const mockSnapshot: OsPanelSnapshot = {
       name: 'Bind',
       version: '9.17.15',
       port: ':53',
+      connection: { host: 'localhost', port: 53 },
       status: 'stopped',
       detail: 'svc.detail.dns',
       kind: 'dns',
@@ -198,6 +204,7 @@ const mockSnapshot: OsPanelSnapshot = {
       name: 'Blackfire',
       version: '2.30.1',
       port: ':8307',
+      connection: { host: 'localhost', port: 8307 },
       status: 'stopped',
       detail: 'svc.detail.profiler',
       kind: 'profiler',
@@ -207,6 +214,7 @@ const mockSnapshot: OsPanelSnapshot = {
       moduleActions: { browser: true, shell: false },
       version: '1.28.4',
       port: ':25',
+      connection: { host: 'localhost', port: 25 },
       status: 'running',
       detail: 'svc.detail.mail',
       kind: 'mail',

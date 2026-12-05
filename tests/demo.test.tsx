@@ -14,6 +14,7 @@ import {
   installModuleUpdate,
   listModuleProfiles,
   previewProjectDocker,
+  refreshService,
   removeModule,
   restoreModule,
 } from '../src/demo/adapter';
@@ -183,8 +184,47 @@ describe('demo isolation and navigation', () => {
     });
   });
 
+  it('previews connections and independent updates for the installed PHP branches', async () => {
+    vi.useFakeTimers();
+    const snapshot = await discoverOsPanel();
+    const runtimes = snapshot.services.filter(({ kind }) => kind === 'runtime');
+    const options = await getProjectModuleOptions();
+    expect(runtimes.map(({ name }) => name)).toEqual(options.phpEngines);
+    expect(runtimes.map(({ name }) => name)).toContain('PHP-8.0');
+    expect(runtimes.map(({ name }) => name)).not.toContain('PHP');
+    for (const { name, port, connection } of runtimes) {
+      expect(port).toBe(':9000');
+      expect(connection).toEqual({ host: name, port: 9000 });
+    }
+    const { openPorts } = await fetchOverviewMetrics();
+    expect(openPorts).toEqual(
+      expect.arrayContaining([
+        { module: 'PHP-8.3', address: 'PHP-8.3:9000' },
+        { module: 'PHP-8.4', address: 'PHP-8.4:9000' },
+      ]),
+    );
+
+    const updates = await checkModuleUpdates();
+    const php80 = updates.find(({ name }) => name === 'PHP-8.0');
+    const php83 = updates.find(({ name }) => name === 'PHP-8.3');
+    expect(php80).toMatchObject({ installed: '8.0.29', available: '8.0.30' });
+    expect(php83).toMatchObject({ installed: '8.3.14', available: '8.3.15' });
+
+    await expect(refreshService('PHP-8.0', 'start')).resolves.toMatchObject({ status: 'running' });
+    expect((await getProjectModuleOptions()).moduleStatuses['PHP-8.0']).toBe('running');
+    const updating = installModuleUpdate('PHP-8.0', '8.0.30', null, vi.fn());
+    await vi.runAllTimersAsync();
+    await expect(updating).resolves.toBe('8.0.30');
+    expect((await checkModuleUpdates()).find(({ name }) => name === 'PHP-8.0')).toMatchObject({
+      installed: '8.0.30',
+      available: null,
+    });
+    expect((await checkModuleUpdates()).find(({ name }) => name === 'PHP-8.3')).toEqual(php83);
+    await expect(refreshService('PHP-8.0', 'stop')).resolves.toMatchObject({ status: 'stopped' });
+  });
+
   it('provides both factory and source profile data in the workshop', async () => {
-    const { active, factoryData, profiles } = await listModuleProfiles('PHP');
+    const { active, factoryData, profiles } = await listModuleProfiles('PHP-8.3');
     expect(factoryData).toBe(true);
     expect(profiles.find(({ name }) => name === active)?.hasData).toBe(true);
   });

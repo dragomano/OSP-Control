@@ -16,6 +16,7 @@ import {
   getGlobalProjectEngines as getBrowserGlobalProjectEngines,
   getProjectModuleOptions as getBrowserProjectModuleOptions,
   getProjectSettings as getBrowserProjectSettings,
+  listModuleProfiles,
   type MailInbox,
   type MailMessage,
   type ModulePort,
@@ -137,11 +138,21 @@ export async function getGlobalProjectEngines() {
 
 export async function getProjectModuleOptions() {
   const options = await getBrowserProjectModuleOptions();
+  const moduleStatuses = { ...options.moduleStatuses };
+  const phpEngines = phpReleases.flatMap(({ name }) => {
+    const service = releaseServices.get(name);
+    if (!service || removedNames.has(name)) {
+      delete moduleStatuses[name];
+      return [];
+    }
+    moduleStatuses[name] = service.status;
+    return [name];
+  });
   const nodeEngines = Object.values(getDemoNodeVersions().installed)
     .filter((version) => version !== undefined)
     .map(nodeEngine)
     .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-  return { ...options, nodeEngines };
+  return { ...options, phpEngines, nodeEngines, moduleStatuses };
 }
 
 // Synthetic update data makes the complete release dialog reviewable without network or native writes.
@@ -156,9 +167,10 @@ export async function checkAppUpdate(): Promise<AppUpdate> {
   };
 }
 export async function checkModuleUpdates(): Promise<ModuleUpdate[]> {
-  return [
-    ...moduleReleases.map(({ name, installed, available }) => {
-      const version = (databaseServices.get(name) ?? restoredServices.get(name))?.version ?? installed;
+  return moduleReleases
+    .filter(({ name }) => !removedNames.has(name))
+    .map(({ name, installed, available }) => {
+      const version = (releaseServices.get(name) ?? restoredServices.get(name))?.version ?? installed;
       const update = version === available ? null : available;
       return {
         name,
@@ -169,37 +181,42 @@ export async function checkModuleUpdates(): Promise<ModuleUpdate[]> {
         recovery: false,
         requiresConfirmation: name === 'PocketBase' && update !== null,
       };
-    }),
-    {
-      name: 'PHP',
-      installed: '8.3.14',
-      available: null,
-      expected: null,
-      error: 'err.phpUnsupported',
-      recovery: false,
-    },
-  ];
+    });
 }
 
-const databaseReleases = [
-  { name: 'MySQL-8.4', installed: '8.4.7', available: '8.4.8', port: ':3306', status: 'running' },
-  { name: 'MariaDB-11.4', installed: '11.4.9', available: '11.4.10', port: ':3306', status: 'stopped' },
-  { name: 'PostgreSQL-17', installed: '17.7', available: '17.8', port: ':5432', status: 'running' },
-  { name: 'MongoDB-8.0', installed: '8.0.17', available: '8.0.38', port: ':27017', status: 'running' },
-  { name: 'PocketBase', installed: '0.36.1', available: '0.42.3', port: ':8090', status: 'running' },
+const phpReleases = [
+  { name: 'PHP-7.4', installed: '7.4.32', available: '7.4.33', status: 'stopped' },
+  { name: 'PHP-8.0', installed: '8.0.29', available: '8.0.30', status: 'stopped' },
+  { name: 'PHP-8.1', installed: '8.1.31', available: '8.1.32', status: 'stopped' },
+  { name: 'PHP-8.2', installed: '8.2.26', available: '8.2.27', status: 'stopped' },
+  { name: 'PHP-8.3', installed: '8.3.14', available: '8.3.15', status: 'running' },
+  { name: 'PHP-8.4', installed: '8.4.0', available: '8.4.1', status: 'running' },
 ] as const;
-const moduleReleases = [{ name: 'Apache', installed: '2.4.62', available: '2.4.63' }, ...databaseReleases];
+const databaseReleases = [
+  { name: 'MySQL-8.4', installed: '8.4.7', available: '8.4.8', port: 3306, status: 'running' },
+  { name: 'MariaDB-11.4', installed: '11.4.9', available: '11.4.10', port: 3306, status: 'stopped' },
+  { name: 'PostgreSQL-17', installed: '17.7', available: '17.8', port: 5432, status: 'running' },
+  { name: 'MongoDB-8.0', installed: '8.0.17', available: '8.0.38', port: 27017, status: 'running' },
+  { name: 'PocketBase', installed: '0.36.1', available: '0.42.3', port: 8090, status: 'running' },
+] as const;
+const serviceReleases = [
+  ...phpReleases.map((release) => ({ ...release, port: 9000, kind: 'runtime' as const })),
+  ...databaseReleases.map((release) => ({ ...release, kind: 'database' as const })),
+];
+const moduleReleases = [{ name: 'Apache', installed: '2.4.62', available: '2.4.63' }, ...serviceReleases];
 
-const databaseServices = new Map<string, OsPanelService>(
-  databaseReleases.map(({ name, installed, port, status }) => [
+const releaseServices = new Map<string, OsPanelService>(
+  serviceReleases.map(({ name, installed, port, status, kind }) => [
     name,
     {
       name,
       version: installed,
-      port,
+      port: `:${port}`,
+      connection: { host: name, port },
       status,
-      kind: 'database',
-      detail: 'svc.detail.database',
+      kind,
+      detail: `svc.detail.${kind}`,
+      moduleActions: kind === 'runtime' ? { browser: false, shell: status === 'running' } : undefined,
       profile: 'default',
     },
   ]),
@@ -209,6 +226,7 @@ const previewRemovedService: OsPanelService = {
   name: 'Nginx',
   version: '1.28.0',
   port: ':80',
+  connection: { host: 'Nginx', port: 80 },
   status: 'stopped',
   kind: 'web',
   detail: 'svc.detail.web',
@@ -220,10 +238,23 @@ const archivedServices = new Map([[previewArchiveId, previewRemovedService]]);
 const restoredServices = new Map([[previewRemovedService.name, previewRemovedService]]);
 
 export async function discoverOsPanel() {
-  const [panel, projects] = await Promise.all([discoverBrowserPanel(), getDemoProjects()]);
-  const installed = [...panel.services.filter(({ name }) => name !== 'MySQL'), ...databaseServices.values()];
+  const [panel, projects, phpProfiles] = await Promise.all([
+    discoverBrowserPanel(),
+    getDemoProjects(),
+    Promise.all(
+      phpReleases.map(async ({ name }) => [name, (await listModuleProfiles(name)).active] as const),
+    ),
+  ]);
+  const installed = [
+    ...panel.services.filter(({ name }) => name !== 'MySQL' && name !== 'PHP'),
+    ...releaseServices.values(),
+  ];
   const services = new Map(installed.map((service) => [service.name, service]));
   for (const [name, service] of restoredServices) services.set(name, service);
+  for (const [name, profile] of phpProfiles) {
+    const service = services.get(name);
+    if (service) services.set(name, { ...service, profile });
+  }
   const removedModules = new Map<string, string>();
   for (const { id, subject, kind } of backups) {
     if (kind === 'module' && subject && removedNames.has(subject) && !removedModules.has(subject)) {
@@ -324,9 +355,11 @@ export const fetchOverviewMetrics: typeof fetchBrowserMetrics = async () => {
   );
   const openPorts: ModulePort[] = [];
   const unavailablePorts: ModulePort[] = [];
-  for (const { name, port, status } of checkedPorts) {
+  for (const { name, port, status, kind, connection } of checkedPorts) {
     const results = status === 'running' ? openPorts : unavailablePorts;
-    results.push({ module: name, address: `127.0.0.1${port}` });
+    const address =
+      kind === 'runtime' && connection ? `${connection.host}:${connection.port}` : `127.0.0.1${port}`;
+    results.push({ module: name, address });
   }
   return {
     ...metrics,
@@ -368,13 +401,13 @@ export const fetchModuleRamHistory: typeof fetchBrowserRamHistory = async (insta
       cpuPercent,
       cpuByModule: [
         { module: 'MySQL-8.4', percent: dbCpu },
-        { module: 'PHP', percent: phpCpu },
+        { module: 'PHP-8.3', percent: phpCpu },
         { module: 'Apache', percent: apacheCpu },
         { module: 'PostgreSQL-17', percent: cpuPercent - dbCpu - phpCpu - apacheCpu },
       ],
       byModule: [
         { module: 'MySQL-8.4', bytes: database },
-        { module: 'PHP', bytes: php },
+        { module: 'PHP-8.3', bytes: php },
         { module: 'Apache', bytes: apache },
         { module: 'PostgreSQL-17', bytes: bytes - database - php - apache },
       ],
@@ -400,7 +433,7 @@ export const getProjectSettings: typeof getBrowserProjectSettings = async (domai
 };
 
 export async function refreshService(name: string, action: 'start' | 'stop' | 'restart') {
-  const service = databaseServices.get(name);
+  const service = releaseServices.get(name);
   if (!service) {
     const restored = restoredServices.get(name);
     const next: OsPanelService = restored
@@ -409,8 +442,15 @@ export async function refreshService(name: string, action: 'start' | 'stop' | 'r
     restoredServices.set(name, next);
     return next;
   }
-  const next: OsPanelService = { ...service, status: action === 'stop' ? 'stopped' : 'running' };
-  databaseServices.set(name, next);
+  const status = action === 'stop' ? 'stopped' : 'running';
+  const next: OsPanelService = {
+    ...service,
+    status,
+    profile: service.kind === 'runtime' ? (await listModuleProfiles(name)).active : service.profile,
+    moduleActions:
+      service.kind === 'runtime' ? { browser: false, shell: status === 'running' } : service.moduleActions,
+  };
+  releaseServices.set(name, next);
   return next;
 }
 
@@ -444,7 +484,7 @@ export async function installModuleUpdate(
   onProgress({ phase: 'verify' });
   await wait(450);
 
-  const services = databaseServices.has(name) ? databaseServices : restoredServices;
+  const services = releaseServices.has(name) ? releaseServices : restoredServices;
   services.set(name, { ...(services.get(name) ?? service), version: release.available });
   return release.available;
 }
@@ -511,7 +551,7 @@ export const createDbBackup = (module: string) =>
     'db',
     module,
     module === 'PocketBase' || module.startsWith('MongoDB-')
-      ? (databaseServices.get(module)?.profile ?? undefined)
+      ? (releaseServices.get(module)?.profile ?? undefined)
       : undefined,
   );
 export const createProjectBackup = (domain: string) => addBackup('project', domain);
@@ -534,7 +574,7 @@ export async function restoreModule(id: string) {
   const service = archivedServices.get(id);
   if (!service) throw new Error('err.invalidBackupId');
   if (!removedNames.delete(service.name)) throw new Error('err.moduleRestoreFailed');
-  if (databaseServices.has(service.name)) databaseServices.set(service.name, service);
+  if (releaseServices.has(service.name)) releaseServices.set(service.name, service);
   else restoredServices.set(service.name, service);
 }
 

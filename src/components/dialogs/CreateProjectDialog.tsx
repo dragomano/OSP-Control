@@ -9,7 +9,12 @@ import {
   getProjectModuleOptions,
   type ProjectModuleOptions,
 } from '../../ospanel';
-import { projectDatabaseEngines, suggestedDatabaseName, validDatabaseName } from '../../projectDatabase';
+import {
+  defaultDatabaseUser,
+  projectDatabaseEngines,
+  suggestedDatabaseName,
+  validDatabaseName,
+} from '../../projectDatabase';
 import { displayProjectDomain, normalizeProjectDomain } from '../../projectDomain';
 import { modulesNeedingStart, preferRunningModules } from '../../projectModuleStatus';
 import { listProjectStarters } from '../../projectStarters';
@@ -158,7 +163,7 @@ export function CreateProjectDialog({
   );
   const changeDatabaseEngine = useCallback((engine: string) => {
     setDatabaseEngine(engine);
-    setDatabaseUser(engine.startsWith('PostgreSQL-') ? 'postgres' : 'root');
+    setDatabaseUser(defaultDatabaseUser(engine));
   }, []);
   // "Default (Nginx)" — the global value from the panel's own Settings → Projects.
   const defaultLabel = (global: string) =>
@@ -259,7 +264,7 @@ export function CreateProjectDialog({
         ? defaultEngine
         : preferredDatabaseEngine(next, engines) || preferredTemplateEngine(engines, '') || 'none';
     setDatabaseEngine(engine);
-    setDatabaseUser(engine.startsWith('PostgreSQL-') ? 'postgres' : 'root');
+    setDatabaseUser(defaultDatabaseUser(engine));
     if (!options) return;
     setHttpEngine(
       next.inheritEngines

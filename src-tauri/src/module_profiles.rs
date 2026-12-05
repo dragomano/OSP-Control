@@ -80,7 +80,7 @@ fn child(parent: &Path, name: &str) -> Result<PathBuf, CommandError> {
 fn nonce() -> u128 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
 }
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or_default().to_ascii_uppercase();
     (1..=100).contains(&name.len())
         && !name.starts_with('.')

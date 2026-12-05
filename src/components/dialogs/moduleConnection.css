@@ -1,0 +1,44 @@
+.module-connection-dialog {
+  inset: 0;
+  margin: auto;
+  width: min(460px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  color: var(--text);
+}
+
+.module-connection-dialog::backdrop {
+  background: color-mix(in srgb, var(--text) 8%, rgb(4 6 9 / 55%));
+  backdrop-filter: blur(2px);
+}
+
+.module-connection-dialog .modal-hint:empty {
+  margin: 0;
+}
+
+.module-connection-block h3 {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.module-connection-value {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px;
+}
+
+.module-connection-value pre {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  padding: 6px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

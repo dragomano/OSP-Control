@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { useI18n } from '../../i18n';
 import { ModuleUpdateAction, ModuleUpdateToolbar, useModuleUpdates } from '../../moduleUpdates';
 import type { RemovedModule } from '../../ospanel';
+import { ModuleConnectionAction } from '../dialogs/ModuleConnectionDialog';
 import {
   type Notify,
   SERVICE_GROUPS,
@@ -307,6 +308,9 @@ export function Services({
                             )}
                           </StatusBadge>
                           <Actions className="row-actions">
+                            {service.connection && (
+                              <ModuleConnectionAction name={service.name} endpoint={service.connection} />
+                            )}
                             {onProfiles && (
                               <Button
                                 type="button"

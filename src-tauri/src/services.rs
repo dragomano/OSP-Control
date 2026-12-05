@@ -12,7 +12,8 @@ use crate::module_ram::module_processes_ram;
 use crate::module_removal::{RemovedModule, latest_archives};
 use crate::panel_api::{
     Project, Service, active_profile_settings, api_json, classify_module, dat_field, dat_node_map,
-    dat_string_value, module_port, modules_from_api, projects_from_api, read_osp_version, services_from_json,
+    dat_string_value, module_connection, module_port, modules_from_api, projects_from_api, read_osp_version,
+    services_from_json,
 };
 use crate::paths::{external_path, hidden_command, is_valid_module_name, now_iso, resolve_installation};
 
@@ -357,12 +358,14 @@ pub fn service_action(
     let new_status = if action == "stop" { "stopped" } else { "running" };
     let kind = classify_module(&name, None);
     let port = module_port(&name);
+    let connection = module_connection(&name, kind, None);
 
     let mut service = Service {
         name,
         version: "—".into(),
         port,
         profile: None,
+        connection,
         status: new_status.into(),
         detail: format!("svc.detail.{}", kind),
         kind: kind.into(),

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Activity } from 'lucide-react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Services } from '../src/components/pages/Services';
@@ -15,6 +15,16 @@ const service: Service = {
   icon: Activity,
 };
 const t = makeTranslator(embeddedDict('en'), embeddedDict('en'));
+
+// jsdom does not implement native modal methods.
+if (!HTMLDialogElement.prototype.showModal) {
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true;
+    },
+  });
+}
+
 const servicesView = (props: React.ComponentProps<typeof Services>) => (
   <I18nContext.Provider value={{ lang: 'en', t, plural: (key) => key }}>
     <Services {...props} />
@@ -38,6 +48,53 @@ const renderServices = (overrides: Partial<React.ComponentProps<typeof Services>
 };
 
 afterEach(() => cleanup());
+
+describe('Module connection', () => {
+  it('copies the address and Laravel variables from the current connection snapshot', async () => {
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      const current: Service = {
+        ...service,
+        name: 'MySQL-8.4',
+        kind: 'database',
+        profile: 'default',
+        connection: { host: 'MySQL-8.4', port: 3307 },
+      };
+      const { props, rerender } = renderServices({ services: [current] });
+      const name = 'Connection · MySQL-8.4';
+      fireEvent.click(screen.getByRole('button', { name }));
+      const panel = within(screen.getByRole('dialog', { name }));
+      expect(panel.queryByText('default')).not.toBeInTheDocument();
+      fireEvent.click(panel.getByRole('button', { name: 'Copy address' }));
+      expect(writeText).toHaveBeenLastCalledWith('mysql://MySQL-8.4:3307');
+      await waitFor(() => expect(panel.getByRole('status')).toHaveTextContent('Address copied'));
+
+      const updated = { ...current, profile: 'custom', connection: { host: 'MySQL-8.4', port: 3310 } };
+      rerender(servicesView({ ...props, services: [updated] }));
+      fireEvent.click(panel.getByRole('button', { name: 'Copy .env' }));
+      expect(writeText).toHaveBeenLastCalledWith(
+        'DB_CONNECTION=mysql\nDB_HOST=MySQL-8.4\nDB_PORT=3310\nDB_USERNAME=root\nDB_PASSWORD=',
+      );
+      await waitFor(() => expect(panel.getByRole('status')).toHaveTextContent('.env copied'));
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('shows only address copying for a generic endpoint and hides the action without one', () => {
+    const custom: Service = { ...service, name: 'Example', connection: { host: 'Example', port: 4040 } };
+    renderServices({ services: [service, custom] });
+    expect(screen.queryByRole('button', { name: 'Connection · Apache' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Connection · Example' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Connection · Example' }));
+    expect(panel.getByText('Example:4040')).toBeInTheDocument();
+    expect(panel.getByRole('button', { name: 'Copy address' })).toBeVisible();
+    expect(panel.queryByRole('button', { name: 'Copy .env' })).not.toBeInTheDocument();
+  });
+});
 
 describe('Services async actions', () => {
   it('opens profiles from the active name and refreshes the label with the module snapshot', () => {

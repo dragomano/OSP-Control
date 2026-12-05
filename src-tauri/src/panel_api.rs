@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::paths::normalize_project_domain;
+use crate::paths::{is_valid_module_name, normalize_project_domain};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -14,6 +14,8 @@ pub(crate) struct Service {
     pub(crate) port: String,
     #[serde(default)]
     pub(crate) profile: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) connection: Option<ModuleConnection>,
     pub(crate) status: String,
     pub(crate) detail: String,
     pub(crate) kind: String,
@@ -21,6 +23,34 @@ pub(crate) struct Service {
     pub(crate) module_actions: ModuleActions,
     #[serde(default)]
     pub(crate) module_docs: DocumentationLinks,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ModuleConnection {
+    pub(crate) host: String,
+    pub(crate) port: u16,
+}
+
+pub(crate) fn profile_port(value: &str) -> Option<u16> {
+    value.trim().trim_start_matches(':').parse::<u16>().ok().filter(|port| *port > 0)
+}
+
+pub(crate) fn module_connection(
+    name: &str,
+    kind: &str,
+    configured_port: Option<u16>,
+) -> Option<ModuleConnection> {
+    if !is_valid_module_name(name) {
+        return None;
+    }
+    // OSPanel ignores the profile port for its bundled DNS servers.
+    if name.eq_ignore_ascii_case("Bind") || name.eq_ignore_ascii_case("Unbound") {
+        return Some(ModuleConnection { host: "localhost".into(), port: 53 });
+    }
+    // OSPanel's client addresses are module names regardless of the listener IP.
+    // Its documented exceptions (SMTP, DNS and Blackfire) use localhost.
+    let host = if matches!(kind, "mail" | "dns" | "profiler") { "localhost" } else { name };
+    Some(ModuleConnection { host: host.into(), port: configured_port? })
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -211,13 +241,22 @@ fn service_from_dat(name: &str, node: &serde_json::Value) -> Option<Service> {
     let category = text("category");
     let kind = classify_module(name, Some(category.as_str()).filter(|value| !value.is_empty()));
 
-    // Port of the active profile; some modules (Bind) have none — a known default.
     let profile = text("profile");
-    let port = active_profile_settings(node, &profile)
+    let configured_port = selected_profile_settings(node, &profile)
         .and_then(|settings| dat_field(settings, "port"))
-        .map(dat_string_value)
-        .filter(|value| !value.is_empty() && value != "0")
-        .map(|value| format!(":{}", value))
+        .and_then(|field| profile_port(&dat_string_value(field)));
+    let connection = module_connection(name, kind, configured_port);
+
+    let port = connection
+        .as_ref()
+        .map(|connection| format!(":{}", connection.port))
+        .or_else(|| {
+            active_profile_settings(node, &profile)
+                .and_then(|settings| dat_field(settings, "port"))
+                .map(dat_string_value)
+                .filter(|value| !value.is_empty() && value != "0")
+                .map(|value| format!(":{}", value))
+        })
         .unwrap_or_else(|| module_port(name));
 
     let status = match (enabled, handle) {
@@ -235,6 +274,7 @@ fn service_from_dat(name: &str, node: &serde_json::Value) -> Option<Service> {
         version: text("version"),
         port,
         profile: (!profile.is_empty()).then_some(profile),
+        connection,
         status: status.into(),
         detail: format!("svc.detail.{}", kind),
         kind: kind.into(),
@@ -350,9 +390,14 @@ pub(crate) fn active_profile_settings<'a>(
     node: &'a serde_json::Value,
     profile: &str,
 ) -> Option<&'a serde_json::Value> {
-    let profiles = dat_field(node, "profiles")?;
-    let active = if profile.is_empty() { None } else { dat_field(profiles, profile) };
-    active.or_else(|| dat_field(profiles, "default"))
+    selected_profile_settings(node, profile).or_else(|| selected_profile_settings(node, "default"))
+}
+
+fn selected_profile_settings<'a>(
+    node: &'a serde_json::Value,
+    profile: &str,
+) -> Option<&'a serde_json::Value> {
+    dat_field(dat_field(node, "profiles")?, if profile.is_empty() { "default" } else { profile })
 }
 
 #[cfg(test)]
@@ -411,9 +456,13 @@ mod tests {
         let json = serde_json::json!({"_type": "Empty", "_children": [
             module("MySQL-8.0", "MySQL", "8.0.44", true, 1804, "3306"),
             module("Bind", "DNS", "9.17.15", false, -1, "0"),
+            module("Unbound", "DNS", "1.1.0", true, 1805, "5300"),
+            module("ExampleDNS", "DNS", "1.0", false, -1, "0"),
             module("Blackfire", "Blackfire", "2.30.1", false, -1, "8307"),
             // Enabled but no process — the module failed to start.
             module("PHP-8.3", "PHP", "8.3.29", true, -1, "9000"),
+            module("PHP-8.4", "PHP", "8.4.1", true, 1806, "9123"),
+            module("PHP-8.5", "PHP", "8.5.1", false, -1, "0"),
             // The panel returned a malformed enabled value, so the state cannot be trusted.
             {"key": "Incomplete", "value": {"_type": "Empty", "_children": [
                 {"key": "enabled", "value": {"_type": "UString", "_value": "on"}},
@@ -433,8 +482,12 @@ mod tests {
 
         assert_eq!(find("Bind").kind, "dns");
         assert_eq!(find("Bind").status, "stopped");
-        // Port "0" in the profile — the known default is used.
-        assert_eq!(find("Bind").port, ":53");
+        for name in ["Bind", "Unbound"] {
+            let module = find(name);
+            assert_eq!(module.port, ":53");
+            assert_eq!(module.connection, Some(ModuleConnection { host: "localhost".into(), port: 53 }));
+        }
+        assert!(find("ExampleDNS").connection.is_none());
 
         assert_eq!(find("Blackfire").kind, "profiler");
         assert_eq!(find("Blackfire").port, ":8307");
@@ -442,6 +495,10 @@ mod tests {
         assert_eq!(find("PHP-8.3").status, "warning");
         assert_eq!(find("PHP-8.3").detail, "svc.detail.runtime");
         assert_eq!(find("PHP-8.3").port, ":9000");
+        assert_eq!(find("PHP-8.3").connection, Some(ModuleConnection { host: "PHP-8.3".into(), port: 9000 }));
+        assert_eq!(find("PHP-8.4").connection, Some(ModuleConnection { host: "PHP-8.4".into(), port: 9123 }));
+        assert_eq!(find("PHP-8.5").port, ":9000");
+        assert!(find("PHP-8.5").connection.is_none());
 
         assert_eq!(find("Incomplete").status, "unknown");
     }
@@ -455,16 +512,29 @@ mod tests {
             {"key":"profile", "value":{"_value":"development"}},
             {"key":"profiles", "value":{"_children":[
                 {"key":"default", "value":{"_children":[{"key":"port","value":{"_value":"3306"}}]}},
-                {"key":"development", "value":{"_children":[{"key":"port","value":{"_value":"3307"}}]}}
+                {"key":"development", "value":{"_children":[
+                    {"key":"ip","value":{"_value":"127.127.126.23"}},
+                    {"key":"port","value":{"_value":3307}}
+                ]}}
             ]}}
         ]});
         let service = service_from_dat("MySQL-8.4", &node).unwrap();
         assert_eq!(service.profile.as_deref(), Some("development"));
         assert_eq!(service.port, ":3307");
         assert_eq!(service.status, "stopped");
-        assert_eq!(serde_json::to_value(&service).unwrap()["profile"], "development");
+        let payload = serde_json::to_value(&service).unwrap();
+        assert_eq!(payload["profile"], "development");
+        assert_eq!(payload["connection"], serde_json::json!({"host": "MySQL-8.4", "port": 3307}));
+        let smtp = service_from_dat("Mailpit", &node).unwrap().connection.unwrap();
+        assert_eq!(smtp.host, "localhost");
+        assert_eq!(smtp.port, 3307);
+
+        node["_children"][2]["value"]["_value"] = "missing".into();
+        assert!(service_from_dat("MySQL-8.4", &node).unwrap().connection.is_none());
         node["_children"][2]["value"]["_value"] = "".into();
-        assert!(service_from_dat("MySQL-8.4", &node).unwrap().profile.is_none());
+        let service = service_from_dat("MySQL-8.4", &node).unwrap();
+        assert!(service.profile.is_none());
+        assert_eq!(service.connection.unwrap().port, 3306);
         node["_children"].as_array_mut().unwrap().remove(2);
         assert!(service_from_dat("MySQL-8.4", &node).unwrap().profile.is_none());
     }
