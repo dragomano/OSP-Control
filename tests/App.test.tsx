@@ -642,6 +642,7 @@ describe('App (browser mode: adapter serves mocks)', () => {
     });
 
     it('keeps a renamed project when a snapshot still contains the old domain', async () => {
+      const openFolder = vi.spyOn(ospanel, 'openProjectFolder').mockResolvedValue(undefined);
       ospanelMocks.renameProject.mockResolvedValue({
         domain: 'renamed.test',
         path: 'C:\\OSPanel\\home\\renamed.test',
@@ -654,7 +655,7 @@ describe('App (browser mode: adapter serves mocks)', () => {
       const dialog = screen.getByRole('dialog', { name: 'Переименовать домен' });
       fireEvent.change(within(dialog).getByLabelText('Новый домен'), { target: { value: 'renamed.test' } });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Переименовать домен' }));
-      expect(await projectRow('renamed.test')).toHaveTextContent('C:\\OSPanel\\home\\renamed.test');
+      expect(await projectRow('renamed.test')).toBeVisible();
       expect(screen.queryByText('my-shop.test', { selector: 'b' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Перезапустить панель' })).toBeInTheDocument();
       const calls = ospanelMocks.discoverOsPanel.mock.calls.length;
@@ -663,7 +664,10 @@ describe('App (browser mode: adapter serves mocks)', () => {
       await waitFor(() => expect(ospanelMocks.discoverOsPanel.mock.calls.length).toBe(calls + 1));
       await waitFor(() => expect(screen.getByRole('button', { name: 'Синхронизировать' })).toBeEnabled());
       fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Проекты' }));
-      expect(await projectRow('renamed.test')).toHaveTextContent('C:\\OSPanel\\home\\renamed.test');
+      const renamedRow = await projectRow('renamed.test');
+      fireEvent.click(within(renamedRow).getByRole('button', { name: 'Действия' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Открыть папку' }));
+      expect(openFolder).toHaveBeenCalledWith('C:\\OSPanel\\home\\renamed.test');
       expect(screen.queryByText('my-shop.test', { selector: 'b' })).not.toBeInTheDocument();
     });
 

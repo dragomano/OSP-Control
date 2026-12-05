@@ -58,37 +58,121 @@ pub(crate) fn browser_url(url: &str) -> Result<String, CommandError> {
 pub fn open_in_browser(url: String) -> Result<(), CommandError> {
     let url = browser_url(&url)?;
     #[cfg(windows)]
-    {
-        use windows::Win32::System::Com::{
-            COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
-        };
-        use windows::Win32::UI::Shell::{
-            SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
-        };
-        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        use windows::core::{PCWSTR, w};
-
-        let target: Vec<u16> = url.encode_utf16().chain(Some(0)).collect();
-        let mut info = SHELLEXECUTEINFOW {
-            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-            fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
-            lpVerb: w!("open"),
-            lpFile: PCWSTR(target.as_ptr()),
-            nShow: SW_SHOWNORMAL.0,
-            ..Default::default()
-        };
-        // Pass the URL directly to the registered handler, without cmd.exe interpreting it.
-        let initialized =
-            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok();
-        let result = unsafe { ShellExecuteExW(&mut info) };
-        if initialized {
-            unsafe { CoUninitialize() };
-        }
-        result.map_err(|error| spawn_failed(std::io::Error::other(error)))?;
-    }
+    open_with_windows(url.as_ref(), windows::core::w!("open"))?;
     #[cfg(not(windows))]
     Command::new("xdg-open").arg(&url).spawn().map_err(spawn_failed)?;
     Ok(())
+}
+
+#[cfg(windows)]
+fn open_with_windows(target: &std::ffi::OsStr, verb: windows::core::PCWSTR) -> Result<(), CommandError> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
+    use windows::Win32::UI::Shell::{
+        SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::PCWSTR;
+
+    let target: Vec<u16> = target.encode_wide().chain(Some(0)).collect();
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpVerb: verb,
+        lpFile: PCWSTR(target.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    // Pass the target directly to the registered handler, without cmd.exe interpreting it.
+    let initialized =
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok();
+    let result = unsafe { ShellExecuteExW(&mut info) };
+    if initialized {
+        unsafe { CoUninitialize() };
+    }
+    result.map_err(|error| spawn_failed(std::io::Error::other(error)))
+}
+
+pub(crate) fn open_document(path: &Path) -> Result<(), CommandError> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::UI::Shell::AssocIsDangerous;
+        use windows::core::PCWSTR;
+
+        let verb = path.extension().map_or_else(PCWSTR::null, |extension| {
+            let association: Vec<u16> =
+                ".".encode_utf16().chain(extension.encode_wide()).chain(Some(0)).collect();
+            let association = PCWSTR(association.as_ptr());
+            if !unsafe { AssocIsDangerous(association) }.as_bool() {
+                return PCWSTR::null();
+            }
+            let executable = registered_open_executable(association);
+            script_document_verb(executable.as_deref())
+        });
+        open_with_windows(external_path(path).as_os_str(), verb)?;
+    }
+    #[cfg(not(windows))]
+    Command::new("xdg-open").arg(path).spawn().map_err(spawn_failed)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn registered_open_executable(association: windows::core::PCWSTR) -> Option<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::UI::Shell::{ASSOCF_NOTRUNCATE, ASSOCSTR_EXECUTABLE, AssocQueryStringW};
+    use windows::core::{PWSTR, w};
+
+    let mut length = 0;
+    let verb = w!("open");
+    unsafe {
+        AssocQueryStringW(ASSOCF_NOTRUNCATE, ASSOCSTR_EXECUTABLE, association, verb, None, &mut length)
+    }
+    .ok()
+    .ok()?;
+    if length == 0 {
+        return None;
+    }
+    let mut executable = vec![0; length as usize];
+    unsafe {
+        AssocQueryStringW(
+            ASSOCF_NOTRUNCATE,
+            ASSOCSTR_EXECUTABLE,
+            association,
+            verb,
+            Some(PWSTR(executable.as_mut_ptr())),
+            &mut length,
+        )
+    }
+    .ok()
+    .ok()?;
+    let end = executable.iter().position(|&unit| unit == 0)?;
+    Some(PathBuf::from(OsString::from_wide(&executable[..end])))
+}
+
+#[cfg(windows)]
+fn script_document_verb(executable: Option<&Path>) -> windows::core::PCWSTR {
+    use windows::core::w;
+
+    // VS Code and other editors may only register "open" for script extensions.
+    // Permit that verb for known editors; other handlers may execute the script.
+    const EDITORS: &[&str] = &[
+        "Code.exe",
+        "Code - Insiders.exe",
+        "notepad.exe",
+        "notepad++.exe",
+        "phpstorm64.exe",
+        "subl.exe",
+        "zed.exe",
+    ];
+    let is_editor = executable
+        .filter(|path| path.is_absolute())
+        .and_then(Path::file_name)
+        .is_some_and(|name| EDITORS.iter().any(|editor| name.eq_ignore_ascii_case(editor)));
+    if is_editor { w!("open") } else { w!("edit") }
 }
 
 #[tauri::command]
@@ -762,6 +846,22 @@ pub fn open_in_editor(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn script_documents_use_open_with_the_registered_editor() {
+        let editor = Path::new(r"X:\Example\Editors\VS Code\CODE.EXE");
+        let interpreter = Path::new(r"X:\Example\Runtime\php.exe");
+        for (handler, expected) in [
+            (Some(editor), "open"),
+            (Some(interpreter), "edit"),
+            (Some(Path::new("Code.exe")), "edit"),
+            (None, "edit"),
+        ] {
+            let verb = script_document_verb(handler);
+            assert_eq!(unsafe { verb.to_string() }.unwrap(), expected);
+        }
+    }
 
     #[test]
     fn browser_urls_normalize_idns_and_preserve_ports_paths_queries_and_fragments() {

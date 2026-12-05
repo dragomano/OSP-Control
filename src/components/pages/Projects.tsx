@@ -32,6 +32,7 @@ import {
   type OsPanelProject,
   openInBrowser,
   openInEditor,
+  openProjectActivityFile,
   openProjectConsole,
   openProjectEditor,
   openProjectFolder,
@@ -125,6 +126,7 @@ function ProjectsContent({
   tagStorageKey,
 }: ProjectsProps & { tagStorageKey: string }) {
   const { t, lang } = useI18n();
+  const openLabel = t('common.open');
   const [modulesFor, setModulesFor] = useState<OsPanelProject | null>(null);
   const listScroll = useRef(0);
   const openSettings = useCallback((project: OsPanelProject, fromList = true) => {
@@ -575,8 +577,16 @@ function ProjectsContent({
               const projectEditors = mergeProjectEditors(editors, customEditors[project.domain] ?? []);
               const entry = activity[project.domain];
               const modified = activityDate(entry);
+              const lastFile = entry?.lastFile;
               const expanded = expandedProject === project.domain;
               const detailsId = `${activityId}-${project.domain}`;
+              const tls = project.tls ?? (project.ssl ? 'on' : 'off');
+              const tlsLabel = t(
+                tls === 'auto' ? 'projects.sslAuto' : tls === 'on' ? 'projects.sslOn' : 'projects.sslOff',
+              );
+              const tlsActionLabel = t(project.ssl ? 'projects.sslToggleOff' : 'projects.sslToggleOn', {
+                domain: displayDomain,
+              });
               return (
                 <Fragment key={project.domain}>
                   {index === 0 && sort === 'recent' && (
@@ -610,7 +620,7 @@ function ProjectsContent({
                             </Button>
                           </span>
                         </b>
-                        {modified && entry.lastFile ? (
+                        {modified && lastFile && (
                           <Button
                             variant="ghost"
                             type="button"
@@ -631,19 +641,8 @@ function ProjectsContent({
                             )}
                             <ChevronDown size={12} className={expanded ? 'expanded' : ''} />
                           </Button>
-                        ) : (
-                          <span className="project-activity-unavailable">
-                            {t(
-                              !entry && activityLoading
-                                ? 'projects.activityScanning'
-                                : entry?.status === 'empty'
-                                  ? 'projects.activityEmpty'
-                                  : 'projects.activityUnavailable',
-                            )}
-                          </span>
                         )}
                       </div>
-                      <span className="project-activity-path">{project.path}</span>
                     </div>
                     <ProjectTagList
                       domain={displayDomain}
@@ -665,21 +664,13 @@ function ProjectsContent({
                         className={`ssl-toggle ${project.ssl ? 'on' : ''}`}
                         onClick={() => onToggleSsl(project.domain, !project.ssl)}
                         aria-pressed={project.ssl}
-                        title={t(project.ssl ? 'projects.sslToggleOff' : 'projects.sslToggleOn', {
-                          domain: displayDomain,
-                        })}
+                        aria-label={tlsLabel}
+                        title={`${tlsLabel}\n${tlsActionLabel}`}
                       >
-                        {project.ssl ? <ShieldCheck size={13} /> : <ShieldOff size={13} />}
-                        {t(
-                          project.tls === 'on'
-                            ? 'projects.sslOn'
-                            : project.tls === 'auto'
-                              ? 'projects.sslAuto'
-                              : project.tls === 'off'
-                                ? 'projects.sslOff'
-                                : project.ssl
-                                  ? 'projects.sslOn'
-                                  : 'projects.sslOff',
+                        {project.ssl ? (
+                          <ShieldCheck size={13} aria-hidden />
+                        ) : (
+                          <ShieldOff size={13} aria-hidden />
                         )}
                       </BadgeButton>
                     </div>
@@ -689,9 +680,10 @@ function ProjectsContent({
                         type="button"
                         className="secondary-button"
                         onClick={() => void openProject(project)}
+                        aria-label={openLabel}
+                        title={openLabel}
                       >
-                        <ArrowUpRight size={14} />
-                        {t('common.open')}
+                        <ArrowUpRight size={14} aria-hidden />
                       </Button>
                       <RowMenu
                         onOpen={() => loadCustomEditors(project)}
@@ -778,10 +770,21 @@ function ProjectsContent({
                       onClose={() => setEditingTags(null)}
                     />
                   )}
-                  {modified && entry.lastFile && (
+                  {modified && lastFile && (
                     <div className="project-activity-file" id={detailsId} hidden={!expanded}>
                       <span>{t('projects.activityLastFile')}</span>
-                      <code>{entry.lastFile}</code>
+                      <Button
+                        type="button"
+                        variant="link"
+                        className="project-activity-link"
+                        onClick={() =>
+                          void openProjectActivityFile(project.domain, lastFile).catch((error) =>
+                            notify(errorText(t, error, 'projects.toastFileOpenFailed')),
+                          )
+                        }
+                      >
+                        <code>{lastFile}</code>
+                      </Button>
                       {entry.status === 'partial' && (
                         <span className="project-activity-warning">
                           <AlertTriangle size={13} />

@@ -10,7 +10,11 @@ import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i1
 import type { OsPanelProject, ProjectActivity } from '../src/ospanel';
 import { selectOption } from './selectOption';
 
-const mocks = vi.hoisted(() => ({ getProjectActivity: vi.fn(), listEditors: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  getProjectActivity: vi.fn(),
+  listEditors: vi.fn(),
+  openProjectActivityFile: vi.fn(),
+}));
 vi.mock('../src/ospanel', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/ospanel')>()),
   ...mocks,
@@ -37,6 +41,7 @@ beforeEach(() => {
   localStorage.clear();
   mocks.getProjectActivity.mockReset().mockResolvedValue([]);
   mocks.listEditors.mockReset().mockResolvedValue([]);
+  mocks.openProjectActivityFile.mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();
@@ -190,8 +195,12 @@ describe('project activity UI', () => {
     });
     const rows = [...document.querySelectorAll('.project-row')];
     expect(rows[0]).toHaveTextContent('recent.test');
+    expect(rows[0]).not.toHaveTextContent(items[1].path);
     fireEvent.click(recentButton);
-    expect(screen.getByText('recent.test/index.php')).toBeVisible();
+    const fileButton = screen.getByRole('button', { name: 'recent.test/index.php' });
+    expect(fileButton).toBeVisible();
+    fireEvent.click(fileButton);
+    expect(mocks.openProjectActivityFile).toHaveBeenCalledWith('recent.test', 'recent.test/index.php');
     const olderButton = screen.getByRole('button', { name: 'Show the last modified file in older.test' });
     fireEvent.click(olderButton);
     expect(screen.getByText('recent.test/index.php')).not.toBeVisible();
@@ -202,7 +211,7 @@ describe('project activity UI', () => {
     expect(mocks.getProjectActivity).toHaveBeenCalledTimes(1);
   });
 
-  it('distinguishes an empty project from an unavailable directory', async () => {
+  it('leaves activity blank for projects without a file timestamp', async () => {
     const items = [project('empty.test'), project('missing.test')];
     mocks.getProjectActivity.mockResolvedValue(
       items.map((value, index) => ({
@@ -228,9 +237,9 @@ describe('project activity UI', () => {
         />
       </I18nContext.Provider>,
     );
-    expect(await screen.findByText('No files to check')).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Date unknown' })).toBeVisible();
-    expect(screen.getByText('Could not check files')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Date unknown' })).toBeVisible();
+    expect(screen.queryByText('No files to check')).not.toBeInTheDocument();
+    expect(screen.queryByText('Could not check files')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Show the last modified/ })).not.toBeInTheDocument();
   });
 });

@@ -1416,21 +1416,9 @@ button {
   color: var(--muted);
   mask: url("@fortawesome/fontawesome-free/svgs/solid/globe.svg") center / contain no-repeat;
 }
-.project-activity-path {
-  grid-column: 1;
-  grid-row: 2;
-  display: block;
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 9px;
-  overflow-wrap: anywhere;
-}
-.project-last-change,
-.project-activity-unavailable {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-}
 .project-last-change {
+  grid-column: 2;
+  grid-row: 1;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1446,10 +1434,6 @@ button {
 }
 .project-last-change .expanded {
   transform: rotate(180deg);
-}
-.project-activity-unavailable {
-  color: var(--muted);
-  font-size: 9px;
 }
 .project-activity-file {
   display: flex;
@@ -1468,9 +1452,17 @@ button {
 .project-activity-file:last-child {
   border-bottom: 0;
 }
-.project-activity-file code {
-  color: var(--text);
+.project-activity-file .project-activity-link {
+  height: auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  color: var(--accent);
   font-size: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 .project-activity-warning {

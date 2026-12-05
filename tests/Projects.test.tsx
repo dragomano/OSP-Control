@@ -152,7 +152,7 @@ describe('Projects browser opening', () => {
     renderProjects(notify, [idn], onRenamed);
 
     expect(screen.getByRole('button', { name: readable }).closest('b')).toHaveAttribute('title', canonical);
-    expect(screen.getByText(idn.path)).toBeInTheDocument();
+    expect(screen.queryByText(idn.path)).not.toBeInTheDocument();
     expect(
       await screen.findByRole('button', { name: `Show the last modified file in ${readable}` }),
     ).toBeInTheDocument();
@@ -204,7 +204,10 @@ describe('Projects browser opening', () => {
     mocks.openInBrowser.mockResolvedValue(undefined);
 
     renderProjects(notify, [shopProject]);
-    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    const openButton = screen.getByRole('button', { name: 'Open' });
+    expect(openButton).toHaveAttribute('title', 'Open');
+    expect(openButton.textContent).toBe('');
+    fireEvent.click(openButton);
 
     await vi.waitFor(() => expect(mocks.openInBrowser).toHaveBeenCalledWith('https://my-shop.test'));
     expect(notify).toHaveBeenCalledWith('my-shop.test opened in browser');
@@ -280,7 +283,10 @@ describe('Projects filtering', () => {
       </I18nContext.Provider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'TLS on' }));
+    const tlsButton = screen.getByRole('button', { name: 'TLS on' });
+    expect(tlsButton).toHaveAttribute('title', 'TLS on\nDisable TLS certificate for my-shop.test');
+    expect(tlsButton.textContent).toBe('');
+    fireEvent.click(tlsButton);
     expect(onToggleSsl).toHaveBeenCalledWith('my-shop.test', false);
   });
 });

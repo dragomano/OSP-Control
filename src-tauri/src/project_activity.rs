@@ -50,6 +50,37 @@ fn project_directory(root: &Path, domain: &str, projects: &[Project]) -> Result<
     Ok(path)
 }
 
+fn activity_file(directory: &Path, file: &str) -> Result<PathBuf, CommandError> {
+    // Activity paths are project-relative and use forward slashes on every platform.
+    if file.contains(['\\', ':']) || file.split('/').any(|part| matches!(part, "" | "." | "..")) {
+        return Err(CommandError::new("err.accessDenied"));
+    }
+    let path = fs::canonicalize(directory.join(file))
+        .map_err(|_| CommandError::new("err.fileNotFound").with("path", file.to_owned()))?;
+    if !path.starts_with(directory) {
+        return Err(CommandError::new("err.accessDenied"));
+    }
+    if !path.is_file() {
+        return Err(CommandError::new("err.notAFile"));
+    }
+    Ok(path)
+}
+
+#[tauri::command]
+pub async fn open_project_activity_file(
+    domain: String,
+    file: String,
+    custom_path: Option<String>,
+) -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = resolve_installation(custom_path.as_deref())?;
+        let directory = project_directory(&root, &domain, &projects_from_api(&root))?;
+        crate::shell::open_document(&activity_file(&directory, &file)?)
+    })
+    .await
+    .map_err(|error| CommandError::new("err.ioFailed").with("detail", error.to_string()))?
+}
+
 fn project_ignore(root: &Path) -> (Gitignore, bool) {
     let mut builder = GitignoreBuilder::new(root);
     let path = root.join(".gitignore");
@@ -316,7 +347,20 @@ mod tests {
             ssl: false,
             tls: "off".into(),
         };
-        assert_eq!(project_directory(&fixture.0, "external.test", &[registered]).unwrap(), external.0);
+        let directory = project_directory(&fixture.0, "external.test", &[registered]).unwrap();
+        assert_eq!(directory, external.0);
+        external.file(".osp/notes with spaces.md", 100);
+        assert_eq!(
+            activity_file(&directory, ".osp/notes with spaces.md").unwrap(),
+            external.0.join(".osp/notes with spaces.md")
+        );
+        assert!(activity_file(&directory, ".osp").is_err());
+        assert!(activity_file(&directory, ".osp/missing.md").is_err());
+        assert!(activity_file(&directory, "../outside.md").is_err());
+        assert!(
+            activity_file(&directory, &external.0.join(".osp/notes with spaces.md").to_string_lossy())
+                .is_err()
+        );
     }
 
     #[test]
@@ -344,6 +388,7 @@ mod tests {
         let activity = scan_project("fixture.test", &fixture.0);
         assert_eq!(activity.modified_at, Some(100));
         assert_eq!(activity.last_file.as_deref(), Some("inside.php"));
+        assert!(activity_file(&fixture.0, "outside/outside.php").is_err());
         fs::create_dir(fixture.0.join("home")).unwrap();
         let home_link = fixture.0.join("home/escape.test");
         let output = std::process::Command::new("cmd")

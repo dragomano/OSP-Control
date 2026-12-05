@@ -336,6 +336,7 @@ fn main() {
             projects::project_database_for_deletion,
             projects::rename_project,
             project_activity::project_activity,
+            project_activity::open_project_activity_file,
             project_editors::list_project_editors,
             project_editors::open_project_editor,
             shell::list_editors,

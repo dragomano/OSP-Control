@@ -632,6 +632,11 @@ export async function openFileExternally(path: string): Promise<void> {
   throw new Error('err.desktopOnly');
 }
 
+export async function openProjectActivityFile(domain: string, file: string): Promise<void> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  await invoke('open_project_activity_file', { domain, file, ...customPathArgs() });
+}
+
 // Opens the backups/ folder with dumps; the command validates the path itself (within_installation).
 export async function openBackupsFolder(): Promise<void> {
   if (isTauri()) {
