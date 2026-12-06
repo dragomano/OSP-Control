@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { ModuleUpdateAction, ModuleUpdateToolbar, useModuleUpdates } from '../../moduleUpdates';
 import type { RemovedModule } from '../../ospanel';
@@ -29,8 +29,11 @@ import { PageHeader } from '../widgets/PageHeader';
 import { RowMenu } from '../widgets/RowMenu';
 import { StatusDot } from '../widgets/StatusDot';
 
+export const serviceRowId = (name: string) => `service-${name}`;
+
 export function Services({
   services,
+  searchFocus,
   removedModules = [],
   onRemoveModule,
   onRestoreModule,
@@ -47,6 +50,7 @@ export function Services({
   panelOnline = true,
 }: {
   services: Service[];
+  searchFocus?: { id: string };
   removedModules?: RemovedModule[];
   onRemoveModule?: (name: string) => Promise<boolean>;
   onRestoreModule?: (name: string, backupId: string) => Promise<boolean>;
@@ -94,6 +98,23 @@ export function Services({
     })),
     otherGroup,
   ].filter((group) => group.items.length > 0);
+  const searchGroup = searchFocus
+    ? visibleGroups.find(({ items }) =>
+        items.some(({ service }) => serviceRowId(service.name) === searchFocus.id),
+      )?.id
+    : undefined;
+  useLayoutEffect(() => {
+    if (!searchFocus || !searchGroup || document.getElementById(searchFocus.id)) return;
+
+    setFilter((current) => (current === searchGroup ? current : 'all'));
+    setCollapsed((current) => ({ ...current, [searchGroup]: false }));
+    const frame = requestAnimationFrame(() => {
+      const row = document.getElementById(searchFocus.id);
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView?.({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [searchFocus, searchGroup]);
   const selectFilter = (id: 'all' | ServiceGroupId) => {
     setFilter(id);
 
@@ -260,6 +281,8 @@ export function Services({
                     return (
                       <Panel
                         className={`service-row ${busy ? 'busy' : ''}`}
+                        id={serviceRowId(service.name)}
+                        tabIndex={-1}
                         aria-busy={busy}
                         key={service.name}
                       >

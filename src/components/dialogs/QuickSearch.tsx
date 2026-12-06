@@ -23,14 +23,17 @@ import { Button, DialogOverlay, DialogPanel, EmptyState, Input } from '../ui';
 
 type SearchLabel = {
   id: string;
-  titleKey: string;
   sectionKey: string;
   icon: typeof Activity;
   keywordsKey?: string;
+  keywords?: string;
+  aliases?: string[];
 };
 
-export type SearchAction = SearchLabel & { run: () => void };
-type SearchEntry = SearchLabel & { page: Page; settingsTab?: SettingsTab; focusId?: string };
+type LocalizedSearchLabel = SearchLabel & { titleKey: string };
+export type SearchAction = LocalizedSearchLabel & { run: () => void };
+export type NamedSearchAction = SearchLabel & { title: string; run: () => void };
+type SearchEntry = LocalizedSearchLabel & { page: Page; settingsTab?: SettingsTab; focusId?: string };
 
 const pageEntries: SearchEntry[] = [
   ...navItems.map(({ id, icon }) => ({
@@ -86,7 +89,7 @@ const settingsTabs: SearchEntry[] = [
   },
 ];
 
-const settingOptions: (SearchLabel & { settingsTab: SettingsTab })[] = [
+const settingOptions: (LocalizedSearchLabel & { settingsTab: SettingsTab })[] = [
   {
     id: 'settings.connection',
     settingsTab: 'general',
@@ -208,6 +211,7 @@ const settingsEntries: SearchEntry[] = [
 ];
 
 const noActions: SearchAction[] = [];
+const noNamedActions: NamedSearchAction[] = [];
 const normalize = (value: string) => value.trim().toLowerCase().replace(/ё/g, 'е');
 
 export function QuickSearch({
@@ -215,17 +219,19 @@ export function QuickSearch({
   onClose,
   onNavigate,
   actions = noActions,
+  namedActions = noNamedActions,
 }: {
   open: boolean;
   onClose: () => void;
   onNavigate: (page: Page, tab?: SettingsTab, focusId?: string) => void;
   actions?: SearchAction[];
+  namedActions?: NamedSearchAction[];
 }) {
   const { t } = useI18n();
   const { open: openAppUpdates } = useAppUpdates();
   const { check: checkModuleUpdates } = useModuleUpdates();
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
+  const [activeId, setActiveId] = useState<string>();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -260,9 +266,9 @@ export function QuickSearch({
       ...settingsEntries,
       ...allActions.filter((action) => !pageEntries.some((page) => page.titleKey === action.sectionKey)),
     ];
-    const all = catalog.map((entry) => ({
+    const all = [...catalog, ...(normalized ? namedActions : [])].map((entry) => ({
       entry,
-      title: t(entry.titleKey),
+      title: 'title' in entry ? entry.title : t(entry.titleKey),
       section: t(entry.sectionKey),
     }));
 
@@ -272,18 +278,31 @@ export function QuickSearch({
     return all
       .flatMap((result) => {
         const title = normalize(result.title);
-        const keywords = result.entry.keywordsKey ? normalize(t(result.entry.keywordsKey)) : '';
-        const names = `${title} ${keywords}`;
-        const searchable = `${names} ${normalize(result.section)}`;
+        const { aliases = [], keywords = '', keywordsKey } = result.entry;
+        const names = normalize([title, ...aliases, keywords].join(' '));
+        const labels = `${names} ${keywordsKey ? normalize(t(keywordsKey)) : ''}`;
+        const searchable = `${labels} ${normalize(result.section)}`;
         if (!terms.every((term) => searchable.includes(term))) return [];
-        const rank = title === normalized ? 0 : terms.every((term) => names.includes(term)) ? 1 : 2;
+        if ('title' in result.entry && !terms.some((term) => names.includes(term))) return [];
+        const rank =
+          title === normalized
+            ? 0
+            : aliases.some((alias) => normalize(alias) === normalized)
+              ? 1
+              : terms.every((term) => labels.includes(term))
+                ? 2
+                : 3;
         return [{ ...result, rank }];
       })
       .sort((a, b) => a.rank - b.rank);
-  }, [actions, checkModuleUpdates, onNavigate, openAppUpdates, query, t]);
+  }, [actions, checkModuleUpdates, namedActions, onNavigate, openAppUpdates, query, t]);
+  const active = Math.max(
+    0,
+    results.findIndex(({ entry }) => entry.id === activeId),
+  );
 
   const select = useCallback(
-    (entry: SearchAction | SearchEntry) => {
+    (entry: SearchAction | NamedSearchAction | SearchEntry) => {
       onClose();
       if ('run' in entry) entry.run();
       else onNavigate(entry.page, entry.settingsTab, entry.focusId);
@@ -295,7 +314,7 @@ export function QuickSearch({
     if (!open) return;
 
     setQuery('');
-    setActive(0);
+    setActiveId(undefined);
 
     // Focus after mounting — otherwise the browser returns it to the previous element.
     window.setTimeout(() => inputRef.current?.focus(), 0);
@@ -305,14 +324,10 @@ export function QuickSearch({
     if (!open) return;
 
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowDown') {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
-        setActive((index) => Math.min(index + 1, Math.max(results.length - 1, 0)));
-      }
-
-      if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        setActive((index) => Math.max(index - 1, 0));
+        const next = event.key === 'ArrowDown' ? active + 1 : active - 1;
+        setActiveId(results[Math.max(0, Math.min(next, results.length - 1))]?.entry.id);
       }
 
       const otherButton =
@@ -356,7 +371,7 @@ export function QuickSearch({
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
-              setActive(0);
+              setActiveId(undefined);
               if (listRef.current) listRef.current.scrollTop = 0;
             }}
             placeholder={t('search.placeholder')}
@@ -384,8 +399,8 @@ export function QuickSearch({
                 type="button"
                 key={entry.id}
                 className={`quick-search-item ${index === active ? 'active' : ''}`}
-                onMouseEnter={() => setActive(index)}
-                onFocus={() => setActive(index)}
+                onMouseEnter={() => setActiveId(entry.id)}
+                onFocus={() => setActiveId(entry.id)}
                 onClick={() => select(entry)}
               >
                 <span className="quick-search-icon">

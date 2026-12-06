@@ -35,6 +35,7 @@
   "addons.noAddons": "No add-ons found.",
   "addons.noVersions": "No versions to display.",
   "addons.nodeDescription": "Manage Node.js versions through the NVM add-on.",
+  "addons.nodeTitle": "Node.js",
   "addons.primary": "Default version",
   "addons.primaryBadge": "Default",
   "addons.primaryDescription": "Used by projects that inherit the OSPanel setting.",

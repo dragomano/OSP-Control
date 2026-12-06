@@ -2,9 +2,11 @@ import {
   ArrowUpRight,
   ChevronRight,
   CircleHelp,
+  Code2,
   Copy,
   Database,
   FileCode2,
+  FileInput,
   FolderOpen,
   Languages,
   Layers,
@@ -35,11 +37,11 @@ import { AppUpdateButton, AppUpdatesProvider } from './appUpdates';
 import { APP_NAME, APP_VERSION } from './brand';
 import { applyColorTheme, colorThemeId, colorThemeIsLight } from './colorThemes';
 import { ConfirmDialog } from './components/dialogs/ConfirmDialog';
-import { QuickSearch, type SearchAction } from './components/dialogs/QuickSearch';
-import { Addons } from './components/pages/Addons';
+import { type NamedSearchAction, QuickSearch, type SearchAction } from './components/dialogs/QuickSearch';
+import { Addons, type AddonsView } from './components/pages/Addons';
 import { Overview } from './components/pages/Overview';
 import { type ProjectShortcut, Projects } from './components/pages/Projects';
-import { Services } from './components/pages/Services';
+import { Services, serviceRowId } from './components/pages/Services';
 import { Settings } from './components/pages/Settings';
 import {
   iconForService,
@@ -77,6 +79,7 @@ import {
 } from './i18n';
 import { useModuleRamHistory } from './moduleRam';
 import { ModuleUpdatesProvider } from './moduleUpdates';
+import { NODE_PACKAGE_MANAGERS } from './nodePackageManagers';
 import {
   activateModuleProfile,
   askConfirm,
@@ -113,6 +116,8 @@ import {
   waitForPanelReady,
 } from './ospanel';
 import { displayProjectDomain } from './projectDomain';
+import { listProjectStarters } from './projectStarters';
+import { BUILTIN_STARTERS, type StarterEntry, starterText } from './projectTemplates';
 import { patchProjectIni } from './projectWorkspace';
 import { CODE_FONT_KEY, GITHUB_STAR_DISMISSED_KEY, settingsStorage } from './settingsStorage';
 import {
@@ -187,6 +192,27 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
   const [page, setPage] = useState<Page>(initialPage);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState<{ id: string }>();
+  const [searchStarters, setSearchStarters] = useState<StarterEntry[]>([]);
+  const [addonsView, setAddonsView] = useState<AddonsView>('addons');
+  useEffect(() => {
+    if (page !== 'addons') setAddonsView('addons');
+  }, [page]);
+  useEffect(() => {
+    if (!searchOpen) {
+      setSearchStarters([]);
+      return;
+    }
+
+    let active = true;
+    void listProjectStarters()
+      .then((entries) => {
+        if (active) setSearchStarters(entries);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [searchOpen]);
   const [profileService, setProfileService] = useState<Service | null>(null);
   const [menuVisited, setMenuVisited] = useState(false);
   const [backupFilter, setBackupFilter] = useState<BackupFilter>('all');
@@ -1105,6 +1131,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
   const navigateTo = useCallback((nextPage: Page, tab?: SettingsTab, focusId?: string) => {
     if (tab) setSettingsTab(tab);
     if (nextPage === 'backups') setBackupFilter('all');
+    if (nextPage === 'addons') setAddonsView('addons');
     setPage(nextPage);
     setSearchOpen(false);
     setSearchFocus(focusId ? { id: focusId } : undefined);
@@ -1163,7 +1190,8 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
   const searchActions: SearchAction[] = [
     {
       id: 'project.hosts',
-      titleKey: 'hosts.title',
+      titleKey: 'hosts.open',
+      keywordsKey: 'hosts.title',
       sectionKey: 'nav.projects',
       icon: Network,
       run: () => openProjectShortcut({ kind: 'hosts' }),
@@ -1183,6 +1211,27 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
       sectionKey: 'nav.projects',
       icon: Plus,
       run: () => openProjectShortcut({ kind: 'create' }),
+    },
+    {
+      id: 'project.dockerImport',
+      titleKey: 'dockerImport.title',
+      keywords: 'compose.yaml compose.yml docker-compose.yml docker-compose.yaml',
+      sectionKey: 'nav.projects',
+      icon: FileInput,
+      run: () => openProjectShortcut({ kind: 'dockerImport' }),
+    },
+    {
+      id: 'addons.node',
+      titleKey: 'addons.nodeTitle',
+      keywordsKey: 'addons.versions',
+      aliases: ['node', 'nodejs', 'nvm'],
+      keywords: NODE_PACKAGE_MANAGERS.join(' '),
+      sectionKey: 'nav.addons',
+      icon: Code2,
+      run: () => {
+        navigateTo('addons', undefined, 'addons-tab-node');
+        setAddonsView('node');
+      },
     },
     ...(
       [
@@ -1208,6 +1257,38 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
       icon: CircleHelp,
       run: openDocumentation,
     },
+  ];
+
+  const namedSearchActions: NamedSearchAction[] = [
+    ...projects.map(({ domain }) => ({
+      id: `project.${domain}`,
+      title: displayProjectDomain(domain),
+      aliases: [domain],
+      sectionKey: 'nav.projects',
+      icon: FolderOpen,
+      run: () => openProjectSettings(domain),
+    })),
+    ...services.map(({ name, icon }) => ({
+      id: `service.${name}`,
+      title: name,
+      sectionKey: 'nav.services',
+      icon,
+      run: () => navigateTo('services', undefined, serviceRowId(name)),
+    })),
+    ...[...BUILTIN_STARTERS, ...searchStarters.flatMap(({ document }) => (document ? [document] : []))].map(
+      (document) => {
+        const { id, name } = document.manifest;
+        return {
+          id: `starter.${document.builtin ? 'builtin' : 'custom'}.${id}`,
+          title: starterText(name, lang) || id,
+          aliases: [id, ...(typeof name === 'string' ? [name] : Object.values(name))],
+          keywordsKey: 'search.templateKeywords',
+          sectionKey: 'starter.title',
+          icon: Layers,
+          run: () => openProjectShortcut({ kind: 'starter', document }),
+        };
+      },
+    ),
   ];
 
   return (
@@ -1530,6 +1611,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
                 {page === 'services' && (
                   <Services
                     services={services}
+                    searchFocus={searchFocus}
                     removedModules={snapshot?.removedModules}
                     onRemoveModule={
                       isDesktopApp() || import.meta.env.VITE_UI_WORKSHOP === '1' ? changeModule : undefined
@@ -1561,6 +1643,8 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
                 {page === 'addons' && (
                   <Addons
                     notify={notify}
+                    view={addonsView}
+                    onViewChange={setAddonsView}
                     panelOnline={snapshot?.panelRunning}
                     blocked={
                       panelStarting || panelRestarting || moduleUpdating || appUpdating || autostartBusy
@@ -1716,6 +1800,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
               onClose={() => setSearchOpen(false)}
               onNavigate={navigateTo}
               actions={searchActions}
+              namedActions={namedSearchActions}
             />
             <ConfirmDialog />
             {profileService && (

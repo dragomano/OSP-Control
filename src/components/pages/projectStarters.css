@@ -70,6 +70,10 @@ button.starter-card:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
+.starter-card-builtin:focus {
+  border-color: var(--accent);
+}
+
 .starter-card-head {
   display: flex;
   align-items: center;

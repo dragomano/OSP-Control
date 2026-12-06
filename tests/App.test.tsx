@@ -725,13 +725,13 @@ describe('App (browser mode: adapter serves mocks)', () => {
       }
     });
 
-    it('opens the hosts editor from search with Enter and can reopen it after closing', async () => {
+    it.each(['Хосты', 'hosts'])('opens the hosts editor from search for %s', async (query) => {
       render(<App />);
 
       for (let attempt = 0; attempt < 2; attempt += 1) {
         fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
         const input = screen.getByRole('textbox', { name: 'Быстрый поиск' });
-        fireEvent.change(input, { target: { value: 'hosts' } });
+        fireEvent.change(input, { target: { value: query } });
         fireEvent.keyDown(input, { key: 'Enter' });
 
         const editor = await screen.findByRole('dialog', { name: 'Редактор hosts' });
@@ -742,6 +742,80 @@ describe('App (browser mode: adapter serves mocks)', () => {
         fireEvent.click(within(editor).getByText('Закрыть', { selector: 'button' }));
         expect(editor).not.toBeInTheDocument();
       }
+    });
+
+    it('opens and focuses the Node.js tab from another page or from all add-ons', async () => {
+      render(<App />);
+
+      for (const query of ['Node.js', 'nvm']) {
+        fireEvent.click(screen.getByRole('button', { name: 'Быстрый поиск' }));
+        const input = screen.getByRole('textbox', { name: 'Быстрый поиск' });
+        fireEvent.change(input, { target: { value: query } });
+        fireEvent.keyDown(input, { key: 'Enter' });
+
+        const tab = await screen.findByRole('tab', { name: 'Node.js', selected: true });
+        expect(tab).toHaveFocus();
+        expect(screen.getByRole('heading', { name: 'Node.js' })).toBeVisible();
+        fireEvent.click(screen.getByRole('tab', { name: 'Все дополнения' }));
+      }
+    });
+
+    it('jumps to an editable starter and preserves its draft when the user cancels another jump', async () => {
+      const confirm = confirmYes().mockReturnValue(false);
+      render(<App />);
+
+      const findStarter = async (query: string, name: RegExp) => {
+        fireEvent.click(screen.getByRole('button', { name: 'Быстрый поиск' }));
+        const palette = within(screen.getByRole('dialog', { name: 'Быстрый поиск' }));
+        fireEvent.change(palette.getByRole('textbox'), { target: { value: query } });
+        fireEvent.click(await palette.findByRole('button', { name }));
+      };
+      await findStarter('laravel preparation', /Laravel — подготовка/);
+      expect(await screen.findByRole('heading', { name: 'Laravel — подготовка' })).toBeVisible();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Название' }), {
+        target: { value: 'Example draft' },
+      });
+
+      await findStarter('empty project', /Пустой проект/);
+      await waitFor(() => expect(confirm).toHaveBeenCalled());
+      expect(screen.getByRole('heading', { name: 'Example draft' })).toBeVisible();
+
+      confirm.mockReturnValue(true);
+      await findStarter('empty project', /Пустой проект/);
+      const title = await screen.findByText('Пустой проект', { selector: 'b' });
+      expect(title.closest('.starter-card')).toHaveFocus();
+      expect(screen.getByRole('heading', { name: 'Шаблоны проектов' })).toBeVisible();
+    });
+
+    it('opens Docker Compose import with the file field ready', async () => {
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'Быстрый поиск' }));
+      const input = screen.getByRole('textbox', { name: 'Быстрый поиск' });
+      fireEvent.change(input, { target: { value: 'docker-compose.yml' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      const dialog = within(await screen.findByRole('dialog', { name: 'Новый проект' }));
+      expect(await dialog.findByRole('textbox', { name: 'Путь к файлу Compose' })).toBeVisible();
+    });
+
+    it('opens a project by domain and reveals a module hidden by the category filter', async () => {
+      render(<App />);
+      await screen.findByText('my-shop.test');
+      const search = (query: string) => {
+        fireEvent.click(screen.getByRole('button', { name: 'Быстрый поиск' }));
+        const input = screen.getByRole('textbox', { name: 'Быстрый поиск' });
+        fireEvent.change(input, { target: { value: query } });
+        fireEvent.keyDown(input, { key: 'Enter' });
+      };
+      search('my-shop.test');
+      expect(await screen.findByRole('heading', { name: 'my-shop.test' })).toBeVisible();
+
+      fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Модули' }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Веб-серверы\s*1$/ }));
+      expect(screen.queryByRole('heading', { name: 'MySQL' })).not.toBeInTheDocument();
+      search('mysql');
+      const heading = await screen.findByRole('heading', { name: 'MySQL' });
+      await waitFor(() => expect(heading.closest('.service-row')).toHaveFocus());
     });
 
     it('finds the project template editor by its alternate wording and opens it on click', async () => {

@@ -35,6 +35,7 @@
   "addons.noAddons": "Дополнения не найдены.",
   "addons.noVersions": "Нет версий для отображения.",
   "addons.nodeDescription": "Управление версиями Node.js через дополнение NVM.",
+  "addons.nodeTitle": "Node.js",
   "addons.primary": "Основная версия",
   "addons.primaryBadge": "Основная",
   "addons.primaryDescription": "Для проектов с настройкой «Как в OSPanel».",

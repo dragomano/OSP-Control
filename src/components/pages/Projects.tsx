@@ -56,6 +56,7 @@ import {
   tagsForProject,
   writeProjectTags,
 } from '../../projectTags';
+import type { ProjectStarterDocument } from '../../projectTemplates';
 import { CreateProjectDialog } from '../dialogs/CreateProjectDialog';
 import { DockerExportDialog } from '../dialogs/DockerExportDialog';
 import { HostsEditor } from '../dialogs/HostsEditor';
@@ -81,7 +82,8 @@ const ProjectStartersWorkspace = lazy(() =>
 );
 
 export type ProjectShortcut =
-  | { kind: 'hosts' | 'templates' | 'create' }
+  | { kind: 'hosts' | 'templates' | 'create' | 'dockerImport' }
+  | { kind: 'starter'; document: ProjectStarterDocument }
   | { kind: 'settings'; domain: string };
 type EditorState = { dirty: boolean; busy: boolean };
 
@@ -135,7 +137,7 @@ function ProjectsContent({
     if (main) main.scrollTop = 0;
     setModulesFor(project);
   }, []);
-  const [dialog, setDialog] = useState<'create' | 'hosts' | null>(null);
+  const [dialog, setDialog] = useState<'create' | 'hosts' | 'dockerImport' | null>(null);
   const [renameFor, setRenameFor] = useState<OsPanelProject | null>(null);
   const [dockerFor, setDockerFor] = useState<OsPanelProject | null>(null);
   const [sslFilter, setSslFilter] = useState<'all' | 'on' | 'off' | 'auto'>('all');
@@ -143,6 +145,7 @@ function ProjectsContent({
   const [httpEngineFilter, setHttpEngineFilter] = useState('all');
   const [expandedProject, setExpandedProject] = useState<string | null>(null);
   const [startersOpen, setStartersOpen] = useState(false);
+  const [starterShortcut, setStarterShortcut] = useState<Extract<ProjectShortcut, { kind: 'starter' }>>();
   const [startersState, setStartersState] = useState<EditorState>({ dirty: false, busy: false });
   const startersScroll = useRef<number | null>(null);
   const openTemplates = useCallback(() => {
@@ -188,8 +191,12 @@ function ProjectsContent({
         return;
       }
       setStartersOpen(false);
+      setStarterShortcut(undefined);
       startersScroll.current = null;
       openSettings(switchingProject ? project : modulesFor, false);
+    } else if (kind === 'starter') {
+      setStarterShortcut(shortcut);
+      openTemplates();
     } else if (kind === 'templates') openTemplates();
     else setDialog((current) => current ?? kind);
   }, [
@@ -855,12 +862,14 @@ function ProjectsContent({
         <Suspense fallback={<EmptyState className="empty-note">{t('common.loading')}</EmptyState>}>
           <ProjectStartersWorkspace
             notify={notify}
+            shortcut={starterShortcut}
             onStarterCreated={onStarterCreated}
             onStateChange={setStartersState}
             onClose={() => {
               const scroll = startersScroll.current ?? 0;
               startersScroll.current = null;
               setStartersOpen(false);
+              setStarterShortcut(undefined);
               requestAnimationFrame(() => {
                 const main = document.querySelector('.main-content');
                 if (main) main.scrollTop = scroll;
@@ -892,9 +901,10 @@ function ProjectsContent({
         </div>
       )}
       {!modulesFor && !startersOpen && renderList()}
-      {dialog === 'create' && (
+      {(dialog === 'create' || dialog === 'dockerImport') && (
         <CreateProjectDialog
           notify={notify}
+          startWithDockerImport={dialog === 'dockerImport'}
           onCreated={onProjectCreated}
           onConfigure={
             modulesFor || startersOpen

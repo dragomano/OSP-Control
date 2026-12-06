@@ -30,8 +30,8 @@ import { toggleNodePackageManager, useNodePackageManagers } from '../widgets/Nod
 import { PageHeader } from '../widgets/PageHeader';
 import './addons.css';
 
-const node = { name: 'Node.js', manager: 'NVM' };
 const views = ['addons', 'node'] as const;
+export type AddonsView = (typeof views)[number];
 const actionIcons = {
   install: Download,
   update: CircleArrowUp,
@@ -39,7 +39,7 @@ const actionIcons = {
   remove: Trash2,
 };
 const compareVersions = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
-const isNvm = (name: string) => name.toUpperCase() === node.manager;
+const isNvm = (name: string) => name.toUpperCase() === 'NVM';
 
 function versionRows(installed: string[], catalog: NodeRelease[]) {
   const grouped = new Map<number, string[]>();
@@ -66,11 +66,15 @@ function versionRows(installed: string[], catalog: NodeRelease[]) {
 
 export function Addons({
   notify,
+  view,
+  onViewChange,
   blocked,
   panelOnline,
   onPanelChange,
 }: {
   notify: Notify;
+  view: AddonsView;
+  onViewChange: (view: AddonsView) => void;
   blocked?: boolean;
   panelOnline?: boolean;
   onPanelChange?: () => void;
@@ -78,8 +82,8 @@ export function Addons({
   const i18n = useI18n();
   const { t } = i18n;
   const openFolderLabel = t('common.openFolder');
-  const [view, setView] = useState<(typeof views)[number]>('addons');
-  const tabId = useId();
+  const nodeTitle = t('addons.nodeTitle');
+  const tabId = 'addons-tab';
   const tabsRef = useRef<HTMLDivElement>(null);
   const [inventory, setInventory] = useState<AddonsState | null>(null);
   const [catalog, setCatalog] = useState<NodeRelease[]>([]);
@@ -198,7 +202,7 @@ export function Addons({
     <div className="addons-page">
       <PageHeader
         eyebrow={t('nav.workspace')}
-        heading={isNode ? node.name : t('nav.addons')}
+        heading={isNode ? nodeTitle : t('nav.addons')}
         description={t(isNode ? 'addons.nodeDescription' : 'addons.description')}
         action={
           <Button
@@ -226,7 +230,7 @@ export function Addons({
             aria-selected={view === key}
             tabIndex={view === key ? 0 : -1}
             className={view === key ? 'selected' : undefined}
-            onClick={() => setView(key)}
+            onClick={() => onViewChange(key)}
             onKeyDown={(event) => {
               const target =
                 event.key === 'Home'
@@ -238,7 +242,7 @@ export function Addons({
                       : -1;
               if (target < 0) return;
               event.preventDefault();
-              setView(views[target]);
+              onViewChange(views[target]);
               tabsRef.current?.querySelectorAll('button')[target]?.focus();
             }}
           >
@@ -247,7 +251,7 @@ export function Addons({
             ) : (
               <Puzzle size={15} aria-hidden="true" />
             )}
-            {key === 'node' ? node.name : t('addons.all')}
+            {key === 'node' ? nodeTitle : t('addons.all')}
           </Tab>
         ))}
       </Tabs>
@@ -370,7 +374,7 @@ export function Addons({
                     {isNodeAddon ? <span className="addon-node-icon" /> : <Package size={19} />}
                   </div>
                   <div>
-                    <strong>{isNodeAddon ? `${node.name} (${node.manager})` : name}</strong>
+                    <strong>{isNodeAddon ? `${nodeTitle} (NVM)` : name}</strong>
                     {version && (
                       <small>
                         <code>{version}</code>
@@ -383,7 +387,7 @@ export function Addons({
                         type="button"
                         variant="primary"
                         className="primary-button"
-                        onClick={() => setView('node')}
+                        onClick={() => onViewChange('node')}
                       >
                         <Settings2 size={15} aria-hidden="true" />
                         {t('addons.manage')}

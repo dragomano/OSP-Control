@@ -10,7 +10,7 @@ import {
   Save,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
 import { askConfirm } from '../../ospanel';
 import {
@@ -91,11 +91,13 @@ const TOKENS: [string, string][] = [
 
 export function ProjectStartersWorkspace({
   notify,
+  shortcut,
   onClose,
   onStarterCreated,
   onStateChange,
 }: {
   notify: Notify;
+  shortcut?: { document: ProjectStarterDocument };
   onClose: () => void;
   onStarterCreated?: () => void;
   onStateChange?: (state: { dirty: boolean; busy: boolean }) => void;
@@ -103,6 +105,9 @@ export function ProjectStartersWorkspace({
   const { t, lang } = useI18n();
   const [entries, setEntries] = useState<StarterEntry[]>([]);
   const [draft, setDraft] = useState<ProjectStarterDocument | null>(null);
+  const [builtinTarget, setBuiltinTarget] = useState<{ id: string }>();
+  const builtinCard = useRef<HTMLDivElement>(null);
+  const lastShortcut = useRef<typeof shortcut>(undefined);
   const [original, setOriginal] = useState('');
   const [tab, setTab] = useState<Tab>('general');
   const [installSection, setInstallSection] = useState<InstallSection>('texts');
@@ -149,19 +154,40 @@ export function ProjectStartersWorkspace({
   useEffect(() => {
     void refresh().catch((e) => notify(errorText(t, e, 'err.projectTemplateInvalid')));
   }, []);
-  const discard = async () => !dirty || (await askConfirm(t('starter.discard'), t('starter.title')));
-  const select = async (doc: ProjectStarterDocument) => {
-    if (busy || !(await discard())) return;
-    const next = structuredClone(doc);
-    setDraft(next);
-    setOriginal(JSON.stringify(next));
-    setJson(JSON.stringify(next.manifest, null, 2));
-    setJsonInvalid(false);
-    setObjects({});
-    setTab('general');
-    setInstallSection('texts');
-    setFile(Object.keys(next.assets).find((p) => p.startsWith('files/')) ?? '');
-  };
+  const discard = useCallback(
+    async () => !dirty || (await askConfirm(t('starter.discard'), t('starter.title'))),
+    [dirty, t],
+  );
+  const select = useCallback(
+    async (doc: ProjectStarterDocument) => {
+      if (busy || !(await discard())) return;
+      if (doc.builtin) {
+        setDraft(null);
+        setBuiltinTarget({ id: doc.manifest.id });
+        return;
+      }
+      const next = structuredClone(doc);
+      setDraft(next);
+      setOriginal(JSON.stringify(next));
+      setJson(JSON.stringify(next.manifest, null, 2));
+      setJsonInvalid(false);
+      setObjects({});
+      setTab('general');
+      setInstallSection('texts');
+      setFile(Object.keys(next.assets).find((p) => p.startsWith('files/')) ?? '');
+    },
+    [busy, discard],
+  );
+  useEffect(() => {
+    if (!shortcut || lastShortcut.current === shortcut) return;
+    lastShortcut.current = shortcut;
+    void select(shortcut.document);
+  }, [select, shortcut]);
+  useLayoutEffect(() => {
+    if (!builtinTarget) return;
+    builtinCard.current?.focus({ preventScroll: true });
+    builtinCard.current?.scrollIntoView?.({ block: 'center' });
+  }, [builtinTarget]);
   const change = (patch: Partial<ProjectStarterDocument['manifest']>) => {
     if (!draft) return;
     const next = { ...draft, manifest: { ...draft.manifest, ...patch } };
@@ -244,7 +270,13 @@ export function ProjectStartersWorkspace({
       <h3>{t('starter.builtin')}</h3>
       <div className="starter-grid">
         {BUILTIN_STARTERS.map((doc) => (
-          <Panel layout="column" key={doc.manifest.id} className="starter-card starter-card-builtin">
+          <Panel
+            layout="column"
+            key={doc.manifest.id}
+            className="starter-card starter-card-builtin"
+            tabIndex={-1}
+            ref={doc.manifest.id === builtinTarget?.id ? builtinCard : undefined}
+          >
             <span className="starter-card-head">
               <Lock size={14} />
               <b>{starterText(doc.manifest.name, lang)}</b>

@@ -35,6 +35,7 @@
   "addons.noAddons": "No se encontraron complementos.",
   "addons.noVersions": "No hay versiones para mostrar.",
   "addons.nodeDescription": "Gestiona las versiones de Node.js con el complemento NVM.",
+  "addons.nodeTitle": "Node.js",
   "addons.primary": "Versión predeterminada",
   "addons.primaryBadge": "Predeterminada",
   "addons.primaryDescription": "Para los proyectos que heredan la configuración de OSPanel.",

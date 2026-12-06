@@ -108,6 +108,7 @@ function preferredDatabaseEngine(template: ProjectTemplate, engines: string[]): 
 
 export function CreateProjectDialog({
   notify,
+  startWithDockerImport = false,
   onCreated,
   onConfigure,
   onRestartPanel,
@@ -115,6 +116,7 @@ export function CreateProjectDialog({
   onManageTemplates,
 }: {
   notify: Notify;
+  startWithDockerImport?: boolean;
   onCreated: (created: CreatedProject) => void;
   onConfigure?: (created: CreatedProject) => void;
   onRestartPanel: () => void;
@@ -124,7 +126,9 @@ export function CreateProjectDialog({
   const { t, lang } = useI18n();
   const [options, setOptions] = useState<ProjectModuleOptions | null>(null);
   const [domain, setDomain] = useState('');
-  const [templateId, setTemplateId] = useState<ProjectTemplateId>(DEFAULT_TEMPLATE_ID);
+  const [templateId, setTemplateId] = useState<ProjectTemplateId>(
+    startWithDockerImport ? DOCKER_IMPORT : DEFAULT_TEMPLATE_ID,
+  );
   const importing = templateId === DOCKER_IMPORT;
   const composePathId = useId();
   const [composeFile, setComposeFile] = useState({ path: '', source: '', delay: 0 });

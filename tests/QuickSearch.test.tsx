@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Layers } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { QuickSearch } from '../src/components/dialogs/QuickSearch';
+import { type NamedSearchAction, QuickSearch } from '../src/components/dialogs/QuickSearch';
 import type { Page, SettingsTab } from '../src/components/shared';
 import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i18n';
 
@@ -15,18 +16,18 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('QuickSearch', () => {
-  const setup = (open: boolean) => {
+  const setup = (open: boolean, namedActions?: NamedSearchAction[]) => {
     const onClose = vi.fn();
     const onNavigate = vi.fn<(page: Page, tab?: SettingsTab, focusId?: string) => void>();
     const view = render(
       <I18nContext.Provider value={{ lang: 'en', t, plural }}>
-        <QuickSearch open={open} onClose={onClose} onNavigate={onNavigate} />
+        <QuickSearch open={open} onClose={onClose} onNavigate={onNavigate} namedActions={namedActions} />
       </I18nContext.Provider>,
     );
     const rerender = (next: boolean) =>
       view.rerender(
         <I18nContext.Provider value={{ lang: 'en', t, plural }}>
-          <QuickSearch open={next} onClose={onClose} onNavigate={onNavigate} />
+          <QuickSearch open={next} onClose={onClose} onNavigate={onNavigate} namedActions={namedActions} />
         </I18nContext.Provider>,
       );
     return { onClose, onNavigate, rerender };
@@ -88,6 +89,34 @@ describe('QuickSearch', () => {
     const last = items().length - 1;
     for (let i = 0; i <= last + 1; i += 1) fireEvent.keyDown(document, { key: 'ArrowDown' });
     expect(items()[last]).toHaveClass('active');
+  });
+
+  it('ranks an exact starter ID ahead of a partial project domain match', () => {
+    const openProject = vi.fn();
+    const openStarter = vi.fn();
+    setup(true, [
+      {
+        id: 'project.example.test',
+        title: 'example.test',
+        sectionKey: 'nav.projects',
+        icon: Layers,
+        run: openProject,
+      },
+      {
+        id: 'starter.example',
+        title: 'Example starter',
+        aliases: ['example'],
+        sectionKey: 'starter.title',
+        icon: Layers,
+        run: openStarter,
+      },
+    ]);
+
+    const input = screen.getByRole('textbox', { name: 'Quick search' });
+    fireEvent.change(input, { target: { value: 'example' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(openStarter).toHaveBeenCalledOnce();
+    expect(openProject).not.toHaveBeenCalled();
   });
 
   it('navigates on Enter to the active entry, including its settings tab', () => {

@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppView } from '../src/App';
 import { ConfirmDialog } from '../src/components/dialogs/ConfirmDialog';
-import { Addons } from '../src/components/pages/Addons';
+import { Addons, type AddonsView } from '../src/components/pages/Addons';
 import {
   checkModuleUpdates,
   deleteBackup,
@@ -67,12 +68,17 @@ afterEach(() => {
   demoStorage.removeItem('workshop-test');
 });
 
+function DemoAddons() {
+  const [view, setView] = useState<AddonsView>('addons');
+  return <Addons notify={vi.fn()} view={view} onViewChange={setView} />;
+}
+
 function renderAddons() {
   const dict = { ...embeddedDict('en'), ...en };
   const t = makeTranslator(dict, dict);
   return render(
     <I18nContext.Provider value={{ lang: 'en', t, plural: makePlural(t, 'en', dict) }}>
-      <Addons notify={vi.fn()} />
+      <DemoAddons />
       <ConfirmDialog />
     </I18nContext.Provider>,
   );
