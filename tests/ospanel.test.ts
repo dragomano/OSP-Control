@@ -29,6 +29,7 @@ import {
   openProjectFolder,
   panelOnline,
   persistOsPanelPath,
+  pickOsPanelDirectory,
   previewProjectDocker,
   readProjectFile,
   readProjectWorkspace,
@@ -75,6 +76,14 @@ describe('adapter in browser mode (mocks, no Tauri)', () => {
     vi.mocked(window.open).mockReturnValueOnce(null);
 
     await expect(openInBrowser('https://my-shop.test')).rejects.toThrow('err.popupBlocked');
+  });
+
+  it('resolves without a folder when the browser directory picker is cancelled', async () => {
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      this.dispatchEvent(new Event('cancel'));
+    });
+
+    await expect(pickOsPanelDirectory()).resolves.toBeNull();
   });
 
   it('discoverOsPanel returns the mock snapshot and applies the custom path', async () => {

@@ -12,19 +12,30 @@ use std::{
 };
 
 use serde::Serialize;
+use tauri::ipc::Channel;
 
 use crate::{
+    composer_installer::{self, Codes},
     error::{CommandError, spawn_failed},
-    node_package_manager::{PackageManager, Runner, effective_engine, preference},
+    node_package_manager::{self, PackageManager, Runner, effective_engine},
     panel_api::{dat_field, dat_string_value, parse_osp_json},
     paths::{external_path, hidden_command, normalize_project_domain, resolve_installation},
     project_starters::{self, NodeAction, NodeTools},
-    project_workspace::{base, child, read, sections_at},
+    project_workspace::{base, child, manifest_directory, read, sections_at},
     starter_install::chain_dir,
 };
 
 const MAX_OUTPUT_BYTES: usize = 256 * 1024;
 static NODE_ACTION_RUNS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+static COMPOSER_UPDATES: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+const COMPOSER_UPDATE_CODES: Codes = Codes {
+    install: "err.composerUpdateFailed",
+    timeout: "err.composerUpdateTimeout",
+    environment: "err.installEnvironment",
+    conflict: "err.projectWorkspaceConflict",
+    not_prepared: "err.projectWorkspaceInvalid",
+    recovery: "err.projectWorkspaceInvalid",
+};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -232,6 +243,118 @@ pub(crate) fn node_package(dir: &Path) -> Option<serde_json::Value> {
     serde_json::from_str(&package).ok()
 }
 
+fn composer_update_command(
+    root: &Path,
+    base: &Path,
+    domain: &str,
+) -> Result<(PathBuf, Command), CommandError> {
+    let sections = sections_at(base)?;
+    let settings = sections.get(domain);
+    let package = manifest_directory(root, base, settings, "composer.json").ok_or_else(invalid)?;
+    let selected = settings
+        .and_then(|values| values.get("php_engine"))
+        .map(String::as_str)
+        .filter(|value| !matches!(*value, "" | "auto"));
+    let engines = crate::projects::scan_module_options(root).php_engines;
+    let php = match selected {
+        Some(engine) => engines.into_iter().find(|candidate| candidate == engine),
+        None => {
+            let global = crate::projects::read_global_project_engines(root)
+                .map(|settings| settings.php_engine)
+                .unwrap_or_default();
+            crate::project_templates::preferred(&engines, &global)
+        }
+    }
+    .ok_or_else(|| CommandError::new("err.projectTemplateModule").with("module", "PHP"))?;
+    let command = composer_installer::composer_in_project(
+        &COMPOSER_UPDATE_CODES,
+        root,
+        &php,
+        &package,
+        &["update", "--no-interaction", "--prefer-dist", "--no-progress"],
+    )?;
+    Ok((package, command))
+}
+
+#[tauri::command]
+pub(crate) async fn update_project_composer_dependencies(
+    domain: String,
+    base_dir: String,
+    custom_path: Option<String>,
+    on_progress: Channel<composer_installer::Progress>,
+) -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let domain = normalize_project_domain(&domain)?;
+        let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+        let project = base(&root, &domain, &base_dir)?;
+        let (dir, mut command) = composer_update_command(&root, &project, &domain)?;
+        if !COMPOSER_UPDATES.lock().unwrap_or_else(|error| error.into_inner()).insert(dir.clone()) {
+            return Err(CommandError::new("err.composerUpdateBusy"));
+        }
+        let result = composer_installer::run(&COMPOSER_UPDATE_CODES, &mut command, &on_progress);
+        COMPOSER_UPDATES.lock().unwrap_or_else(|error| error.into_inner()).remove(&dir);
+        result
+    })
+    .await
+    .map_err(|_| CommandError::new("err.composerUpdateFailed"))?
+}
+
+fn with_node_action(
+    dir: &Path,
+    run: impl FnOnce() -> Result<ProjectTaskResult, CommandError>,
+) -> Result<ProjectTaskResult, CommandError> {
+    let failed = || CommandError::new("err.taskRunFailed");
+    if !NODE_ACTION_RUNS.lock().map_err(|_| failed())?.insert(dir.to_path_buf()) {
+        return Err(failed());
+    }
+    let result = run();
+    NODE_ACTION_RUNS.lock().map_err(|_| failed())?.remove(dir);
+    result
+}
+
+fn project_node_action_command(
+    root: &Path,
+    project: &Path,
+    domain: &str,
+    script: Option<&str>,
+) -> Result<(PathBuf, Command), CommandError> {
+    let sections = sections_at(project)?;
+    let settings = sections.get(domain);
+    let dir = manifest_directory(root, project, settings, "package.json").ok_or_else(invalid)?;
+    let manager = node_package_manager::project_manager(project, &dir)?;
+    let engine = node_package_manager::project_engine(root, settings)?;
+    let runner = Runner::resolve(root, &engine, manager)?;
+    let command = if let Some(script) = script {
+        if !node_package_manager::project_scripts(&dir).iter().any(|name| name == script) {
+            return Err(CommandError::new("err.projectNodeScriptUnavailable"));
+        }
+        runner.script_command(&dir, false, &[], script)?
+    } else {
+        let mut command = runner.command(&dir, false, &[])?;
+        command.args(runner.update_args(&dir)?);
+        command
+    };
+    Ok((dir, command))
+}
+
+#[tauri::command]
+pub(crate) async fn run_project_node_action(
+    domain: String,
+    base_dir: String,
+    script: Option<String>,
+    custom_path: Option<String>,
+) -> Result<ProjectTaskResult, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let domain = normalize_project_domain(&domain)?;
+        let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+        let project = base(&root, &domain, &base_dir)?;
+        let (dir, mut command) = project_node_action_command(&root, &project, &domain, script.as_deref())?;
+        with_node_action(&dir, || capture(&mut command, Some(MAX_OUTPUT_BYTES)))
+    })
+    .await
+    .map_err(|_| CommandError::new("err.taskRunFailed"))?
+}
+
 fn matches_node_tools(dir: &Path, package: &serde_json::Value, tools: &NodeTools) -> bool {
     ["devDependencies", "dependencies"].iter().any(|key| package[key][&tools.dependency].is_string())
         && tools.actions.iter().all(|action| package["scripts"][&action.script].is_string())
@@ -289,21 +412,15 @@ fn replace_node_modules(
 }
 
 fn run_node_action(
-    root: &Path,
     dir: &Path,
-    domain: &str,
     tools: &NodeTools,
     action: Option<&NodeAction>,
+    runner: &Runner,
 ) -> Result<ProjectTaskResult, CommandError> {
     if let Some(path) = action.and_then(|action| action.output_dir.as_ref()) {
         // A build may clear this directory before writing its output.
         chain_dir(dir, path)?;
     }
-    let engine = effective_engine(root, dir, domain)?;
-    if tools.version(&engine).is_none() {
-        return Err(tools.runtime_required());
-    }
-    let runner = Runner::resolve(root, &engine, preference(dir)?.unwrap_or(PackageManager::Npm))?;
     let bin = child(&child(dir, "node_modules")?, ".bin")?;
     let installed = (runner.manager == PackageManager::Yarn && child(dir, ".pnp.cjs")?.is_file())
         || ["cmd", "exe", "bunx"].iter().any(|suffix| {
@@ -328,14 +445,7 @@ fn run_node_action(
         }
     }
     if let Some(action) = action.filter(|action| action.console) {
-        let mut console = runner.script_command(dir, true, &[], &action.script)?;
-        // Closing the console stops the task and its child processes.
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            console.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
-        }
-        console.spawn().map_err(spawn_failed)?;
+        runner.script_console(dir, &action.script)?.spawn().map_err(spawn_failed)?;
     } else {
         let mut command = match action {
             Some(action) => runner.script_command(dir, false, &[], &action.script)?,
@@ -362,10 +472,12 @@ pub(crate) async fn run_starter_node_action(
     custom_path: Option<String>,
 ) -> Result<ProjectTaskResult, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let failed = || CommandError::new("err.taskRunFailed");
         let domain = normalize_project_domain(&domain)?;
         let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
-        let dir = base(&root, &domain, &base_dir)?;
+        let project = base(&root, &domain, &base_dir)?;
+        let sections = sections_at(&project)?;
+        let dir =
+            manifest_directory(&root, &project, sections.get(&domain), "package.json").ok_or_else(invalid)?;
         let tools = project_starters::project_node_tools().remove(&starter_id).ok_or_else(invalid)?;
         let package = node_package(&dir).ok_or_else(invalid)?;
         if !matches_node_tools(&dir, &package, &tools) {
@@ -374,12 +486,13 @@ pub(crate) async fn run_starter_node_action(
         let action = action_id
             .map(|id| tools.actions.iter().find(|action| action.id == id).ok_or_else(invalid))
             .transpose()?;
-        if !NODE_ACTION_RUNS.lock().map_err(|_| failed())?.insert(dir.clone()) {
-            return Err(failed());
+        let engine = effective_engine(&root, &project, &domain)?;
+        if tools.version(&engine).is_none() {
+            return Err(tools.runtime_required());
         }
-        let result = run_node_action(&root, &dir, &domain, &tools, action);
-        NODE_ACTION_RUNS.lock().map_err(|_| failed())?.remove(&dir);
-        result
+        let manager = node_package_manager::project_manager(&project, &dir)?;
+        let runner = Runner::resolve(&root, &engine, manager)?;
+        with_node_action(&dir, || run_node_action(&dir, &tools, action, &runner))
     })
     .await
     .map_err(|_| CommandError::new("err.taskRunFailed"))?
@@ -388,6 +501,51 @@ pub(crate) async fn run_starter_node_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uses_the_manifest_directories_for_build_and_dependency_updates() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("osp-manifest-actions-{}-{nonce}", std::process::id()));
+        for (file, contents) in [
+            (
+                "home/sample.test/.osp/project.ini",
+                "[sample.test]\nproject_root={base_dir}/source/node\nweb_root={base_dir}/source/php/public\nphp_engine=PHP-8.3\nnode_engine=Node-24.0.0",
+            ),
+            ("home/sample.test/source/node/package.json", r#"{"scripts":{"build":"node build.js"}}"#),
+            ("home/sample.test/source/php/composer.json", "{}"),
+            ("home/sample.test/source/php/public/index.php", "<?php"),
+            ("addons/NVM/nvm.exe", ""),
+            ("addons/NVM/v24.0.0/node.exe", ""),
+            ("addons/NVM/v24.0.0/node_modules/npm/bin/npm-cli.js", ""),
+            ("modules/PHP-8.3/php.exe", ""),
+            ("modules/PHP-8.3/php.ini", ""),
+            ("config/PHP-8.3/module.ini", "[main]\nprofile=default"),
+            ("data/PHP-8.3/default/composer/composer.phar", ""),
+        ] {
+            let file = root.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, contents).unwrap();
+        }
+        let root = fs::canonicalize(root).unwrap();
+        let project = root.join("home/sample.test");
+        let domain = "sample.test";
+        let (package, build) = project_node_action_command(&root, &project, domain, Some("build")).unwrap();
+        assert_eq!(package, project.join("source/node"));
+        assert_eq!(build.get_current_dir(), Some(external_path(&package).as_path()));
+        assert!(build.get_args().any(|arg| arg == "build"));
+        assert_eq!(
+            project_node_action_command(&root, &project, domain, Some("missing")).unwrap_err().code,
+            "err.projectNodeScriptUnavailable",
+        );
+        let (package, node_update) = project_node_action_command(&root, &project, domain, None).unwrap();
+        assert_eq!(node_update.get_current_dir(), Some(external_path(&package).as_path()));
+        assert!(node_update.get_args().any(|arg| arg == "update"));
+        let (package, composer) = composer_update_command(&root, &project, domain).unwrap();
+        assert_eq!(package, project.join("source/php"));
+        assert_eq!(composer.get_current_dir(), Some(external_path(&package).as_path()));
+        assert!(composer.get_args().any(|arg| arg == "update"));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn rejects_empty_and_multiline_commands_before_launch() {

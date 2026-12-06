@@ -18,6 +18,10 @@ export type ProjectWorkspace = {
   siteUrl?: string | null;
   nodeStarterId?: string | null;
   nodePackageManager?: NodePackageManager | null;
+  hasPackageJson?: boolean;
+  hasComposerJson?: boolean;
+  nodeScripts?: string[];
+  nodeDefaultPackageManager?: NodePackageManager | null;
 };
 export type ProjectFileSave = { content: string; backupPath: string | null };
 export type ProjectDomainSettings = { domain: string; values: Record<string, string> };

@@ -139,20 +139,17 @@ describe('Node scaffold package manager', () => {
   if (!viteInstall?.nodeScaffold) throw new Error('Expected a bundled node scaffold');
   const install = { ...viteInstall, button: 'Set up example' };
 
-  it('uses available npm for a starter with no saved manager and saves it when installation starts', async () => {
-    vi.mocked(saveProjectNodePackageManager).mockImplementation(async () => {
-      expect(installProjectStarter).not.toHaveBeenCalled();
-    });
+  it('uses available npm for a starter without saving an automatic choice', async () => {
     vi.mocked(installProjectStarter).mockResolvedValue({
       backupPath: 'C:/OSPanel/backups/starters/site.test',
     });
     const { onInstalled } = setup(false, 'example-ui', undefined, install, ['npm', 'pnpm']);
-    expect(screen.getByRole('combobox', { name: 'Package manager' })).toHaveValue('npm');
+    expect(screen.getByRole('combobox', { name: 'Package manager' })).toHaveDisplayValue('npm (default)');
     expect(saveProjectNodePackageManager).not.toHaveBeenCalled();
 
     await clickInstall('Set up example');
     await waitFor(() => expect(onInstalled).toHaveBeenCalled());
-    expect(saveProjectNodePackageManager).toHaveBeenCalledExactlyOnceWith(project, 'npm');
+    expect(saveProjectNodePackageManager).not.toHaveBeenCalled();
     expect(installProjectStarter).toHaveBeenCalledWith(
       project,
       'example-ui',

@@ -62,6 +62,14 @@
 .workspace-project-actions .tasks-run {
   margin-top: 12px;
 }
+.workspace-package-scripts {
+  margin-top: 12px;
+}
+.workspace-package-scripts select {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
 .workspace-node-manager {
   display: grid;
   gap: 6px;
@@ -295,4 +303,10 @@
   .workspace-domain-select {
     flex-wrap: wrap;
   }
+}
+.workspace-project-actions .project-app-output {
+  max-height: 220px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }

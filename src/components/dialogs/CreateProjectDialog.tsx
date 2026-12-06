@@ -1,13 +1,22 @@
-import { Copy, FileCode2, RefreshCw, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Copy, FileCode2, FolderOpen, RefreshCw, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
 import {
   type CreatedProject,
+  cancelDockerImport,
   createProject,
+  type DockerImportPreview,
+  type DockerImportProgress,
   type GlobalProjectEngines,
   getGlobalProjectEngines,
   getProjectModuleOptions,
+  type ImportedDockerProject,
+  importDockerProject,
   type ProjectModuleOptions,
+  pickDockerComposeFile,
+  pickOsPanelDirectory,
+  previewDockerImport,
+  restoreDockerDependencies,
 } from '../../ospanel';
 import {
   defaultDatabaseUser,
@@ -33,7 +42,7 @@ import {
   starterTemplate,
   starterText,
 } from '../../projectTemplates';
-import { copyText, type Notify, statusLabel, useDismiss } from '../shared';
+import { copyText, formatSize, type Notify, statusLabel, useDismiss } from '../shared';
 import {
   Actions,
   Button,
@@ -49,9 +58,17 @@ import {
 } from '../ui';
 import { MenuSelect } from '../widgets/MenuSelect';
 import { PathText } from '../widgets/PathText';
+import {
+  ProjectApplicationButton,
+  ProjectApplicationNotice,
+  useProjectApplication,
+} from '../widgets/ProjectApplicationControls';
 import { useProjectEngineUpdates } from '../widgets/useProjectEngineUpdates';
 import { defaultEngineLabel, ModuleSelect } from './ModuleSelect';
 import './createProject.css';
+
+// A starter ID cannot contain a colon.
+const DOCKER_IMPORT = 'import:docker-compose';
 
 function DatabaseEngineSelect({
   label,
@@ -108,6 +125,32 @@ export function CreateProjectDialog({
   const [options, setOptions] = useState<ProjectModuleOptions | null>(null);
   const [domain, setDomain] = useState('');
   const [templateId, setTemplateId] = useState<ProjectTemplateId>(DEFAULT_TEMPLATE_ID);
+  const importing = templateId === DOCKER_IMPORT;
+  const composePathId = useId();
+  const [composeFile, setComposeFile] = useState({ path: '', source: '', delay: 0 });
+  const [composeResult, setComposeResult] = useState<{
+    file: typeof composeFile;
+    preview?: DockerImportPreview;
+    error?: unknown;
+  } | null>(null);
+  const currentComposeResult = composeResult?.file === composeFile ? composeResult : null;
+  const composePreview = currentComposeResult?.preview;
+  const canChooseSource =
+    !!composePreview ||
+    (currentComposeResult?.error instanceof Error &&
+      ['err.dockerImportSources', 'err.dockerImportSourceFolder'].includes(
+        currentComposeResult.error.message,
+      ));
+  const composePath = composeFile.path.trim();
+  const [composeProgress, setComposeProgress] = useState<DockerImportProgress | null>(null);
+  const [cancellingCompose, setCancellingCompose] = useState(false);
+  const canCancelCompose = composeProgress !== null && composeProgress.phase !== 'publishing';
+  const [importedProject, setImportedProject] = useState<ImportedDockerProject | null>(null);
+  const [dependenciesRestored, setDependenciesRestored] = useState(false);
+  const [dependencyOutput, setDependencyOutput] = useState('');
+  const application = useProjectApplication(importedProject?.hasPackageJson ? importedProject : null);
+  const canRestore = !!importedProject?.dependencyDirectories.length;
+  const suggestedDomain = useRef('');
   const [globalEngines, setGlobalEngines] = useState<GlobalProjectEngines | null>(null);
   useProjectEngineUpdates(setOptions, setGlobalEngines);
   const [backendPort, setBackendPort] = useState('3000');
@@ -193,6 +236,7 @@ export function CreateProjectDialog({
     ? []
     : modulesNeedingStart(statuses, [httpEngine, phpEngine, ...(hasDatabase ? [databaseEngine] : [])]);
   const startOnCreate = !template.inheritEngines && !hasInstaller && modulesToStart.length > 0;
+  const creationBlocked = importing ? !composePreview?.source : missingModule || !validPort || !databaseValid;
 
   // Focus after mounting — otherwise the browser returns it to the previous element.
   const loaded = options !== null;
@@ -249,10 +293,11 @@ export function CreateProjectDialog({
     })();
   }, []);
 
-  useDismiss(windowRef, onClose, !busy);
+  useDismiss(windowRef, onClose, !busy && !application.pending);
   const selectTemplate = (id: ProjectTemplateId) => {
     setTemplateId(id);
     setCreateError('');
+    if (id === DOCKER_IMPORT) return;
     const next = templates.find((item) => item.id === id) ?? projectTemplate(id);
     const engines = preferRunningModules(
       projectDatabaseEngines(next, options?.databaseEngines ?? []),
@@ -297,8 +342,104 @@ export function CreateProjectDialog({
     );
   };
 
+  useEffect(() => {
+    if (!importing || !composePath) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void previewDockerImport(composePath, composeFile.source || undefined).then(
+        (preview) => {
+          if (!active) return;
+          setComposeResult({ file: composeFile, preview });
+          const previous = suggestedDomain.current;
+          const suggested = preview.domain ?? '';
+          suggestedDomain.current = suggested;
+          setDomain((current) => (!current.trim() || current === previous ? suggested : current));
+        },
+        (error) => {
+          if (active) setComposeResult({ file: composeFile, error });
+        },
+      );
+    }, composeFile.delay);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [composeFile, composePath, importing]);
+
+  const changeComposePath = (path: string, delay = 0) => {
+    setComposeFile((current) => ({
+      path,
+      source: current.path.trim() === path.trim() ? current.source : '',
+      delay,
+    }));
+    setCreateError('');
+  };
+
+  const browseComposeSource = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const source = await pickOsPanelDirectory(
+        composePreview?.source ?? undefined,
+        t('dockerImport.chooseSource'),
+      );
+      if (source) {
+        setComposeFile((current) => ({ ...current, source, delay: 0 }));
+        setCreateError('');
+      }
+    } catch (error) {
+      setCreateError(errorText(t, error, 'err.dockerImportSourceFolder'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const browseCompose = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const path = await pickDockerComposeFile(t('dockerImport.file'));
+      if (path) changeComposePath(path);
+    } catch (error) {
+      setCreateError(errorText(t, error, 'err.dockerImportFile'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelCompose = async () => {
+    setCancellingCompose(true);
+    try {
+      if (!(await cancelDockerImport())) setCancellingCompose(false);
+    } catch (error) {
+      setCancellingCompose(false);
+      setCreateError(errorText(t, error, 'projects.toastCreateFailed'));
+    }
+  };
+
+  const restoreDependencies = async () => {
+    if (!importedProject || busy || dependenciesRestored) return;
+    setBusy(true);
+    setCreateError('');
+    setDependencyOutput('');
+    try {
+      await restoreDockerDependencies(
+        importedProject.domain,
+        importedProject.dependencyDirectories,
+        (output) => {
+          if (output) setDependencyOutput((current) => (current + output).slice(-20000));
+        },
+      );
+      setDependenciesRestored(true);
+    } catch (error) {
+      setCreateError(errorText(t, error, 'err.dockerImportDependencies'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const create = async () => {
-    if (busy || refreshing || missingModule || !validPort || !databaseValid) return;
+    if (busy || refreshing || creationBlocked) return;
     if (!normalizedDomain) {
       notify(t('err.invalidDomain'));
       return;
@@ -306,47 +447,66 @@ export function CreateProjectDialog({
 
     setBusy(true);
     setCreateError('');
+    let acceptingProgress = true;
 
     try {
-      const created = await createProject({
-        language: lang,
-        domain: normalizedDomain,
-        httpEngine: httpEngine === 'auto' ? undefined : httpEngine,
-        phpEngine: phpEngine === 'auto' ? undefined : phpEngine,
-        ...(hasDatabase
-          ? {
-              database: {
-                engine: databaseEngine,
-                name: databaseEngine === 'none' ? '' : dbName,
-                username: databaseEngine === 'sqlite' || databaseEngine === 'none' ? '' : databaseUser.trim(),
-                password: databaseEngine === 'sqlite' || databaseEngine === 'none' ? '' : databasePassword,
+      const imported =
+        composePreview && importing
+          ? await importDockerProject(
+              composePath,
+              normalizedDomain,
+              composePreview.revision,
+              (progress) => {
+                if (acceptingProgress) setComposeProgress(progress);
               },
-            }
-          : {}),
-        nodeEngine: nodeEngine === 'auto' ? undefined : nodeEngine,
-        ...(!template.inheritEngines && !hasInstaller && statuses
-          ? { approvedModuleStarts: modulesToStart }
-          : {}),
-        ...(template.id === DEFAULT_TEMPLATE_ID
-          ? {}
-          : { template: templateId, ...(usesPort ? { backendPort: +backendPort } : {}) }),
-      });
+              composeFile.source || undefined,
+            )
+          : null;
+      const created =
+        imported ??
+        (await createProject({
+          language: lang,
+          domain: normalizedDomain,
+          httpEngine: httpEngine === 'auto' ? undefined : httpEngine,
+          phpEngine: phpEngine === 'auto' ? undefined : phpEngine,
+          ...(hasDatabase
+            ? {
+                database: {
+                  engine: databaseEngine,
+                  name: databaseEngine === 'none' ? '' : dbName,
+                  username:
+                    databaseEngine === 'sqlite' || databaseEngine === 'none' ? '' : databaseUser.trim(),
+                  password: databaseEngine === 'sqlite' || databaseEngine === 'none' ? '' : databasePassword,
+                },
+              }
+            : {}),
+          nodeEngine: nodeEngine === 'auto' ? undefined : nodeEngine,
+          ...(!template.inheritEngines && !hasInstaller && statuses
+            ? { approvedModuleStarts: modulesToStart }
+            : {}),
+          ...(template.id === DEFAULT_TEMPLATE_ID
+            ? {}
+            : { template: template.id, ...(usesPort ? { backendPort: +backendPort } : {}) }),
+        }));
 
       onCreated(created);
-      if (hasDatabase || nodeTools) onConfigure?.(created);
+      if (!importing && (hasDatabase || nodeTools)) onConfigure?.(created);
       const domain = displayProjectDomain(created.domain);
       // Starter packages carry their own created message; the generic fallback stays in the dictionary.
       const message =
         starterText(template.starter?.manifest.createdMessage, lang).replace('{domain}', domain) ||
-        t(template.inheritEngines ? 'projects.toastCreated' : 'templates.created', { domain });
+        t(importing || template.inheritEngines ? 'projects.toastCreated' : 'templates.created', { domain });
       notify(message, {
         label: t('projects.restartPanel'),
         run: onRestartPanel,
       });
-      onClose();
+      if (imported && (imported.dependencyDirectories.length || imported.hasPackageJson))
+        setImportedProject(imported);
+      else onClose();
     } catch (error) {
       const message = errorText(t, error, 'projects.toastCreateFailed');
-      if (template.inheritEngines) notify(message);
+      if (importing) setCreateError(message);
+      else if (template.inheritEngines) notify(message);
       else {
         setCreateError(message);
         await getProjectModuleOptions()
@@ -354,6 +514,9 @@ export function CreateProjectDialog({
           .catch(() => {});
       }
     } finally {
+      acceptingProgress = false;
+      setComposeProgress(null);
+      setCancellingCompose(false);
       setBusy(false);
     }
   };
@@ -378,17 +541,42 @@ export function CreateProjectDialog({
             square
             type="button"
             className="icon-button"
-            disabled={busy}
+            disabled={busy || application.pending}
             onClick={onClose}
             aria-label={t('common.close')}
           >
             <X size={16} />
           </Button>
         </DialogHeader>
-        <p className="modal-hint">
-          <PathText text={t('projects.createHint')} />
-        </p>
-        {options ? (
+        {!importedProject && (
+          <p className="modal-hint">
+            <PathText text={t('projects.createHint')} />
+          </p>
+        )}
+        {importedProject ? (
+          <DialogBody className="modal-body create-project-body compose-import-result">
+            <p>{t('projects.toastCreated', { domain: displayProjectDomain(importedProject.domain) })}</p>
+            {canRestore && (
+              <p className="modal-hint" role="status">
+                {t(
+                  busy
+                    ? 'dockerImport.restoring'
+                    : dependenciesRestored
+                      ? 'dockerImport.restored'
+                      : 'dockerImport.restoreHint',
+                )}
+              </p>
+            )}
+            {importedProject.hasPackageJson && <ProjectApplicationNotice application={application} />}
+            {createError && <NoticeText role="alert">{createError}</NoticeText>}
+            {dependencyOutput && (
+              <details open={!!createError}>
+                <summary>{t('dockerImport.output')}</summary>
+                <pre>{dependencyOutput}</pre>
+              </details>
+            )}
+          </DialogBody>
+        ) : options ? (
           <DialogBody className="modal-body create-project-body">
             <fieldset className="create-project-fields" disabled={busy}>
               <Field className="module-select">
@@ -429,231 +617,337 @@ export function CreateProjectDialog({
                   ariaLabel={t('templates.label')}
                   value={templateId}
                   disabled={refreshing}
-                  options={templates.map((template) => ({
-                    value: template.id,
-                    label: starterText(template.name, lang),
-                  }))}
+                  options={[
+                    ...templates.map((template) => ({
+                      value: template.id,
+                      label: starterText(template.name, lang),
+                    })),
+                    { value: DOCKER_IMPORT, label: t('dockerImport.title') },
+                  ]}
                   onChange={selectTemplate}
                 />
               </div>
-              <section className="project-template-preview" aria-label={t('templates.preview')}>
-                <p>
-                  <PathText text={starterText(template.description, lang)} />
-                </p>
-                {(template.projectRoot || template.webRoot || template.nextStep) && (
-                  <>
-                    <dl>
-                      <div>
-                        <dt>{t('workspace.projectRoot')}</dt>
-                        <dd>{template.projectRoot}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('workspace.webRoot')}</dt>
-                        <dd>{template.webRoot}</dd>
-                      </div>
-                    </dl>
-                    <p className="template-next-step">{starterText(template.nextStep, lang)}</p>
-                  </>
-                )}
-                <details>
-                  <summary>
-                    <FileCode2 size={14} />
-                    {t('templates.files', { n: filePaths.length + (hasDatabase ? 2 : 0) })}
-                  </summary>
-                  <ul>
-                    {[
-                      ...template.directories.map((path) => `${path}/`),
-                      ...(hasDatabase ? ['.osp/database.json', '.osp/.gitignore'] : []),
-                      ...filePaths.map((file) => file.replace(/\{domain\}/g, normalizedDomain ?? '<domain>')),
-                    ]
-                      .sort((a, b) => a.localeCompare(b, lang))
-                      .map((path) => (
-                        <li key={path}>{path}</li>
-                      ))}
-                  </ul>
-                </details>
-              </section>
-              <div
-                className={`create-project-engines ${template.node && !nodeEngines.length ? 'without-node' : ''}`}
-              >
-                <ModuleSelect
-                  label={t('workspace.httpEngine')}
-                  value={httpEngine}
-                  options={options.httpEngines}
-                  optionLabel={moduleLabel}
-                  autoLabel={defaultLabel(globalEngines?.httpEngine ?? '')}
-                  includeAuto={template.inheritEngines}
-                  globalHint={null}
-                  onChange={setHttpEngine}
-                />
-                <ModuleSelect
-                  label={t('workspace.phpEngine')}
-                  value={phpEngine}
-                  options={phpEngines}
-                  optionLabel={moduleLabel}
-                  autoLabel={defaultLabel(globalEngines?.phpEngine ?? '')}
-                  includeAuto={template.inheritEngines}
-                  globalHint={null}
-                  noneLabel={template.inheritEngines || template.php ? undefined : t('templates.unused')}
-                  onChange={setPhpEngine}
-                />
-                {(!template.node || nodeEngines.length > 0) && (
-                  <ModuleSelect
-                    label={t('workspace.nodeEngine')}
-                    value={nodeEngine}
-                    options={nodeEngines}
-                    optionLabel={(engine) =>
-                      statuses ? `${engine} · ${t('projectModules.installed')}` : engine
-                    }
-                    autoLabel={defaultLabel(globalEngines?.nodeEngine ?? '')}
-                    includeAuto={template.inheritEngines}
-                    globalHint={null}
-                    noneLabel={template.inheritEngines || template.node ? undefined : t('templates.unused')}
-                    onChange={setNodeEngine}
-                  />
-                )}
-              </div>
-              {template.node && !nodeEngines.length && (
-                <section
-                  className="project-template-preview create-project-node-missing"
-                  aria-label={t('workspace.nodeEngine')}
-                >
-                  <p role="alert">
-                    {options.nvmAvailable === false
-                      ? t('templates.node.nvmMissing')
-                      : starterText(nodeTools?.runtimeHint, lang) || t('templates.node.missing')}
-                  </p>
-                  {options.nvmAvailable !== false && <code>osp node install lts</code>}
-                  <Actions className="row-actions">
-                    {options.nvmAvailable !== false && (
-                      <Button
-                        type="button"
-                        className="secondary-button"
-                        onClick={() =>
-                          void copyText(t, 'osp node install lts', 'templates.node.command', notify)
-                        }
-                      >
-                        <Copy size={13} />
-                        {t('templates.node.copy')}
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      className="secondary-button"
-                      disabled={refreshing}
-                      onClick={() => void refreshVersions()}
-                    >
-                      <RefreshCw size={13} />
-                      {t(refreshing ? 'common.loading' : 'templates.node.refresh')}
+              {importing ? (
+                <>
+                  <div className="module-select compose-import-path">
+                    <Field htmlFor={composePathId}>{t('dockerImport.file')}</Field>
+                    <Input
+                      id={composePathId}
+                      type="text"
+                      value={composeFile.path}
+                      placeholder="compose.yaml"
+                      onChange={(event) => changeComposePath(event.target.value, 400)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && composePath) changeComposePath(composePath);
+                      }}
+                    />
+                    <Button type="button" className="secondary-button" onClick={() => void browseCompose()}>
+                      <FolderOpen size={14} />
+                      {t('dockerImport.browse')}
                     </Button>
-                  </Actions>
-                </section>
-              )}
-              {hasDatabase && (
-                <section className="create-project-database" aria-label={t('projectDb.title')}>
-                  <h4>{t('projectDb.title')}</h4>
-                  <DatabaseEngineSelect
-                    label={t('projectDb.engine')}
-                    value={databaseEngine}
-                    options={databaseOptions}
-                    onChange={changeDatabaseEngine}
-                  />
-                  {databaseEngine !== 'none' && (
-                    <>
-                      <Field className="module-select">
-                        <span>{t('projectDb.name')}</span>
-                        <Input
-                          value={dbName}
-                          maxLength={63}
-                          autoComplete="off"
-                          aria-invalid={!validDatabaseName(dbName)}
-                          onChange={(event) => setDatabaseName(event.target.value)}
-                        />
-                      </Field>
-                      {!validDatabaseName(dbName) && (
-                        <p className="modal-hint" role="alert">
-                          {t('projectDb.invalidName')}
-                        </p>
-                      )}
-                      {databaseEngine === 'sqlite' ? (
-                        <p className="modal-hint">
-                          <PathText
-                            text={
-                              starterText(template.starter?.manifest.database.sqliteHint, lang).replace(
-                                '{name}',
-                                dbName,
-                              ) || t('projectDb.sqliteHint', { path: `database/${dbName}.sqlite` })
-                            }
-                          />
-                        </p>
-                      ) : (
-                        <>
-                          <div className="create-project-db-credentials">
-                            <Field className="module-select">
-                              <span>{t('projectDb.user')}</span>
-                              <Input
-                                value={databaseUser}
-                                maxLength={128}
-                                autoComplete="off"
-                                onChange={(event) => setDatabaseUser(event.target.value)}
-                              />
-                            </Field>
-                            <Field className="module-select">
-                              <span>{t('projectDb.password')}</span>
-                              <Input
-                                type="password"
-                                value={databasePassword}
-                                maxLength={1024}
-                                autoComplete="new-password"
-                                onChange={(event) => setDatabasePassword(event.target.value)}
-                              />
-                            </Field>
-                          </div>
-                          <p className="modal-hint">
-                            <PathText text={t('projectDb.hint')} />
-                          </p>
-                        </>
-                      )}
-                    </>
-                  )}
-                  {hasDatabase && dbEngines.length === 0 && (
-                    <p className="modal-hint">
-                      {starterText(template.starter?.manifest.database.missing, lang) ||
-                        t('projectDb.missing')}
+                  </div>
+                  {composePath && !currentComposeResult && (
+                    <p className="modal-hint" role="status">
+                      {t('common.loading')}
                     </p>
                   )}
-                </section>
-              )}
-              {usesPort && (
-                <Field className="module-select">
-                  <span>{portLabel}</span>
-                  <Input
-                    aria-label={portLabel}
-                    type="number"
-                    min={1}
-                    max={65535}
-                    value={backendPort}
-                    aria-invalid={!validPort}
-                    onChange={(event) => setBackendPort(event.target.value)}
-                  />
-                </Field>
-              )}
-              {missingModule && (!template.node || nodeEngines.length > 0 || !httpEngine) && (
-                <p className="modal-hint" role="alert">
-                  {t('templates.missingModules')}
-                </p>
-              )}
-              {!validPort && (
-                <p className="modal-hint" role="alert">
-                  {t('templates.invalidPort')}
-                </p>
-              )}
-              {!template.inheritEngines && modulesToStart.length > 0 && (
-                <p className="modal-hint">
-                  {t(hasInstaller ? 'projectModules.startBeforeInstall' : 'projectModules.toStart', {
-                    modules: modulesToStart.join(', '),
-                  })}
-                </p>
+                  {currentComposeResult && !composePreview && (
+                    <NoticeText role="alert">
+                      {errorText(t, currentComposeResult.error, 'err.dockerImportFile')}
+                    </NoticeText>
+                  )}
+                  {composePreview && (
+                    <section className="project-template-preview" aria-label={t('templates.preview')}>
+                      <dl>
+                        {[
+                          [t('dockerImport.source'), composePreview.source ?? t('dockerImport.noSource')],
+                          ...(composePreview.source
+                            ? [[t('workspace.webRoot'), composePreview.webRoot]]
+                            : []),
+                          ...(composePreview.databaseEngine
+                            ? [[t('dockerExport.database'), composePreview.databaseEngine]]
+                            : []),
+                          [
+                            t('workspace.httpEngine'),
+                            composePreview.httpEngine === 'auto'
+                              ? defaultLabel(globalEngines?.httpEngine ?? '')
+                              : composePreview.httpEngine,
+                          ],
+                          [
+                            t('workspace.phpEngine'),
+                            composePreview.phpEngine === 'auto'
+                              ? defaultLabel(globalEngines?.phpEngine ?? '')
+                              : composePreview.phpEngine,
+                          ],
+                          [
+                            t('workspace.nodeEngine'),
+                            composePreview.nodeEngine === 'auto'
+                              ? defaultLabel(globalEngines?.nodeEngine ?? '')
+                              : composePreview.nodeEngine,
+                          ],
+                          ...(composePreview.backendPort
+                            ? [[portLabel, String(composePreview.backendPort)]]
+                            : []),
+                          ...(composePreview.startCommand
+                            ? [[t('workspace.appStartCommand'), composePreview.startCommand]]
+                            : []),
+                        ].map(([label, value]) => (
+                          <div key={label}>
+                            <dt>{label}</dt>
+                            <dd>{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      {composePreview.phpUnavailable && (
+                        <NoticeText role="status">{t('dockerImport.phpUnavailable')}</NoticeText>
+                      )}
+                    </section>
+                  )}
+                  {canChooseSource && (
+                    <>
+                      {composePreview && !composePreview.source && (
+                        <NoticeText role="status">{t('dockerImport.sourceRequired')}</NoticeText>
+                      )}
+                      <Actions>
+                        <Button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => void browseComposeSource()}
+                        >
+                          <FolderOpen size={14} />
+                          {t('dockerImport.chooseSource')}
+                        </Button>
+                      </Actions>
+                    </>
+                  )}
+                  {composePreview?.source && <p className="modal-hint">{t('dockerImport.hint')}</p>}
+                </>
+              ) : (
+                <>
+                  <section className="project-template-preview" aria-label={t('templates.preview')}>
+                    <p>
+                      <PathText text={starterText(template.description, lang)} />
+                    </p>
+                    {(template.projectRoot || template.webRoot || template.nextStep) && (
+                      <>
+                        <dl>
+                          <div>
+                            <dt>{t('workspace.projectRoot')}</dt>
+                            <dd>{template.projectRoot}</dd>
+                          </div>
+                          <div>
+                            <dt>{t('workspace.webRoot')}</dt>
+                            <dd>{template.webRoot}</dd>
+                          </div>
+                        </dl>
+                        <p className="template-next-step">{starterText(template.nextStep, lang)}</p>
+                      </>
+                    )}
+                    <details>
+                      <summary>
+                        <FileCode2 size={14} />
+                        {t('templates.files', { n: filePaths.length + (hasDatabase ? 2 : 0) })}
+                      </summary>
+                      <ul>
+                        {[
+                          ...template.directories.map((path) => `${path}/`),
+                          ...(hasDatabase ? ['.osp/database.json', '.osp/.gitignore'] : []),
+                          ...filePaths.map((file) =>
+                            file.replace(/\{domain\}/g, normalizedDomain ?? '<domain>'),
+                          ),
+                        ]
+                          .sort((a, b) => a.localeCompare(b, lang))
+                          .map((path) => (
+                            <li key={path}>{path}</li>
+                          ))}
+                      </ul>
+                    </details>
+                  </section>
+                  <div
+                    className={`create-project-engines ${template.node && !nodeEngines.length ? 'without-node' : ''}`}
+                  >
+                    <ModuleSelect
+                      label={t('workspace.httpEngine')}
+                      value={httpEngine}
+                      options={options.httpEngines}
+                      optionLabel={moduleLabel}
+                      autoLabel={defaultLabel(globalEngines?.httpEngine ?? '')}
+                      includeAuto={template.inheritEngines}
+                      globalHint={null}
+                      onChange={setHttpEngine}
+                    />
+                    <ModuleSelect
+                      label={t('workspace.phpEngine')}
+                      value={phpEngine}
+                      options={phpEngines}
+                      optionLabel={moduleLabel}
+                      autoLabel={defaultLabel(globalEngines?.phpEngine ?? '')}
+                      includeAuto={template.inheritEngines}
+                      globalHint={null}
+                      noneLabel={template.inheritEngines || template.php ? undefined : t('templates.unused')}
+                      onChange={setPhpEngine}
+                    />
+                    {(!template.node || nodeEngines.length > 0) && (
+                      <ModuleSelect
+                        label={t('workspace.nodeEngine')}
+                        value={nodeEngine}
+                        options={nodeEngines}
+                        optionLabel={(engine) =>
+                          statuses ? `${engine} · ${t('projectModules.installed')}` : engine
+                        }
+                        autoLabel={defaultLabel(globalEngines?.nodeEngine ?? '')}
+                        includeAuto={template.inheritEngines}
+                        globalHint={null}
+                        noneLabel={
+                          template.inheritEngines || template.node ? undefined : t('templates.unused')
+                        }
+                        onChange={setNodeEngine}
+                      />
+                    )}
+                  </div>
+                  {template.node && !nodeEngines.length && (
+                    <section
+                      className="project-template-preview create-project-node-missing"
+                      aria-label={t('workspace.nodeEngine')}
+                    >
+                      <p role="alert">
+                        {options.nvmAvailable === false
+                          ? t('templates.node.nvmMissing')
+                          : starterText(nodeTools?.runtimeHint, lang) || t('templates.node.missing')}
+                      </p>
+                      {options.nvmAvailable !== false && <code>osp node install lts</code>}
+                      <Actions className="row-actions">
+                        {options.nvmAvailable !== false && (
+                          <Button
+                            type="button"
+                            className="secondary-button"
+                            onClick={() =>
+                              void copyText(t, 'osp node install lts', 'templates.node.command', notify)
+                            }
+                          >
+                            <Copy size={13} />
+                            {t('templates.node.copy')}
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          className="secondary-button"
+                          disabled={refreshing}
+                          onClick={() => void refreshVersions()}
+                        >
+                          <RefreshCw size={13} />
+                          {t(refreshing ? 'common.loading' : 'templates.node.refresh')}
+                        </Button>
+                      </Actions>
+                    </section>
+                  )}
+                  {hasDatabase && (
+                    <section className="create-project-database" aria-label={t('projectDb.title')}>
+                      <h4>{t('projectDb.title')}</h4>
+                      <DatabaseEngineSelect
+                        label={t('projectDb.engine')}
+                        value={databaseEngine}
+                        options={databaseOptions}
+                        onChange={changeDatabaseEngine}
+                      />
+                      {databaseEngine !== 'none' && (
+                        <>
+                          <Field className="module-select">
+                            <span>{t('projectDb.name')}</span>
+                            <Input
+                              value={dbName}
+                              maxLength={63}
+                              autoComplete="off"
+                              aria-invalid={!validDatabaseName(dbName)}
+                              onChange={(event) => setDatabaseName(event.target.value)}
+                            />
+                          </Field>
+                          {!validDatabaseName(dbName) && (
+                            <p className="modal-hint" role="alert">
+                              {t('projectDb.invalidName')}
+                            </p>
+                          )}
+                          {databaseEngine === 'sqlite' ? (
+                            <p className="modal-hint">
+                              <PathText
+                                text={
+                                  starterText(template.starter?.manifest.database.sqliteHint, lang).replace(
+                                    '{name}',
+                                    dbName,
+                                  ) || t('projectDb.sqliteHint', { path: `database/${dbName}.sqlite` })
+                                }
+                              />
+                            </p>
+                          ) : (
+                            <>
+                              <div className="create-project-db-credentials">
+                                <Field className="module-select">
+                                  <span>{t('projectDb.user')}</span>
+                                  <Input
+                                    value={databaseUser}
+                                    maxLength={128}
+                                    autoComplete="off"
+                                    onChange={(event) => setDatabaseUser(event.target.value)}
+                                  />
+                                </Field>
+                                <Field className="module-select">
+                                  <span>{t('projectDb.password')}</span>
+                                  <Input
+                                    type="password"
+                                    value={databasePassword}
+                                    maxLength={1024}
+                                    autoComplete="new-password"
+                                    onChange={(event) => setDatabasePassword(event.target.value)}
+                                  />
+                                </Field>
+                              </div>
+                              <p className="modal-hint">
+                                <PathText text={t('projectDb.hint')} />
+                              </p>
+                            </>
+                          )}
+                        </>
+                      )}
+                      {hasDatabase && dbEngines.length === 0 && (
+                        <p className="modal-hint">
+                          {starterText(template.starter?.manifest.database.missing, lang) ||
+                            t('projectDb.missing')}
+                        </p>
+                      )}
+                    </section>
+                  )}
+                  {usesPort && (
+                    <Field className="module-select">
+                      <span>{portLabel}</span>
+                      <Input
+                        aria-label={portLabel}
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={backendPort}
+                        aria-invalid={!validPort}
+                        onChange={(event) => setBackendPort(event.target.value)}
+                      />
+                    </Field>
+                  )}
+                  {missingModule && (!template.node || nodeEngines.length > 0 || !httpEngine) && (
+                    <p className="modal-hint" role="alert">
+                      {t('templates.missingModules')}
+                    </p>
+                  )}
+                  {!validPort && (
+                    <p className="modal-hint" role="alert">
+                      {t('templates.invalidPort')}
+                    </p>
+                  )}
+                  {!template.inheritEngines && modulesToStart.length > 0 && (
+                    <p className="modal-hint">
+                      {t(hasInstaller ? 'projectModules.startBeforeInstall' : 'projectModules.toStart', {
+                        modules: modulesToStart.join(', '),
+                      })}
+                    </p>
+                  )}
+                </>
               )}
               {createError && <NoticeText role="alert">{createError}</NoticeText>}
             </fieldset>
@@ -661,8 +955,33 @@ export function CreateProjectDialog({
         ) : (
           <EmptyState className="empty-note">{t('common.loading')}</EmptyState>
         )}
-        <DialogFooter className="modal-foot">
-          {onManageTemplates && (
+        {composeProgress && (
+          <div className="compose-import-progress">
+            <p className="modal-hint" role="status">
+              {t(cancellingCompose ? 'dockerImport.cancelling' : `dockerImport.${composeProgress.phase}`, {
+                size: formatSize(composeProgress.bytes),
+                total: formatSize(composeProgress.total ?? 0),
+              })}
+            </p>
+            <progress
+              aria-label={t('dockerImport.progress')}
+              max={composeProgress.total || 1}
+              value={
+                composeProgress.phase === 'publishing'
+                  ? composeProgress.total || 1
+                  : composeProgress.total
+                    ? Math.min(composeProgress.bytes, composeProgress.total)
+                    : undefined
+              }
+            />
+          </div>
+        )}
+        <DialogFooter
+          className={
+            importedProject?.hasPackageJson ? 'modal-foot compose-import-launch-footer' : 'modal-foot'
+          }
+        >
+          {onManageTemplates && !importedProject && (
             <Button
               variant="ghost"
               type="button"
@@ -677,32 +996,45 @@ export function CreateProjectDialog({
             {normalizedDomain ? `home/${normalizedDomain}/.osp/project.ini` : '\u00A0'}
           </span>
           <Actions className="row-actions">
-            <Button type="button" className="secondary-button" disabled={busy} onClick={onClose}>
-              {t('common.close')}
-            </Button>
             <Button
-              variant="primary"
               type="button"
-              className="primary-button"
-              disabled={
-                !normalizedDomain ||
-                busy ||
-                refreshing ||
-                !options ||
-                missingModule ||
-                !validPort ||
-                !databaseValid
-              }
-              onClick={() => void create()}
+              className="secondary-button"
+              disabled={application.pending || (busy && (!canCancelCompose || cancellingCompose))}
+              onClick={canCancelCompose ? () => void cancelCompose() : onClose}
             >
-              {t(
-                startOnCreate
-                  ? busy
-                    ? 'projectModules.starting'
-                    : 'projectModules.startAndCreate'
-                  : 'projects.create',
-              )}
+              {t(canCancelCompose ? 'common.cancel' : 'common.close')}
             </Button>
+            {canRestore && !dependenciesRestored && (
+              <Button
+                variant={importedProject?.hasPackageJson ? 'secondary' : 'primary'}
+                type="button"
+                className={importedProject?.hasPackageJson ? 'secondary-button' : 'primary-button'}
+                disabled={busy || application.pending}
+                onClick={() => void restoreDependencies()}
+              >
+                {t('dockerImport.restore')}
+              </Button>
+            )}
+            {importedProject?.hasPackageJson && (
+              <ProjectApplicationButton application={application} disabled={busy} />
+            )}
+            {!importedProject && (
+              <Button
+                variant="primary"
+                type="button"
+                className="primary-button"
+                disabled={busy || !normalizedDomain || refreshing || !options || creationBlocked}
+                onClick={() => void create()}
+              >
+                {t(
+                  !importing && startOnCreate
+                    ? busy
+                      ? 'projectModules.starting'
+                      : 'projectModules.startAndCreate'
+                    : 'projects.create',
+                )}
+              </Button>
+            )}
           </Actions>
         </DialogFooter>
       </DialogPanel>

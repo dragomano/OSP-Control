@@ -10,7 +10,6 @@ import {
   type StarterInstalled,
   type StarterInstallProgress,
   type StarterSetupInputs,
-  saveProjectNodePackageManager,
 } from '../../ospanel';
 import { modulesNeedingStart } from '../../projectModuleStatus';
 import type { StarterInstall } from '../../projectTemplates';
@@ -31,6 +30,7 @@ export function ApplicationSetup({
   nodeRuntimeHint,
   packageManagers,
   packageManager,
+  defaultPackageManager,
   onPackageManagerChange,
   disabled,
   dirty,
@@ -45,6 +45,7 @@ export function ApplicationSetup({
   nodeRuntimeHint?: string;
   packageManagers?: NodePackageManager[];
   packageManager?: NodePackageManager | null;
+  defaultPackageManager?: NodePackageManager | null;
   onPackageManagerChange?: (manager: NodePackageManager | null) => void;
   disabled: boolean;
   dirty: boolean;
@@ -91,9 +92,13 @@ export function ApplicationSetup({
   const variants = install?.projectVariants;
   const hasVariants = !!variants?.items.length;
   const showPackageManager = (!!scaffold || !!install?.nodeBuildScript) && packageManagers !== undefined;
-  const defaultManager = scaffold && packageManagers?.includes('npm') ? 'npm' : undefined;
-  const selectedManager = packageManager ?? defaultManager;
-  const awaitingManager = !!scaffold && (!packageManagers || !selectedManager);
+  const automaticManager = defaultPackageManager ?? 'npm';
+  const defaultManager =
+    scaffold && packageManagers?.includes(automaticManager) ? automaticManager : undefined;
+  const awaitingManager = !!scaffold && (!packageManagers || !(packageManager ?? defaultManager));
+  const emptyManagerLabel = defaultManager
+    ? t('nodeManager.defaultManager', { manager: defaultManager })
+    : t(scaffold ? 'nodeManager.choose' : 'nodeManager.skipBuild');
   const selected = variants?.items.find((item) => composerProjectSelection(item) === selection);
   const variant = scaffoldTemplate?.id ?? (selected ? composerProjectSelection(selected) : undefined);
   const hint = selected?.hint;
@@ -120,9 +125,6 @@ export function ApplicationSetup({
     setDownload(null);
     setPhase(modulesToStart.length ? 'startingModules' : 'preparing');
     try {
-      if (!packageManager && defaultManager) {
-        await saveProjectNodePackageManager(project, defaultManager);
-      }
       const options: [StarterSetupInputs?, string?] = variant
         ? [setupInputs, variant]
         : setupInputs
@@ -230,10 +232,10 @@ export function ApplicationSetup({
               <span>{t('nodeManager.label')}</span>
               <NodePackageManagerSelect
                 available={packageManagers}
-                value={selectedManager}
-                required={!!scaffold}
+                value={packageManager}
+                required={!!scaffold && !defaultManager}
                 disabled={disabled || running}
-                emptyLabel={t(scaffold ? 'nodeManager.choose' : 'nodeManager.skipBuild')}
+                emptyLabel={emptyManagerLabel}
                 onChange={(manager) => onPackageManagerChange?.(manager)}
               />
             </Field>

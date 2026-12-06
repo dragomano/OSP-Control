@@ -4,7 +4,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::Write,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -33,6 +33,10 @@ pub(crate) struct ProjectWorkspace {
     site_url: Option<String>,
     node_starter_id: Option<String>,
     node_package_manager: Option<crate::node_package_manager::PackageManager>,
+    has_package_json: bool,
+    has_composer_json: bool,
+    node_scripts: Vec<String>,
+    node_default_package_manager: Option<crate::node_package_manager::PackageManager>,
 }
 
 #[derive(Debug, Serialize)]
@@ -303,6 +307,105 @@ fn application_path(dir: &Path, file: &str) -> Result<PathBuf, CommandError> {
     Ok(path)
 }
 
+fn configured_directory(base: &Path, project: &Path, value: &str) -> Option<PathBuf> {
+    let value = value.replace('\\', "/");
+    for (variable, directory) in [("{base_dir}", base), ("{project_root}", project)] {
+        if value == variable {
+            return Some(directory.to_path_buf());
+        }
+        if let Some(relative) = value.strip_prefix(variable).and_then(|rest| rest.strip_prefix('/')) {
+            return local_directory(directory, Path::new(relative));
+        }
+    }
+    let path = Path::new(&value);
+    if path.is_absolute() {
+        let canonical_base = external_path(base);
+        let mut components = path.components();
+        for expected in canonical_base.components() {
+            let actual = components.next()?;
+            if !actual.as_os_str().eq_ignore_ascii_case(expected.as_os_str()) {
+                return None;
+            }
+        }
+        return local_directory(base, components.as_path());
+    }
+    local_directory(base, path)
+}
+
+fn local_directory(base: &Path, relative: &Path) -> Option<PathBuf> {
+    let mut directory = base.to_path_buf();
+    for part in relative.components() {
+        let Component::Normal(part) = part else { return None };
+        let part = part.to_str().filter(|part| !part.contains([':', '{', '}']))?;
+        directory = child(&directory, part).ok()?;
+    }
+    Some(directory)
+}
+
+pub(crate) fn manifest_directory(
+    root: &Path,
+    base: &Path,
+    settings: Option<&BTreeMap<String, String>>,
+    filename: &str,
+) -> Option<PathBuf> {
+    let defaults = child(root, "system")
+        .and_then(|system| child(&system, "program.dat"))
+        .ok()
+        .and_then(|file| read(&file).ok().flatten())
+        .and_then(|data| crate::panel_api::parse_osp_json(&data));
+    let setting = |key| {
+        settings
+            .and_then(|settings| settings.get(key))
+            .filter(|value| !matches!(value.as_str(), "" | "auto"))
+            .cloned()
+            .or_else(|| {
+                let defaults = crate::panel_api::dat_field(defaults.as_ref()?, "projects")?;
+                let value = crate::panel_api::dat_string_value(crate::panel_api::dat_field(defaults, key)?);
+                (!matches!(value.as_str(), "" | "auto")).then_some(value)
+            })
+            .map(|value| value.replace("{root_dir}", &external_path(root).to_string_lossy()))
+    };
+    let has_manifest = |dir: &Path| child(dir, filename).is_ok_and(|path| path.is_file());
+    let project = setting("project_root").and_then(|value| configured_directory(base, base, &value));
+    if let Some(dir) = project.as_ref().filter(|dir| has_manifest(dir)) {
+        return Some(dir.clone());
+    }
+    if has_manifest(base) {
+        return Some(base.to_path_buf());
+    }
+    let web = setting("web_root")
+        .and_then(|value| configured_directory(base, project.as_deref().unwrap_or(base), &value));
+    if let Some(dir) = web
+        .as_deref()
+        .into_iter()
+        .flat_map(Path::ancestors)
+        .take_while(|dir| *dir != base)
+        .find(|dir| has_manifest(dir))
+    {
+        return Some(dir.to_path_buf());
+    }
+    // A single immediate application folder is also common with a separate .osp folder.
+    // Do not pick a manifest from dependencies or guess among sibling applications.
+    let mut candidates = fs::read_dir(project.as_deref().filter(|dir| dir.is_dir()).unwrap_or(base))
+        .ok()?
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let name = name.to_str()?;
+            if name.starts_with('.')
+                || ["node_modules", "vendor", "build", "dist"]
+                    .iter()
+                    .any(|skip| name.eq_ignore_ascii_case(skip))
+                || !entry.file_type().ok()?.is_dir()
+            {
+                return None;
+            }
+            child(entry.path().parent()?, name).ok().filter(|dir| has_manifest(dir))
+        });
+    let only = candidates.next()?;
+    candidates.next().is_none().then_some(only)
+}
+
 fn file_path(dir: &Path, domain: &str, file: &str, create: bool) -> Result<PathBuf, CommandError> {
     let (directory, filename) = file.rsplit_once('/').unwrap_or(("", file));
     if filename == ".user.ini" {
@@ -396,6 +499,8 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
         .filter(|database| database.engine != "none")
         .map(|database| WorkspaceDatabase { engine: database.engine, name: database.name });
     let domain = name(domain)?;
+    let settings = sections.get(&domain);
+    let node_dir = manifest_directory(root, &dir, settings, "package.json");
     let site_url = sections
         .get(&domain)
         .and_then(|values| crate::composer_installer::site_url(root, &domain, values).ok());
@@ -410,8 +515,20 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
         installers,
         database,
         site_url,
-        node_starter_id: crate::project_tasks::node_tools_for_project(&dir).map(|(id, _)| id),
+        node_starter_id: node_dir
+            .as_deref()
+            .and_then(crate::project_tasks::node_tools_for_project)
+            .map(|(id, _)| id),
         node_package_manager: crate::node_package_manager::preference(&dir).ok().flatten(),
+        has_package_json: node_dir.is_some(),
+        has_composer_json: manifest_directory(root, &dir, settings, "composer.json").is_some(),
+        node_scripts: node_dir
+            .as_deref()
+            .map(crate::node_package_manager::project_scripts)
+            .unwrap_or_default(),
+        node_default_package_manager: node_dir
+            .as_deref()
+            .and_then(|dir| crate::node_package_manager::for_dependencies(dir).ok().flatten()),
     })
 }
 
@@ -823,6 +940,35 @@ mod tests {
         assert!(base(&f.0, "shop.test", f.0.to_str().unwrap()).is_err());
         assert!(file_path(&PathBuf::from(f.dir()), "shop.test", "../../system/program.dat", false).is_err());
         assert!(file_path(&PathBuf::from(f.dir()), "shop.test", "nginx/unknown.test.conf", false).is_err());
+    }
+
+    #[test]
+    fn reads_package_and_composer_manifests_from_configured_application_directories() {
+        let f = Fixture::new();
+        let dir = fs::canonicalize(f.dir()).unwrap();
+        fs::create_dir_all(dir.join("checkout/client")).unwrap();
+        fs::create_dir_all(dir.join("checkout/site/public")).unwrap();
+        fs::create_dir_all(dir.join("vendor/example")).unwrap();
+        fs::write(
+            dir.join(".osp/project.ini"),
+            "[shop.test]\nproject_root={base_dir}\\checkout\\client\nweb_root={base_dir}\\checkout\\site\\public\n[api.shop.test]\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("checkout/client/package.json"),
+            r#"{"scripts":{"build":"node build.js","lint":"node lint.js"}}"#,
+        )
+        .unwrap();
+        fs::write(dir.join("checkout/site/composer.json"), "{}").unwrap();
+        fs::write(dir.join("vendor/example/composer.json"), "{}").unwrap();
+
+        let doc = workspace(&f.0, "shop.test", &f.dir()).unwrap();
+        assert!(doc.has_composer_json);
+        assert!(doc.has_package_json);
+        assert_eq!(doc.node_scripts, ["build", "lint"]);
+        let other = workspace(&f.0, "api.shop.test", &f.dir()).unwrap();
+        assert!(!other.has_composer_json);
+        assert!(!other.has_package_json);
     }
 
     #[test]

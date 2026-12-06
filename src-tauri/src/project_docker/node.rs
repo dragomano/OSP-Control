@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     error::CommandError,
-    node_package_manager::{self, PackageManager},
+    node_package_manager::{self, LOCKS, PackageManager},
     project_workspace::{child, read},
 };
 use serde::Serialize;
@@ -48,14 +48,6 @@ fn configured_version(package: &Value) -> Option<(PackageManager, Option<&str>)>
         numeric_version(release).filter(|version| *version == release && version.split('.').count() == 3);
     Some((PackageManager::from_name(manager)?, exact))
 }
-
-const LOCKS: &[(PackageManager, &[&str])] = &[
-    (PackageManager::Npm, &["npm-shrinkwrap.json", "package-lock.json"]),
-    (PackageManager::Pnpm, &["pnpm-lock.yaml"]),
-    (PackageManager::Yarn, &["yarn.lock"]),
-    (PackageManager::Bun, &["bun.lock", "bun.lockb"]),
-    (PackageManager::Deno, &["deno.lock"]),
-];
 
 fn program(value: &str) -> &str {
     value.strip_suffix(".cmd").or_else(|| value.strip_suffix(".exe")).unwrap_or(value)

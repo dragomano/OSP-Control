@@ -278,8 +278,15 @@ export async function pickOsPanelDirectory(currentPath?: string, title?: string)
       const file = input.files?.[0];
       resolve(file ? file.webkitRelativePath.split('/')[0] : null);
     };
+    input.addEventListener('cancel', () => resolve(null), { once: true });
     input.click();
   });
+}
+
+export async function pickDockerComposeFile(title: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  return open({ title, directory: false, multiple: false });
 }
 
 export function isDesktopApp() {
@@ -1339,6 +1346,7 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
       `[${project.domain}]\nhttp_engine = ${settings.httpEngine}\nphp_engine = ${settings.phpEngine}\nnode_engine = ${settings.nodeEngine}\ntls_enabled = ${settings.tlsEnabled}\nweb_root = {base_dir}\\public\n`,
     );
     if (project.domain === 'my-shop.test') {
+      demoProjectFiles.set(`${prefix}composer.json`, '{"name":"example/shop"}');
       demoProjectFiles.set(`${project.path}/.env.example`, 'APP_ENV=local\nAPP_URL=http://my-shop.test\n');
       demoProjectFiles.set(`${project.path}/public/.htaccess`, 'DirectoryIndex index.php\n');
     }
@@ -1347,6 +1355,12 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
       demoProjectFiles.set(`${prefix}.env.local`, 'APP_URL=https://api.test\n');
       demoProjectFiles.set(`${prefix}.env.dev`, 'APP_DEBUG=1\n');
       demoProjectFiles.set(`${prefix}.env.dev.local`, 'APP_DEBUG=0\n');
+      demoProjectFiles.set(
+        `${prefix}package.json`,
+        JSON.stringify({
+          scripts: { start: 'node server.mjs', build: 'node build.mjs', test: 'node --test' },
+        }),
+      );
     }
   }
   const { listProjectStarters } = await import('./projectStarters');
@@ -1366,11 +1380,21 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
   const htaccessFiles = ['public/.htaccess'].filter((file) =>
     demoProjectFiles.has(`${project.path}/${file}`),
   );
+  const packageJson = demoProjectFiles.get(`${prefix}package.json`);
+  let nodeScripts: string[] = [];
+  try {
+    if (packageJson) nodeScripts = Object.keys(JSON.parse(packageJson)?.scripts ?? {});
+  } catch {
+    // Keep the project settings available while the manifest is being edited.
+  }
   return {
     baseDir: project.path,
     content: demoProjectFiles.get(key) ?? null,
     database: demoProjectDatabases.get(project.path),
     nodePackageManager: demoProjectNodeManagers.get(project.path),
+    hasPackageJson: packageJson !== undefined,
+    nodeScripts,
+    hasComposerJson: demoProjectFiles.has(`${prefix}composer.json`),
     nodeStarterId: packages.find(({ manifest }) =>
       manifest.nodeTools?.configFiles.every((file) => demoProjectFiles.has(`${prefix}${file}`)),
     )?.manifest.id,
@@ -1445,6 +1469,14 @@ export async function runStarterNodeAction(
   return { exitCode: 0, stdout: '', stderr: '', truncated: false };
 }
 
+export async function runProjectNodeAction(
+  project: OsPanelProject,
+  script: string | null,
+): Promise<ProjectTaskResult> {
+  if (isTauri()) return invoke('run_project_node_action', { ...projectFileArgs(project), script });
+  return { exitCode: 0, stdout: '', stderr: '', truncated: false };
+}
+
 export async function readProjectMenu(project: OsPanelProject): Promise<OsPanelMenuDocument> {
   if (isTauri()) return invoke<OsPanelMenuDocument>('read_project_menu', projectFileArgs(project));
   return structuredClone(
@@ -1516,6 +1548,116 @@ export type CreatedProject = {
   php: string;
   ssl: boolean;
 };
+
+export type DockerImportPreview = {
+  revision: string;
+  domain: string | null;
+  source: string | null;
+  databaseEngine: string | null;
+  webRoot: string;
+  httpEngine: string;
+  phpEngine: string;
+  phpUnavailable: boolean;
+  nodeEngine: string;
+  backendPort: number | null;
+  startCommand: string | null;
+};
+
+export type DockerImportProgress = {
+  phase: 'preparing' | 'copying' | 'publishing';
+  bytes: number;
+  total: number | null;
+};
+
+export type ImportedDockerProject = CreatedProject & {
+  dependencyDirectories: string[];
+  startCommand: string | null;
+  hasPackageJson: boolean;
+};
+
+export async function previewDockerImport(
+  path: string,
+  sourceDirectory?: string,
+): Promise<DockerImportPreview> {
+  if (!isTauri()) throw new Error('err.dockerImportFile');
+  return invoke('preview_docker_import', { path, sourceDirectory, ...customPathArgs() });
+}
+
+export async function importDockerProject(
+  path: string,
+  domain: string,
+  revision: string,
+  onProgress: (progress: DockerImportProgress) => void,
+  sourceDirectory?: string,
+): Promise<ImportedDockerProject> {
+  const normalized = normalizeProjectDomain(domain);
+  if (!normalized) throw new Error('err.invalidDomain');
+  if (!isTauri()) throw new Error('err.dockerImportFile');
+  const { Channel } = await import('@tauri-apps/api/core');
+  const channel = new Channel<DockerImportProgress>();
+  channel.onmessage = onProgress;
+  return invoke('import_docker_project', {
+    path,
+    domain: normalized,
+    revision,
+    sourceDirectory,
+    onProgress: channel,
+    ...customPathArgs(),
+  });
+}
+
+export async function cancelDockerImport(): Promise<boolean> {
+  return isTauri() ? invoke('cancel_docker_import') : false;
+}
+
+export type ProjectApplicationTarget = Pick<OsPanelProject, 'domain' | 'path'>;
+export type ProjectApplicationStatus = { running: boolean; failed: boolean; output: string };
+const demoRunningApplications = new Set<string>();
+
+export async function getProjectApplicationStatus(
+  project: ProjectApplicationTarget,
+): Promise<ProjectApplicationStatus> {
+  if (isTauri()) return invoke('project_application_status', projectFileArgs(project));
+  return { running: demoRunningApplications.has(project.path), failed: false, output: '' };
+}
+
+export async function setProjectApplicationRunning(
+  project: ProjectApplicationTarget,
+  running: boolean,
+): Promise<ProjectApplicationStatus> {
+  if (isTauri()) return invoke('set_project_application_running', { ...projectFileArgs(project), running });
+  if (running) demoRunningApplications.add(project.path);
+  else demoRunningApplications.delete(project.path);
+  return { running, failed: false, output: '' };
+}
+
+export async function updateProjectComposerDependencies(
+  project: ProjectApplicationTarget,
+  onOutput: (output: string) => void,
+): Promise<void> {
+  if (!isTauri()) return;
+  const { Channel } = await import('@tauri-apps/api/core');
+  const channel = new Channel<StarterInstallProgress>();
+  channel.onmessage = ({ output }) => onOutput(output);
+  return invoke('update_project_composer_dependencies', { ...projectFileArgs(project), onProgress: channel });
+}
+
+export async function restoreDockerDependencies(
+  domain: string,
+  directories: string[],
+  onOutput: (output: string) => void,
+): Promise<void> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  const { Channel } = await import('@tauri-apps/api/core');
+  const channel = new Channel<StarterInstallProgress>();
+  channel.onmessage = ({ output }) => onOutput(output);
+  return invoke('restore_docker_dependencies', {
+    domain,
+    directories,
+    onProgress: channel,
+    ...customPathArgs(),
+  });
+}
 
 export async function createProject(params: CreateProjectParams): Promise<CreatedProject> {
   const domain = normalizeProjectDomain(params.domain);
@@ -1643,7 +1785,6 @@ export async function installProjectStarter(
     const key = `${prefix}${starterId}.json`;
     const marker = demoProjectFiles.get(key);
     if (!marker?.includes('"status":"pending"')) throw new Error('err.installNotPrepared');
-    if (!demoProjectNodeManagers.get(project.path)) throw new Error('err.nodePackageManagerRequired');
     const template = variant ? scaffold.templates.find(({ id }) => id === variant) : scaffold.templates[0];
     if (!template) throw new Error('err.installProjectVariant');
     const scripts = Object.fromEntries(

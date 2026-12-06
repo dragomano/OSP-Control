@@ -9,6 +9,9 @@ import {
   type AppUpdate,
   type BackupEntry,
   type BackupKind,
+  createProject,
+  type DockerImportPreview,
+  type DockerImportProgress,
   type deleteProject as deleteBrowserProject,
   discoverOsPanel as discoverBrowserPanel,
   fetchOverviewMetrics as fetchBrowserMetrics,
@@ -16,6 +19,7 @@ import {
   getGlobalProjectEngines as getBrowserGlobalProjectEngines,
   getProjectModuleOptions as getBrowserProjectModuleOptions,
   getProjectSettings as getBrowserProjectSettings,
+  type ImportedDockerProject,
   listModuleProfiles,
   type MailInbox,
   type MailMessage,
@@ -25,8 +29,8 @@ import {
   type NodeRelease,
   type NodeVersionAction,
   type OsPanelService,
+  readProjectWorkspace as readBrowserProjectWorkspace,
   readProjectFile,
-  readProjectWorkspace,
   refreshService as refreshBrowserService,
   runStarterNodeAction as runBrowserStarterNodeAction,
 } from '../ospanel';
@@ -36,6 +40,85 @@ import { demoNodeReleases, getDemoNodeVersions, updateDemoNodeVersions } from '.
 import { getDemoProjects } from './projects';
 
 const nodeEngine = (version: string) => `Node-${version}`;
+
+const demoComposePath = 'C:\\Projects\\example-site\\development.yaml';
+const demoNodeComposePath = 'C:\\Projects\\example-node\\development.yml';
+const demoComposeProjects = new Map<string, boolean>();
+let cancelDemoImport: (() => void) | undefined;
+
+export async function pickDockerComposeFile(): Promise<string> {
+  return demoNodeComposePath;
+}
+
+export async function previewDockerImport(
+  path: string,
+  sourceDirectory?: string,
+): Promise<DockerImportPreview> {
+  const node = path === demoNodeComposePath;
+  if (!node && path !== demoComposePath) throw new Error('err.dockerImportFile');
+  return {
+    revision: 'demo-compose',
+    domain: node ? 'example-node.test' : 'example-site.test',
+    source: sourceDirectory ?? (node ? 'C:\\Projects\\example-node' : 'C:\\Projects\\example-site'),
+    databaseEngine: null,
+    webRoot: 'public',
+    httpEngine: 'Nginx',
+    phpEngine: node ? 'auto' : 'PHP-8.4',
+    phpUnavailable: false,
+    nodeEngine: 'auto',
+    backendPort: node ? 3000 : null,
+    startCommand: node ? 'npm run start' : null,
+  };
+}
+
+export async function importDockerProject(
+  path: string,
+  domain: string,
+  revision: string,
+  onProgress: (progress: DockerImportProgress) => void,
+  sourceDirectory?: string,
+): Promise<ImportedDockerProject> {
+  const preview = await previewDockerImport(path, sourceDirectory);
+  if (revision !== preview.revision) throw new Error('err.dockerImportChanged');
+  if (cancelDemoImport) throw new Error('err.dockerImportBusy');
+  onProgress({ phase: 'copying', bytes: 256 * 1024, total: 512 * 1024 });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(resolve, 1200);
+      cancelDemoImport = () => {
+        window.clearTimeout(timer);
+        reject(new Error('err.dockerImportCancelled'));
+      };
+    });
+  } finally {
+    cancelDemoImport = undefined;
+  }
+  onProgress({ phase: 'publishing', bytes: 512 * 1024, total: 512 * 1024 });
+  const project = await createProject({
+    domain,
+    httpEngine: preview.httpEngine,
+    phpEngine: preview.phpEngine,
+  });
+  const hasPackageJson = !!preview.startCommand;
+  demoComposeProjects.set(project.path, hasPackageJson);
+  return { ...project, dependencyDirectories: ['.'], startCommand: preview.startCommand, hasPackageJson };
+}
+
+export const readProjectWorkspace: typeof readBrowserProjectWorkspace = async (project) => {
+  const workspace = await readBrowserProjectWorkspace(project);
+  const node = demoComposeProjects.get(project.path);
+  return node === undefined
+    ? workspace
+    : { ...workspace, hasPackageJson: node, hasComposerJson: !node, nodeScripts: node ? ['start'] : [] };
+};
+
+export async function cancelDockerImport(): Promise<boolean> {
+  if (!cancelDemoImport) return false;
+  cancelDemoImport();
+  return true;
+}
+
+export async function restoreDockerDependencies(): Promise<void> {}
 
 export async function listMonospaceFonts(): Promise<string[]> {
   return ['Cascadia Code', 'Consolas', 'Courier New', 'Fira Code', 'Intel One Mono', 'JetBrains Mono'];

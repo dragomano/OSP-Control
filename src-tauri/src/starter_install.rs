@@ -10,7 +10,7 @@ use crate::{
         self, ComposerProjectVariant, Document, InstallArchive, InstallConfig, NodeScaffold,
         NodeScaffoldTemplate,
     },
-    project_workspace::{base, child, parse},
+    project_workspace::{base, child, manifest_directory, parse, sections_at},
     starter_setup,
 };
 use reqwest::{
@@ -585,7 +585,7 @@ fn run_composer(
     let application = child(stage, "application")?;
     for args in &install.then {
         let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
-        let mut require = composer_installer::composer_require(&CODES, root, php, &application, &borrowed)
+        let mut require = composer_installer::composer_in_project(&CODES, root, php, &application, &borrowed)
             .map_err(|e| error("err.installEnvironment").with("detail", e.code))?;
         composer_installer::run(&CODES, &mut require, channel)?;
     }
@@ -1049,8 +1049,9 @@ fn install_node_scaffold(
     let template = scaffold_template(scaffold, selection)?;
     let domain = crate::paths::normalize_project_domain(domain)?;
     let dir = base(root, &domain, base_dir)?;
-    let manager =
-        node_package_manager::preference(&dir)?.ok_or_else(|| error("err.nodePackageManagerRequired"))?;
+    let settings = sections_at(&dir)?;
+    let package_dir = manifest_directory(root, &dir, settings.get(&domain), "package.json");
+    let manager = node_package_manager::project_manager(&dir, package_dir.as_deref().unwrap_or(&dir))?;
     let script = install_of(doc)?.node_build_script.as_deref().ok_or_else(project_starters::invalid)?;
     composer_installer::progress(progress, "preparing", String::new());
     composer_installer::install_application(
@@ -1079,6 +1080,7 @@ fn install_node_scaffold(
             Ok(false)
         },
         |application, engine| {
+            let manager = node_package_manager::project_manager(&dir, application)?;
             let runner = Runner::resolve(root, engine, manager)?;
             let mut command = runner.command(application, false, &[])?;
             if template.packages.is_empty() {

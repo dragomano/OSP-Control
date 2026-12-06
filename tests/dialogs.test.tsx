@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CreateProjectDialog } from '../src/components/dialogs/CreateProjectDialog';
@@ -6,13 +6,21 @@ import { ModuleSelect } from '../src/components/dialogs/ModuleSelect';
 import { ProjectModulesDialog } from '../src/components/dialogs/ProjectModulesDialog';
 import type { Notify } from '../src/components/shared';
 import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i18n';
-import type { CreatedProject, OsPanelProject } from '../src/ospanel';
+import type { CreatedProject, ImportedDockerProject, OsPanelProject } from '../src/ospanel';
 import { projectTemplate, starterText } from '../src/projectTemplates';
 import { selectOption } from './selectOption';
 
 const mocks = vi.hoisted(() => ({
   getProjectModuleOptions: vi.fn(),
   createProject: vi.fn(),
+  cancelDockerImport: vi.fn(),
+  importDockerProject: vi.fn(),
+  previewDockerImport: vi.fn(),
+  restoreDockerDependencies: vi.fn(),
+  getProjectApplicationStatus: vi.fn(),
+  setProjectApplicationRunning: vi.fn(),
+  pickDockerComposeFile: vi.fn(),
+  pickOsPanelDirectory: vi.fn(),
   getProjectSettings: vi.fn(),
   getGlobalProjectEngines: vi.fn(),
   saveProjectSettings: vi.fn(),
@@ -48,6 +56,20 @@ const createdProject: CreatedProject = {
   ssl: false,
 };
 
+const composePreview = {
+  revision: 'preview-revision',
+  domain: 'sample-app.test',
+  source: 'C:\\Projects\\example-site',
+  databaseEngine: null,
+  webRoot: 'public',
+  httpEngine: 'Nginx',
+  phpEngine: 'auto',
+  phpUnavailable: false,
+  nodeEngine: 'auto',
+  backendPort: null,
+  startCommand: null,
+};
+
 const project: OsPanelProject = {
   domain: 'shop.test',
   path: 'C:\\OSPanel\\domains\\shop.test',
@@ -70,6 +92,16 @@ const MODULES_FAILED = 'Failed to save module versions for the project';
 beforeEach(() => {
   mocks.getProjectModuleOptions.mockReset();
   mocks.createProject.mockReset();
+  mocks.cancelDockerImport.mockReset();
+  mocks.importDockerProject.mockReset();
+  mocks.previewDockerImport.mockReset();
+  mocks.restoreDockerDependencies.mockReset();
+  mocks.getProjectApplicationStatus
+    .mockReset()
+    .mockResolvedValue({ running: false, failed: false, output: '' });
+  mocks.setProjectApplicationRunning.mockReset();
+  mocks.pickDockerComposeFile.mockReset();
+  mocks.pickOsPanelDirectory.mockReset();
   mocks.getProjectSettings.mockReset();
   mocks.getGlobalProjectEngines.mockReset();
   mocks.saveProjectSettings.mockReset();
@@ -152,6 +184,181 @@ describe('CreateProjectDialog', () => {
     );
     return { notify, onCreated, onRestartPanel, onClose };
   };
+
+  it.each(['entered', 'selected'])(
+    'automatically previews a Compose file with the %s path',
+    async (method) => {
+      mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
+      mocks.previewDockerImport.mockResolvedValue(composePreview);
+      const imported = {
+        ...createdProject,
+        dependencyDirectories: [],
+        startCommand: null,
+        hasPackageJson: false,
+      };
+      mocks.importDockerProject.mockResolvedValue(imported);
+      const { onCreated, onClose } = renderDialog();
+      const domain = await screen.findByLabelText('Domain name');
+      pickMenu('Project template', 'Import from Docker Compose');
+      expect(screen.queryByRole('button', { name: 'Read configuration' })).not.toBeInTheDocument();
+      const path = screen.getByLabelText('Path to Compose file');
+      const create = screen.getByRole('button', { name: 'Create project' });
+      const filename = 'C:\\Projects\\example-site\\development.yaml';
+      expect(create).toBeDisabled();
+      if (method === 'entered') {
+        fireEvent.change(path, { target: { value: filename } });
+      } else {
+        mocks.pickDockerComposeFile.mockResolvedValue(filename);
+        fireEvent.click(screen.getByRole('button', { name: 'Choose file…' }));
+      }
+      await screen.findByText('C:\\Projects\\example-site');
+      expect(path).toHaveValue(filename);
+      expect(domain).toHaveValue('sample-app.test');
+      fireEvent.change(domain, { target: { value: 'shop.test' } });
+      fireEvent.click(create);
+      await waitFor(() =>
+        expect(mocks.importDockerProject).toHaveBeenCalledWith(
+          filename,
+          'shop.test',
+          'preview-revision',
+          expect.any(Function),
+          undefined,
+        ),
+      );
+      expect(onCreated).toHaveBeenCalledWith(imported);
+      expect(onClose).toHaveBeenCalled();
+      expect(mocks.createProject).not.toHaveBeenCalled();
+    },
+  );
+
+  it('requires source files for a named volume and uses the selected application directory', async () => {
+    const filename = 'C:\\Projects\\example-site\\development.yaml';
+    const directory = 'C:\\Projects\\local application';
+    mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
+    mocks.pickDockerComposeFile.mockResolvedValue(filename);
+    mocks.pickOsPanelDirectory.mockResolvedValue(directory);
+    mocks.previewDockerImport
+      .mockResolvedValueOnce({ ...composePreview, source: null })
+      .mockResolvedValueOnce({ ...composePreview, source: directory, revision: 'local-revision' });
+    mocks.importDockerProject.mockResolvedValue({
+      ...createdProject,
+      dependencyDirectories: [],
+      startCommand: null,
+      hasPackageJson: false,
+    });
+    renderDialog();
+    await screen.findByLabelText('Domain name');
+    pickMenu('Project template', 'Import from Docker Compose');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose file…' }));
+    await screen.findByText('No local source directory found');
+    const create = screen.getByRole('button', { name: 'Create project' });
+    expect(create).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose source folder…' }));
+    await screen.findByText(directory);
+    fireEvent.click(create);
+    await waitFor(() =>
+      expect(mocks.importDockerProject).toHaveBeenCalledWith(
+        filename,
+        'sample-app.test',
+        'local-revision',
+        expect.any(Function),
+        directory,
+      ),
+    );
+  });
+
+  it('shows copy progress and restores dependencies only after the user clicks the button', async () => {
+    mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
+    mocks.previewDockerImport.mockResolvedValue(composePreview);
+    mocks.pickDockerComposeFile.mockResolvedValue('C:\\Projects\\example-site\\development.yaml');
+    let finishImport: (project: ImportedDockerProject) => void = () => {};
+    const pending = new Promise<ImportedDockerProject>((resolve) => {
+      finishImport = resolve;
+    });
+    mocks.importDockerProject.mockImplementation((_path, _domain, _revision, onProgress) => {
+      onProgress({ phase: 'copying', bytes: 42, total: 128 });
+      return pending;
+    });
+    mocks.restoreDockerDependencies.mockResolvedValue(undefined);
+    const { onCreated, onClose } = renderDialog();
+    await screen.findByLabelText('Domain name');
+    pickMenu('Project template', 'Import from Docker Compose');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose file…' }));
+    await screen.findByText('C:\\Projects\\example-site');
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    const progress = await screen.findByRole('progressbar', { name: 'Import progress' });
+    expect(progress).toHaveAttribute('value', '42');
+    expect(progress).toHaveAttribute('max', '128');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+
+    await act(async () =>
+      finishImport({
+        ...createdProject,
+        dependencyDirectories: ['.', 'app'],
+        startCommand: null,
+        hasPackageJson: false,
+      }),
+    );
+    expect(onCreated).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(mocks.restoreDockerDependencies).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Start application' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore dependencies' }));
+    await screen.findByText('Dependencies restored.');
+    expect(mocks.restoreDockerDependencies).toHaveBeenCalledWith(
+      'shop.test',
+      ['.', 'app'],
+      expect.any(Function),
+    );
+  });
+
+  it('starts and stops the imported Node.js project from the result dialog and allows a retry', async () => {
+    const startCommand = 'npm run serve';
+    mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
+    mocks.previewDockerImport.mockResolvedValue({ ...composePreview, startCommand, backendPort: 3000 });
+    mocks.pickDockerComposeFile.mockResolvedValue('C:\\Projects\\example-site\\development.yaml');
+    mocks.importDockerProject.mockResolvedValue({
+      ...createdProject,
+      dependencyDirectories: ['.'],
+      startCommand,
+      hasPackageJson: true,
+    });
+    mocks.setProjectApplicationRunning.mockRejectedValueOnce(new Error('err.projectApplicationStart'));
+    mocks.setProjectApplicationRunning.mockImplementation(async (_project, running) => {
+      const status = { running, failed: false, output: '' };
+      mocks.getProjectApplicationStatus.mockResolvedValue(status);
+      return status;
+    });
+    const { onClose } = renderDialog();
+    await screen.findByLabelText('Domain name');
+    pickMenu('Project template', 'Import from Docker Compose');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose file…' }));
+    await screen.findByText(startCommand);
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+
+    const start = await screen.findByRole('button', { name: 'Start application' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(mocks.setProjectApplicationRunning).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Restore dependencies' })).toBeEnabled();
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    await screen.findByText('Failed to start the application.');
+    expect(start).toBeEnabled();
+
+    fireEvent.click(start);
+    const stop = await screen.findByRole('button', { name: 'Stop application' });
+    expect(mocks.setProjectApplicationRunning).toHaveBeenLastCalledWith(
+      expect.objectContaining({ domain: 'shop.test', path: createdProject.path }),
+      true,
+    );
+    fireEvent.click(stop);
+    await screen.findByRole('button', { name: 'Start application' });
+    expect(mocks.setProjectApplicationRunning).toHaveBeenLastCalledWith(
+      expect.objectContaining({ domain: 'shop.test', path: createdProject.path }),
+      false,
+    );
+    expect(mocks.restoreDockerDependencies).not.toHaveBeenCalled();
+  });
 
   it('sorts directories, database files and substituted template paths together', async () => {
     mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
@@ -380,7 +587,7 @@ describe('CreateProjectDialog', () => {
     fireEvent.change(domain, { target: { value: 'CAFÉ.test' } });
     expect(
       within(screen.getByRole('combobox', { name: 'Project template' })).getAllByRole('option'),
-    ).toHaveLength(12);
+    ).toHaveLength(13);
     pickMenu('Project template', 'Laravel — preparation');
     expect(domain).toHaveValue('CAFÉ.test');
     expect(screen.getByText('{base_dir}\\public')).toBeInTheDocument();

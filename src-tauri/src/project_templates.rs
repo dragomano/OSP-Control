@@ -105,7 +105,7 @@ impl Template {
         domain: &str,
         files: &[(String, String)],
     ) -> Result<PathBuf, CommandError> {
-        publish(home, domain, &self.directories, files)
+        publish(home, domain, &self.directories, files, |_| Ok(()))
     }
 }
 
@@ -208,11 +208,12 @@ fn mkdir(base: &Path, relative: &str) -> Result<PathBuf, CommandError> {
     }
     Ok(dir)
 }
-fn publish(
+pub(crate) fn publish(
     home: &Path,
     domain: &str,
     directories: &[String],
     files: &[(String, String)],
+    populate: impl FnOnce(&Path) -> Result<(), CommandError>,
 ) -> Result<PathBuf, CommandError> {
     if crate::paths::normalize_project_domain(domain)? != domain {
         return Err(CommandError::new("err.invalidDomain"));
@@ -229,6 +230,7 @@ fn publish(
     fs::create_dir(&stage)?;
     let stage = fs::canonicalize(stage)?;
     let result = (|| -> Result<PathBuf, CommandError> {
+        populate(&stage)?;
         for directory in directories {
             mkdir(&stage, directory)?;
         }
@@ -246,7 +248,7 @@ fn publish(
         {
             return Err(CommandError::new("err.accessDenied"));
         }
-        if target.exists() {
+        if fs::symlink_metadata(&target).is_ok() {
             return Err(CommandError::new("err.projectExists").with("domain", domain));
         }
         fs::rename(&stage, &target)?;
@@ -520,16 +522,19 @@ mod tests {
         for path in
             ["", "../escape", "/escape", "x/../../escape", "x\\escape", "C:/escape", "x/./file", "x//file"]
         {
-            let error =
-                publish(&home.0, "example.test", &[], &[(path.into(), "content".into())]).unwrap_err();
+            let error = publish(&home.0, "example.test", &[], &[(path.into(), "content".into())], |_| Ok(()))
+                .unwrap_err();
             assert_eq!(error.code, "err.projectTemplateInvalid", "{path}");
             assert_eq!(fs::read_dir(&home.0).unwrap().count(), 0);
         }
-        assert!(publish(&home.0, "../escape", &[], &[]).is_err());
+        assert!(publish(&home.0, "../escape", &[], &[], |_| Ok(())).is_err());
         fs::create_dir(home.0.join("example.test")).unwrap();
         fs::write(home.0.join("example.test/keep.txt"), "original").unwrap();
         fs::write(home.0.join("example.test/README.md"), "user documentation").unwrap();
-        assert_eq!(publish(&home.0, "example.test", &[], &[]).unwrap_err().code, "err.projectExists");
+        assert_eq!(
+            publish(&home.0, "example.test", &[], &[], |_| Ok(())).unwrap_err().code,
+            "err.projectExists"
+        );
         assert_eq!(fs::read_to_string(home.0.join("example.test/keep.txt")).unwrap(), "original");
         assert_eq!(fs::read_to_string(home.0.join("example.test/README.md")).unwrap(), "user documentation");
         assert_eq!(fs::read_dir(&home.0).unwrap().count(), 1);
@@ -540,7 +545,7 @@ mod tests {
         let home = Home::new();
         let files =
             vec![(".osp/project.ini".into(), "first".into()), (".osp/project.ini".into(), "second".into())];
-        assert!(publish(&home.0, "example.test", &["public".into()], &files).is_err());
+        assert!(publish(&home.0, "example.test", &["public".into()], &files, |_| Ok(())).is_err());
         assert_eq!(fs::read_dir(&home.0).unwrap().count(), 0);
     }
 

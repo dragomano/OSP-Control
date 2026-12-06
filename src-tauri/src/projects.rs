@@ -35,9 +35,9 @@ const PROJECT_INI_KEY_WIDTH: usize = 17;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProjectModuleOptions {
-    http_engines: Vec<String>,
-    php_engines: Vec<String>,
-    node_engines: Vec<String>,
+    pub(crate) http_engines: Vec<String>,
+    pub(crate) php_engines: Vec<String>,
+    pub(crate) node_engines: Vec<String>,
     nvm_available: bool,
     database_engines: Vec<String>,
     module_statuses: BTreeMap<String, String>,
@@ -152,7 +152,7 @@ pub(crate) fn node_options(root: &Path) -> (bool, Vec<String>) {
     scan().unwrap_or_default()
 }
 
-fn scan_module_options(root: &Path) -> ProjectModuleOptions {
+pub(crate) fn scan_module_options(root: &Path) -> ProjectModuleOptions {
     let modules = root.join("modules");
     let http_engines = ["Apache", "Nginx", "Caddy"]
         .into_iter()
@@ -748,7 +748,7 @@ pub async fn rename_project(
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GlobalProjectEngines {
     pub(crate) http_engine: String,
-    php_engine: String,
+    pub(crate) php_engine: String,
     pub(crate) node_engine: String,
 }
 
@@ -931,6 +931,22 @@ pub(crate) struct CreatedProject {
     ssl: bool,
 }
 
+impl CreatedProject {
+    pub(crate) fn from_settings(domain: String, path: &Path, http: &str, php: &str, ssl: bool) -> Self {
+        // The panel displays an inherited engine as "-".
+        let display = |value: &str| {
+            if value.is_empty() || value == ENGINE_AUTO { "-".into() } else { value.into() }
+        };
+        Self {
+            domain,
+            path: path.to_string_lossy().into_owned(),
+            http: display(http),
+            php: display(php.strip_prefix("PHP-").unwrap_or(php)),
+            ssl,
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn create_project(
     params: CreateProjectParams,
@@ -1104,21 +1120,16 @@ fn create_project_with_modules(
     let home = crate::project_workspace::child(&root, "home")?;
     let project_dir = template.create(&home, &domain, &files)?;
 
-    // Engines for the project table: in the panel's table an implicitly set engine is "-".
-    let engine_display = |value: &str, strip_php: bool| -> String {
-        let stripped = if strip_php { value.strip_prefix("PHP-").unwrap_or(value) } else { value };
-        if stripped.is_empty() || stripped == ENGINE_AUTO { "-".into() } else { stripped.into() }
-    };
-    Ok(CreatedProject {
+    Ok(CreatedProject::from_settings(
         domain,
-        path: project_dir.to_string_lossy().into_owned(),
-        http: engine_display(&http, false),
-        php: engine_display(&php, true),
-        ssl: crate::composer_installer::project_tls_enabled(
+        &project_dir,
+        &http,
+        &php,
+        crate::composer_installer::project_tls_enabled(
             &root,
             template.settings.get("tls_enabled").map(String::as_str),
         ),
-    })
+    ))
 }
 
 #[cfg(test)]

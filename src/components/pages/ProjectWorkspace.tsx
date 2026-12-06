@@ -33,12 +33,15 @@ import {
   openInBrowser,
   openProjectFolder,
   type ProjectModuleOptions,
+  type ProjectTaskResult,
   readProjectFile,
   readProjectWorkspace,
+  runProjectNodeAction,
   runProjectTask,
   runStarterNodeAction,
   saveProjectFile,
   saveProjectNodePackageManager,
+  updateProjectComposerDependencies,
 } from '../../ospanel';
 import { displayProjectDomain, normalizeProjectDomain } from '../../projectDomain';
 import { listProjectStarters } from '../../projectStarters';
@@ -72,6 +75,11 @@ import { ConfigEditor } from '../widgets/ConfigEditor';
 import { NodePackageManagerSelect, useNodePackageManagers } from '../widgets/NodePackageManagerSelect';
 import { PageHeader } from '../widgets/PageHeader';
 import { PathText } from '../widgets/PathText';
+import {
+  ProjectApplicationButton,
+  ProjectApplicationNotice,
+  useProjectApplication,
+} from '../widgets/ProjectApplicationControls';
 import { useProjectEngineUpdates } from '../widgets/useProjectEngineUpdates';
 import '../widgets/formControls.css';
 import './projectWorkspace.css';
@@ -141,6 +149,12 @@ export function ProjectWorkspace({
   const [tasks, setTasks] = useState<ProjectTask[] | null>(null);
   const [lastTaskRun, setLastTaskRun] = useState<TaskRun | null>(null);
   const [nodeActionRun, setNodeActionRun] = useState<TaskRun | null>(null);
+  const [packageScript, setPackageScript] = useState('');
+  const [composerUpdate, setComposerUpdate] = useState<{
+    running: boolean;
+    output: string;
+    error?: unknown;
+  } | null>(null);
   const [engine, setEngine] = useState('nginx');
   const [apacheFile, setApacheFile] = useState('');
   const [applicationFile, setApplicationFile] = useState('.env');
@@ -171,9 +185,21 @@ export function ProjectWorkspace({
       .catch(() => {});
   }, []);
   const nodeStarterId = doc?.nodeStarterId;
+  const application = useProjectApplication(doc?.hasPackageJson ? project : null);
   const nodeStarter = nodeStarterId
     ? (starterManifests[nodeStarterId] ?? projectTemplate(nodeStarterId).starter?.manifest)
     : undefined;
+  const nodeScripts = doc?.nodeScripts ?? [];
+  const starterActions = nodeStarter?.nodeTools?.actions ?? [];
+  const hasPackageBuild =
+    nodeScripts.includes('build') && !starterActions.some(({ script }) => script === 'build');
+  const extraScripts = nodeScripts.filter(
+    (script) =>
+      !['start', 'dev', 'serve', 'preview', 'build'].includes(script) &&
+      !starterActions.some((action) => action.script === script),
+  );
+  const selectedScript = extraScripts.includes(packageScript) ? packageScript : (extraScripts[0] ?? '');
+  const defaultNodeManager = doc?.nodeDefaultPackageManager ?? 'npm';
   const menuEditor = useRef<MenuEditorHandle>(null);
   const pending = useRef(false);
   const request = useRef(0);
@@ -206,7 +232,12 @@ export function ProjectWorkspace({
   const tasksDirty = tasks !== null && JSON.stringify(tasks) !== JSON.stringify(tasksDocument.tasks);
   const dirty = iniDirty || menuState.dirty || tasksDirty || Object.values(files).some(fileDirty);
   const locked =
-    busy || installingApplication || blocked || menuState.busy || nodeActionRun?.state === 'running';
+    busy ||
+    application.pending ||
+    installingApplication ||
+    blocked ||
+    menuState.busy ||
+    nodeActionRun?.state === 'running';
   const applicationFiles = doc?.applicationFiles ?? [];
   const phpFiles = doc?.files.filter(isPhpFile) ?? [];
   const htaccessFiles = doc?.files.filter(isHtaccess) ?? [];
@@ -466,20 +497,53 @@ export function ProjectWorkspace({
       setLastTaskRun({ ...task, state: 'error', error });
     }
   };
-  const runNodeAction = async (starterId: string, action: NodeAction | null, label: string) => {
+  const runNodeTask = async (
+    script: string | null,
+    label: string,
+    execute: () => Promise<ProjectTaskResult>,
+  ) => {
+    if (locked || iniDirty || pending.current) return;
+    pending.current = true;
     const task = {
-      command: action
-        ? nodePackageManagerScript(doc?.nodePackageManager ?? 'npm', action.script, installerNode)
+      command: script
+        ? nodePackageManagerScript(doc?.nodePackageManager ?? defaultNodeManager, script, installerNode)
         : '',
       domain: project.domain,
       name: label,
     };
     setNodeActionRun({ ...task, state: 'running' });
     try {
-      const result = await runStarterNodeAction(project, starterId, action?.id ?? null);
+      const result = await execute();
       setNodeActionRun({ ...task, state: 'finished', result });
     } catch (error) {
       setNodeActionRun({ ...task, state: 'error', error });
+    } finally {
+      pending.current = false;
+    }
+  };
+  const runNodeAction = (starterId: string, action: NodeAction | null, label: string) =>
+    runNodeTask(action?.script ?? null, label, () =>
+      runStarterNodeAction(project, starterId, action?.id ?? null),
+    );
+  const runPackageAction = (script: string | null, label: string) =>
+    runNodeTask(script, label, () => runProjectNodeAction(project, script));
+  const updateComposer = async () => {
+    if (locked || iniDirty || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    let output = '';
+    setComposerUpdate({ running: true, output });
+    try {
+      await updateProjectComposerDependencies(project, (chunk) => {
+        output = (output + chunk).slice(-20000);
+        setComposerUpdate({ running: true, output });
+      });
+      setComposerUpdate({ running: false, output });
+    } catch (error) {
+      setComposerUpdate({ running: false, output, error });
+    } finally {
+      pending.current = false;
+      setBusy(false);
     }
   };
   const changeNodePackageManager = async (manager: NodePackageManager | null) => {
@@ -818,55 +882,160 @@ export function ProjectWorkspace({
                   </SectionHeader>
                   {tab === 'overview' && (
                     <>
-                      {nodeStarterId && nodeStarter?.nodeTools && (
-                        <Panel className="workspace-card workspace-project-actions">
-                          <h3>{starterText(nodeStarter.name, lang)}</h3>
+                      {(doc?.hasPackageJson || (nodeStarterId && nodeStarter?.nodeTools)) && (
+                        <Panel
+                          className="workspace-card workspace-project-actions"
+                          role="region"
+                          aria-labelledby={`${id}-node-actions`}
+                        >
+                          <h3 id={`${id}-node-actions`}>
+                            {nodeStarter ? starterText(nodeStarter.name, lang) : t('projectApplication.node')}
+                          </h3>
                           {installerHasNode && (
                             <Field className="workspace-node-manager">
                               <span>{t('nodeManager.label')}</span>
                               <NodePackageManagerSelect
                                 available={packageManagers}
                                 value={doc?.nodePackageManager}
-                                emptyLabel={t('nodeManager.defaultNpm')}
+                                emptyLabel={t('nodeManager.defaultManager', { manager: defaultNodeManager })}
                                 disabled={locked || iniDirty}
                                 onChange={(manager) => void changeNodePackageManager(manager)}
                               />
                             </Field>
                           )}
                           <Actions className="workspace-actions">
-                            {nodeStarter.nodeTools.actions.map((action) => {
-                              const label = starterText(nodeStarter.messages[action.labelKey], lang);
-                              return (
-                                <Button
-                                  key={action.id}
-                                  variant="primary"
-                                  type="button"
-                                  className="primary-button"
-                                  disabled={locked || iniDirty}
-                                  onClick={() => void runNodeAction(nodeStarterId, action, label)}
-                                >
-                                  {action.outputDir ? <Hammer size={15} /> : <Play size={15} />}
-                                  {label}
-                                </Button>
-                              );
-                            })}
+                            {doc?.hasPackageJson && (
+                              <ProjectApplicationButton
+                                application={application}
+                                disabled={locked || (iniDirty && !application.running)}
+                              />
+                            )}
+                            {hasPackageBuild && (
+                              <Button
+                                variant="primary"
+                                type="button"
+                                className="primary-button"
+                                disabled={locked || iniDirty}
+                                onClick={() => void runPackageAction('build', t('nodeManager.build'))}
+                              >
+                                <Hammer size={15} />
+                                {t('nodeManager.build')}
+                              </Button>
+                            )}
+                            {nodeStarterId &&
+                              nodeStarter?.nodeTools?.actions.map((action) => {
+                                const label = starterText(nodeStarter.messages[action.labelKey], lang);
+                                return (
+                                  <Button
+                                    key={action.id}
+                                    variant="primary"
+                                    type="button"
+                                    className="primary-button"
+                                    disabled={locked || iniDirty}
+                                    onClick={() => void runNodeAction(nodeStarterId, action, label)}
+                                  >
+                                    {action.outputDir ? <Hammer size={15} /> : <Play size={15} />}
+                                    {label}
+                                  </Button>
+                                );
+                              })}
+                            {nodeStarterId && nodeStarter?.nodeTools && (
+                              <Button
+                                variant="primary"
+                                type="button"
+                                className="primary-button"
+                                disabled={locked || iniDirty || !installerHasNode}
+                                onClick={() =>
+                                  void runNodeAction(nodeStarterId, null, t('nodeManager.updateDependencies'))
+                                }
+                              >
+                                <RefreshCw size={15} />
+                                {t('nodeManager.updateDependencies')}
+                              </Button>
+                            )}
+                            {doc?.hasPackageJson && !nodeStarter?.nodeTools && (
+                              <Button
+                                variant="primary"
+                                type="button"
+                                className="primary-button"
+                                disabled={locked || iniDirty}
+                                onClick={() =>
+                                  void runPackageAction(null, t('nodeManager.updateDependencies'))
+                                }
+                              >
+                                <RefreshCw size={15} />
+                                {t('nodeManager.updateDependencies')}
+                              </Button>
+                            )}
+                          </Actions>
+                          {extraScripts.length > 0 && (
+                            <Actions className="workspace-actions workspace-package-scripts">
+                              <Select
+                                aria-label={t('nodeManager.script')}
+                                value={selectedScript}
+                                disabled={locked || iniDirty}
+                                onChange={(event) => setPackageScript(event.target.value)}
+                              >
+                                {extraScripts.map((script) => (
+                                  <option key={script} value={script}>
+                                    {script}
+                                  </option>
+                                ))}
+                              </Select>
+                              <Button
+                                type="button"
+                                className="secondary-button"
+                                disabled={locked || iniDirty || !selectedScript}
+                                onClick={() => void runPackageAction(selectedScript, selectedScript)}
+                              >
+                                <Play size={15} />
+                                {t('nodeManager.runScript')}
+                              </Button>
+                            </Actions>
+                          )}
+                          {doc?.hasPackageJson && <ProjectApplicationNotice application={application} />}
+                          {nodeActionRun && (
+                            <Suspense fallback={null}>
+                              <TaskRunOutput run={nodeActionRun} />
+                            </Suspense>
+                          )}
+                        </Panel>
+                      )}
+                      {doc?.hasComposerJson && (
+                        <Panel
+                          className="workspace-card workspace-project-actions"
+                          role="region"
+                          aria-labelledby={`${id}-composer-actions`}
+                        >
+                          <h3 id={`${id}-composer-actions`}>{t('starter.engineComposer')}</h3>
+                          <Actions className="workspace-actions">
                             <Button
                               variant="primary"
                               type="button"
                               className="primary-button"
-                              disabled={locked || iniDirty || !installerHasNode}
-                              onClick={() =>
-                                void runNodeAction(nodeStarterId, null, t('nodeManager.updateDependencies'))
-                              }
+                              disabled={locked || iniDirty}
+                              onClick={() => void updateComposer()}
                             >
                               <RefreshCw size={15} />
                               {t('nodeManager.updateDependencies')}
                             </Button>
                           </Actions>
-                          {nodeActionRun && (
-                            <Suspense fallback={null}>
-                              <TaskRunOutput run={nodeActionRun} />
-                            </Suspense>
+                          {composerUpdate?.error != null ? (
+                            <NoticeText role="alert">
+                              {errorText(t, composerUpdate.error, 'err.composerUpdateFailed')}
+                            </NoticeText>
+                          ) : (
+                            composerUpdate && (
+                              <NoticeText role="status">
+                                {t(composerUpdate.running ? 'composerUpdate.running' : 'composerUpdate.done')}
+                              </NoticeText>
+                            )
+                          )}
+                          {composerUpdate?.output && (
+                            <details>
+                              <summary>{t('composerUpdate.output')}</summary>
+                              <pre className="project-app-output">{composerUpdate.output}</pre>
+                            </details>
                           )}
                         </Panel>
                       )}
@@ -883,6 +1052,7 @@ export function ProjectWorkspace({
                           database={doc?.database}
                           packageManagers={installerHasNode ? packageManagers : undefined}
                           packageManager={doc?.nodePackageManager}
+                          defaultPackageManager={doc?.nodeDefaultPackageManager}
                           onPackageManagerChange={(manager) => void changeNodePackageManager(manager)}
                           status={doc?.installers?.[starterId] ?? null}
                           disabled={locked || dirty || loadingFiles.size > 0}

@@ -34,6 +34,95 @@ pub(crate) enum PackageManager {
     Deno,
 }
 
+pub(crate) const LOCKS: &[(PackageManager, &[&str])] = &[
+    (PackageManager::Npm, &["npm-shrinkwrap.json", "package-lock.json"]),
+    (PackageManager::Pnpm, &["pnpm-lock.yaml"]),
+    (PackageManager::Yarn, &["yarn.lock"]),
+    (PackageManager::Bun, &["bun.lock", "bun.lockb"]),
+    (PackageManager::Deno, &["deno.lock"]),
+];
+
+pub(crate) fn has_lockfile(dir: &Path, manager: PackageManager) -> Result<bool, CommandError> {
+    let names = LOCKS.iter().find(|(kind, _)| *kind == manager).map(|(_, names)| *names).unwrap_or(&[]);
+    for name in names {
+        if child(dir, name)?.is_file() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(crate) fn for_dependencies(dir: &Path) -> Result<Option<PackageManager>, CommandError> {
+    let package = read(&child(dir, "package.json")?)?;
+    let deno = child(dir, "deno.json")?.is_file() || child(dir, "deno.jsonc")?.is_file();
+    if package.is_none() && !deno {
+        return Ok(None);
+    }
+    if let Some(package) = &package {
+        let package: serde_json::Value =
+            serde_json::from_str(package).map_err(|_| CommandError::new("err.projectWorkspaceInvalid"))?;
+        if let Some(configured) = package.get("packageManager").and_then(serde_json::Value::as_str) {
+            let name = configured.split('@').next().unwrap_or_default();
+            return PackageManager::from_name(name)
+                .map(Some)
+                .ok_or_else(|| CommandError::new("err.nodePackageManagerRequired"));
+        }
+    }
+    let mut locked = None;
+    for &(manager, _) in LOCKS {
+        if has_lockfile(dir, manager)? && locked.replace(manager).is_some() {
+            return Err(CommandError::new("err.nodePackageManagerRequired"));
+        }
+    }
+    let default = if package.is_none() { PackageManager::Deno } else { PackageManager::Npm };
+    Ok(Some(locked.unwrap_or(default)))
+}
+
+pub(crate) fn project_script<'a>(dir: &Path, words: &[&'a str]) -> Option<(PackageManager, &'a str)> {
+    let (manager, script) = match words {
+        [] => (for_dependencies(dir).ok()??, "start"),
+        [manager, "start"] => (PackageManager::from_name(manager)?, "start"),
+        [manager, "run" | "task", script] => (PackageManager::from_name(manager)?, *script),
+        _ => return None,
+    };
+    project_scripts(dir).iter().any(|name| name == script).then_some((manager, script))
+}
+
+pub(crate) fn project_scripts(dir: &Path) -> Vec<String> {
+    let Some(package) = crate::project_tasks::node_package(dir) else { return Vec::new() };
+    let Some(scripts) = package["scripts"].as_object() else { return Vec::new() };
+    scripts
+        .iter()
+        .filter(|(name, value)| {
+            name.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+                && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_:.".contains(&byte))
+                && value.as_str().is_some_and(|command| !command.trim().is_empty())
+        })
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+pub(crate) fn project_manager(base: &Path, package: &Path) -> Result<PackageManager, CommandError> {
+    match preference(base)? {
+        Some(manager) => Ok(manager),
+        None => Ok(for_dependencies(package)?.unwrap_or(PackageManager::Npm)),
+    }
+}
+
+pub(crate) fn project_engine(
+    root: &Path,
+    settings: Option<&std::collections::BTreeMap<String, String>>,
+) -> Result<String, CommandError> {
+    match settings.and_then(|values| values.get("node_engine")).map(String::as_str) {
+        Some(engine) if !matches!(engine, "" | "auto") => Ok(engine.to_owned()),
+        _ => {
+            let global =
+                read_global_project_engines(root).map(|settings| settings.node_engine).unwrap_or_default();
+            crate::project_templates::preferred(&node_options(root).1, &global).ok_or_else(runtime_required)
+        }
+    }
+}
+
 impl PackageManager {
     const ALL: [Self; 5] = [Self::Npm, Self::Pnpm, Self::Yarn, Self::Bun, Self::Deno];
 
@@ -366,11 +455,53 @@ impl Runner {
         command.args([if self.manager == PackageManager::Deno { "task" } else { "run" }, script]);
         Ok(command)
     }
+
+    pub(crate) fn script_console(&self, dir: &Path, script: &str) -> Result<Command, CommandError> {
+        let mut command = self.script_command(dir, true, &[], script)?;
+        // Closing the console stops its script and child processes.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
+        }
+        Ok(command)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolves_the_saved_manager_before_the_manifest_and_lockfile() {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = env::temp_dir().join(format!("osp-manager-order-{}-{stamp}", std::process::id()));
+        let package = root.join("source");
+        fs::create_dir_all(&package).unwrap();
+        let manifest = package.join("package.json");
+        let lockfile = package.join("pnpm-lock.yaml");
+        fs::write(&manifest, r#"{"packageManager":"yarn@4.0.0"}"#).unwrap();
+        fs::write(&lockfile, "").unwrap();
+
+        assert_eq!(project_manager(&root, &package).unwrap(), PackageManager::Yarn);
+        write_project_data(&root, FILE_NAME, br#""bun""#).unwrap();
+        assert_eq!(project_manager(&root, &package).unwrap(), PackageManager::Bun);
+
+        write_project_data(&root, FILE_NAME, b"null").unwrap();
+        fs::write(&manifest, "{}").unwrap();
+        assert_eq!(project_manager(&root, &package).unwrap(), PackageManager::Pnpm);
+        let other_lockfile = package.join("yarn.lock");
+        fs::write(&other_lockfile, "").unwrap();
+        assert_eq!(project_manager(&root, &package).unwrap_err().code, "err.nodePackageManagerRequired");
+        fs::remove_file(other_lockfile).unwrap();
+        fs::remove_file(lockfile).unwrap();
+        fs::write(package.join("deno.json"), "{}").unwrap();
+        assert_eq!(project_manager(&root, &package).unwrap(), PackageManager::Npm);
+        fs::remove_file(manifest).unwrap();
+        assert_eq!(for_dependencies(&package).unwrap(), Some(PackageManager::Deno));
+        assert_eq!(root.parent(), Some(env::temp_dir().as_path()));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn detects_system_managers_and_scopes_nvm_managers_to_the_chosen_node() {

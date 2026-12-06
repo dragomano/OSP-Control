@@ -13,6 +13,50 @@
   display: grid;
   gap: 12px;
 }
+.compose-import-path {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+}
+.compose-import-path > label {
+  grid-column: 1 / -1;
+}
+.compose-import-path > button {
+  height: auto;
+}
+.compose-import-progress {
+  display: grid;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-block: 8px;
+}
+.compose-import-progress .modal-hint {
+  margin: 0;
+}
+.compose-import-progress progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.compose-import-result {
+  display: grid;
+  gap: 12px;
+}
+.compose-import-result p {
+  margin: 0;
+}
+.compose-import-result pre {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.compose-import-launch-footer {
+  flex-wrap: wrap;
+}
+.compose-import-launch-footer > .row-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
 .create-project-body {
   min-height: 0;
   /* Keep the shared 2px outline + 2px offset inside the scroll clipping edge. */

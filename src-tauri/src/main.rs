@@ -33,6 +33,8 @@ mod project_activity;
 mod project_database;
 mod project_diagnostics;
 mod project_docker;
+mod project_docker_import;
+mod project_application;
 mod project_editors;
 mod project_modules;
 mod project_starter_locale;
@@ -176,6 +178,7 @@ fn flush_window_size(app: &tauri::AppHandle) {
 }
 
 fn main() {
+    project_application::early_mode();
     if hosts::early_mode() {
         return;
     }
@@ -310,10 +313,18 @@ fn main() {
             project_diagnostics::diagnose_project,
             project_docker::preview_project_docker,
             project_docker::export_project_docker,
+            project_docker_import::preview_docker_import,
+            project_docker_import::import_docker_project,
+            project_docker_import::cancel_docker_import,
+            project_docker_import::restore_docker_dependencies,
+            project_application::project_application_status,
+            project_application::set_project_application_running,
             project_workspace::read_project_file,
             project_workspace::save_project_file,
             project_tasks::run_project_task,
             project_tasks::run_starter_node_action,
+            project_tasks::run_project_node_action,
+            project_tasks::update_project_composer_dependencies,
             project_workspace::read_project_menu,
             project_workspace::write_project_menu,
             projects::write_project_settings,

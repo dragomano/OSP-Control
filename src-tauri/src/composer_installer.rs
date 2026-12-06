@@ -249,8 +249,8 @@ pub(crate) fn composer_command(
     Ok(command)
 }
 
-// A second composer run inside the created application (e.g. "require webapp").
-pub(crate) fn composer_require(
+// Run a Composer operation inside an existing application.
+pub(crate) fn composer_in_project(
     codes: &Codes,
     root: &Path,
     php: &str,
@@ -676,7 +676,7 @@ mod tests {
                 "--remove-vcs"
             ]
         );
-        let require = composer_require(
+        let require = composer_in_project(
             &CODES,
             &root,
             "PHP-8.3",

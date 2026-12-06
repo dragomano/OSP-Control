@@ -10,6 +10,10 @@ const mocks = vi.hoisted(() => ({
   saveProjectFile: vi.fn(),
   runProjectTask: vi.fn(),
   runStarterNodeAction: vi.fn(),
+  runProjectNodeAction: vi.fn(),
+  getProjectApplicationStatus: vi.fn(),
+  setProjectApplicationRunning: vi.fn(),
+  updateProjectComposerDependencies: vi.fn(),
   getNodePackageManagers: vi.fn(),
   saveProjectNodePackageManager: vi.fn(),
   getProjectModuleOptions: vi.fn(),
@@ -58,6 +62,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.readProjectWorkspace.mockResolvedValue({ baseDir: project.path, content, files: [] });
   mocks.getProjectStarterModuleStatuses.mockResolvedValue({});
+  mocks.getProjectApplicationStatus.mockResolvedValue({ running: false, failed: false, output: '' });
   mocks.getNodePackageManagers.mockResolvedValue([]);
   mocks.getProjectModuleOptions.mockResolvedValue({
     httpEngines: ['Nginx', 'Apache'],
@@ -131,7 +136,7 @@ it('passes the chosen framework to the package initializer after a manager is se
   fireEvent.change(frameworks, { target: { value: 'alpine' } });
   const manager = screen.getByRole('combobox', { name: 'Package manager' });
   await within(manager).findByRole('option', { name: 'pnpm' });
-  expect(manager).toHaveValue('npm');
+  expect(manager).toHaveDisplayValue('npm (default)');
   await waitFor(() => expect(install).toBeEnabled());
   fireEvent.change(manager, { target: { value: 'pnpm' } });
   await waitFor(() => expect(manager).toHaveValue('pnpm'));
@@ -199,6 +204,74 @@ it('launches VitePress preview and build from the project overview', async () =>
   expect(mocks.runStarterNodeAction).toHaveBeenLastCalledWith(project, 'vitepress', null);
   expect(manager).toBeDisabled();
   await waitFor(() => expect(manager).toBeEnabled());
+});
+
+it('controls a running application and updates Composer dependencies without a starter', async () => {
+  mocks.readProjectWorkspace.mockResolvedValue({
+    baseDir: project.path,
+    content,
+    files: [],
+    hasPackageJson: true,
+    hasComposerJson: true,
+  });
+  mocks.getProjectApplicationStatus.mockResolvedValue({ running: true, failed: false, output: '' });
+  mocks.setProjectApplicationRunning.mockResolvedValue({ running: false, failed: false, output: '' });
+  mocks.updateProjectComposerDependencies.mockImplementation(async (_project, output) =>
+    output('Updating packages'),
+  );
+  setup();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop application' }));
+  expect(mocks.setProjectApplicationRunning).toHaveBeenCalledWith(project, false);
+  await screen.findByRole('button', { name: 'Start application' });
+  const composer = screen.getByRole('region', { name: 'Composer' });
+  fireEvent.click(within(composer).getByRole('button', { name: 'Update dependencies' }));
+  await screen.findByText('Dependencies updated.');
+  expect(mocks.updateProjectComposerDependencies).toHaveBeenCalledWith(project, expect.any(Function));
+});
+
+it('does not show startup controls for a Composer-only project', async () => {
+  mocks.readProjectWorkspace.mockResolvedValue({
+    baseDir: project.path,
+    content,
+    files: [],
+    hasPackageJson: false,
+    hasComposerJson: true,
+  });
+  setup();
+  await screen.findByRole('button', { name: 'Update dependencies' });
+  expect(screen.queryByRole('button', { name: 'Start application' })).not.toBeInTheDocument();
+  expect(mocks.getProjectApplicationStatus).not.toHaveBeenCalled();
+});
+
+it('offers build, dependency update and additional declared scripts without a starter', async () => {
+  mocks.readProjectWorkspace.mockResolvedValue({
+    baseDir: project.path,
+    content,
+    files: [],
+    hasPackageJson: true,
+    nodeScripts: ['start', 'build', 'lint', 'test'],
+  });
+  mocks.runProjectNodeAction.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '', truncated: false });
+  setup();
+
+  const build = await screen.findByRole('button', { name: 'Build' });
+  fireEvent.click(build);
+  expect(mocks.runProjectNodeAction).toHaveBeenLastCalledWith(project, 'build');
+  const update = screen.getByRole('button', { name: 'Update dependencies' });
+  await waitFor(() => expect(update).toBeEnabled());
+  fireEvent.click(update);
+  expect(mocks.runProjectNodeAction).toHaveBeenLastCalledWith(project, null);
+  const scripts = screen.getByRole('combobox', { name: 'Script' });
+  await waitFor(() => expect(scripts).toBeEnabled());
+  expect(
+    within(scripts)
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['lint', 'test']);
+  fireEvent.change(scripts, { target: { value: 'test' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Run script' }));
+  expect(mocks.runProjectNodeAction).toHaveBeenLastCalledWith(project, 'test');
 });
 
 it('edits the VitePress config in Application files', async () => {
