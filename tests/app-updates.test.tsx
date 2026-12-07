@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppUpdateButton, AppUpdateSettings, AppUpdatesProvider } from '../src/appUpdates';
 import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i18n';
@@ -80,6 +80,7 @@ it('automatically announces a release and opens its details without interpreting
   setup();
   fireEvent.click(await screen.findByRole('button', { name: 'Details' }));
   expect(screen.getByRole('dialog')).toBeVisible();
+  expect(screen.getByRole('dialog')).toHaveTextContent(t('appUpdates.preserve'));
   expect(await screen.findByText('<script>unsafe</script>')).toBeVisible();
   expect(document.querySelector('script')).toBeNull();
 });
@@ -111,12 +112,29 @@ it('checks manually, retries installation errors and prevents duplicate installs
   setup();
   fireEvent.click(screen.getByRole('button', { name: 'Check application updates' }));
   const button = await screen.findByRole('button', { name: 'Update and restart' });
+  expect(
+    within(screen.getByRole('dialog')).queryByRole('button', { name: 'Check application updates' }),
+  ).not.toBeInTheDocument();
   fireEvent.click(button);
   fireEvent.click(button);
   await screen.findByRole('alert');
   expect(mocks.installAppUpdate).toHaveBeenCalledTimes(1);
   fireEvent.click(button);
   await waitFor(() => expect(mocks.installAppUpdate).toHaveBeenCalledTimes(2));
+});
+
+it('allows checking again if the available release changes before installation', async () => {
+  const nextRelease = { ...release, version: '0.3.1' };
+  mocks.checkAppUpdate.mockResolvedValueOnce(release).mockResolvedValueOnce(nextRelease);
+  mocks.installAppUpdate.mockRejectedValueOnce(new Error('err.appUpdateChanged'));
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: 'Check application updates' }));
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.click(await dialog.findByRole('button', { name: 'Update and restart' }));
+  expect(await dialog.findByRole('alert')).toHaveTextContent(t('err.appUpdateChanged'));
+  expect(dialog.queryByRole('button', { name: 'Update and restart' })).not.toBeInTheDocument();
+  fireEvent.click(dialog.getByRole('button', { name: 'Check application updates' }));
+  expect(await dialog.findByText(`v${nextRelease.version}`)).toBeVisible();
 });
 
 it('does not install while a service operation is active', async () => {
@@ -131,7 +149,8 @@ it('reports the current version and manual network failures', async () => {
   setup();
   fireEvent.click(screen.getByRole('button', { name: 'Check application updates' }));
   await screen.findByText('You are using the latest version.');
-  const buttons = screen.getAllByRole('button', { name: 'Check application updates' });
-  fireEvent.click(buttons[buttons.length - 1]);
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).not.toHaveTextContent(t('appUpdates.preserve'));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Check application updates' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Unable to update the application');
 });

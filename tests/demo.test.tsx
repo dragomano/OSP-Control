@@ -2,9 +2,11 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppView } from '../src/App';
+import { APP_VERSION } from '../src/brand';
 import { ConfirmDialog } from '../src/components/dialogs/ConfirmDialog';
 import { Addons, type AddonsView } from '../src/components/pages/Addons';
 import {
+  checkAppUpdate,
   checkModuleUpdates,
   deleteBackup,
   discoverOsPanel,
@@ -85,6 +87,14 @@ function renderAddons() {
 }
 
 describe('demo isolation and navigation', () => {
+  it('offers a newer patch release than the installed application version', async () => {
+    const [major, minor, patch] = APP_VERSION.split(/[.+-]/);
+    const { version } = await checkAppUpdate();
+    const [offeredMajor, offeredMinor, offeredPatch] = version.split('.');
+    expect([offeredMajor, offeredMinor]).toEqual([major, minor]);
+    expect(BigInt(offeredPatch)).toBeGreaterThan(BigInt(patch));
+  });
+
   it('shows the add-on version and opens the documentation for that add-on', async () => {
     renderAddons();
     const nvm = (await screen.findByText('Node.js (NVM)')).closest<HTMLElement>('.addon-row');

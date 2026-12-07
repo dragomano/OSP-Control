@@ -117,6 +117,11 @@ export function AppUpdatesProvider({
       await installAppUpdate(update.version, setProgress);
       // The native command exits the application after a confirmed handoff, never a simulated success.
     } catch (error) {
+      if (error instanceof Error && error.message === 'err.appUpdateChanged') {
+        setUpdate(null);
+        setChecked(false);
+        setNotice(false);
+      }
       setMessage(errorText(t, error, 'appUpdates.failed'));
     } finally {
       lock.current = false;
@@ -277,13 +282,13 @@ function UpdateDialog({
                 t('appUpdates.noNotes')
               )}
             </div>
+            <p className="modal-hint">
+              <PathText text={t('appUpdates.preserve')} />
+            </p>
           </>
         ) : (
           <p className="modal-hint">{t(checked ? 'appUpdates.current' : 'appUpdates.checkHint')}</p>
         )}
-        <p className="modal-hint">
-          <PathText text={t('appUpdates.preserve')} />
-        </p>
         {busy && progress && (
           <div role="status">
             <b>{t(`appUpdates.phase.${progress.phase}`)}</b>
@@ -304,11 +309,7 @@ function UpdateDialog({
           </p>
         )}
         <DialogFooter className="modal-foot">
-          <Button type="button" className="secondary-button" disabled={checking || busy} onClick={onCheck}>
-            <RefreshCw size={14} />
-            {t(checking ? 'appUpdates.checking' : 'appUpdates.check')}
-          </Button>
-          {update && (
+          {update ? (
             <Button
               type="button"
               variant="primary"
@@ -318,6 +319,11 @@ function UpdateDialog({
             >
               <Download size={14} />
               {t('appUpdates.install')}
+            </Button>
+          ) : (
+            <Button type="button" className="secondary-button" disabled={checking || busy} onClick={onCheck}>
+              <RefreshCw size={14} />
+              {t(checking ? 'appUpdates.checking' : 'appUpdates.check')}
             </Button>
           )}
         </DialogFooter>

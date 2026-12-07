@@ -3,6 +3,7 @@ export * from '../ospanel';
 export { requestAppConfirm as askConfirm } from '../ospanel';
 export { getProjectActivity } from './projects';
 
+import { APP_VERSION } from '../brand';
 import { NODE_PACKAGE_MANAGERS, nodePackageManagerScript } from '../nodePackageManagers';
 import {
   type AddonsState,
@@ -240,8 +241,9 @@ export async function getProjectModuleOptions() {
 
 // Synthetic update data makes the complete release dialog reviewable without network or native writes.
 export async function checkAppUpdate(): Promise<AppUpdate> {
+  const [major, minor, patch] = APP_VERSION.split(/[.+-]/);
   return {
-    version: '0.7.1',
+    version: `${major}.${minor}.${BigInt(patch) + 1n}`,
     notes: demoText('demo.releaseNotes'),
     publishedAt: '2026-11-17T10:00:00Z',
     size: 18600000,
