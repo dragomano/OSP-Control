@@ -10,14 +10,14 @@
     "build": "pnpm generate && rspress build"
   },
   "dependencies": {
-    "@rspress/core": "^2.1.4",
-    "mermaid": "^12.3.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
+    "@rspress/core": "^2.1.6",
+    "mermaid": "^12.4.1",
+    "react": "catalog:",
+    "react-dom": "catalog:",
     "rspress-plugin-file-tree": "^1.0.7"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0",
-    "typescript": "^7.0.2"
+    "@types/react": "catalog:",
+    "typescript": "catalog:"
   }
 }

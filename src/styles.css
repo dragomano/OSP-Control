@@ -3403,22 +3403,22 @@ button {
   }
 
   :is(
-      .metric-card,
-      .service-card,
-      .activity-panel,
-      .project-table,
-      .service-list,
-      .settings-card,
-      .config-card,
-      .editor-preview,
-      .log-panel,
-      .theme-card,
-      .backup-row,
-      .modal-window,
-      .quick-search,
-      .configs-list,
-      .tip-panel
-    ) {
+    .metric-card,
+    .service-card,
+    .activity-panel,
+    .project-table,
+    .service-list,
+    .settings-card,
+    .config-card,
+    .editor-preview,
+    .log-panel,
+    .theme-card,
+    .backup-row,
+    .modal-window,
+    .quick-search,
+    .configs-list,
+    .tip-panel
+  ) {
     background: var(--dark-grain), linear-gradient(135deg, var(--panel2), var(--panel));
     border-color: var(--line);
     box-shadow: 0 3px 12px var(--dark-shadow);
@@ -3433,67 +3433,67 @@ button {
   }
 
   :is(
-      .breadcrumbs b,
-      .hero-panel h2,
-      .tip-panel h3,
-      .log-tabs > b,
-      .log-tab.active,
-      .settings-nav button:hover
-    ) {
+    .breadcrumbs b,
+    .hero-panel h2,
+    .tip-panel h3,
+    .log-tabs > b,
+    .log-tab.active,
+    .settings-nav button:hover
+  ) {
     color: var(--text);
   }
 
   :is(
-      .nav-item,
-      .nav-label,
-      .eyebrow,
-      .brand span,
-      .workspace-switcher span,
-      .metric-label,
-      .service-detail,
-      .service-state,
-      .service-footer,
-      .activity-copy span,
-      .config-content span,
-      .notice span,
-      .hero-panel p,
-      .tip-panel p,
-      .log-tabs,
-      .log-tab,
-      .settings-nav button,
-      .icon-button,
-      .project-name span,
-      .table-sub,
-      .ssl-toggle,
-      .search-field,
-      .setting-block p,
-      .menu-item,
-      .editor-top
-    ) {
+    .nav-item,
+    .nav-label,
+    .eyebrow,
+    .brand span,
+    .workspace-switcher span,
+    .metric-label,
+    .service-detail,
+    .service-state,
+    .service-footer,
+    .activity-copy span,
+    .config-content span,
+    .notice span,
+    .hero-panel p,
+    .tip-panel p,
+    .log-tabs,
+    .log-tab,
+    .settings-nav button,
+    .icon-button,
+    .project-name span,
+    .table-sub,
+    .ssl-toggle,
+    .search-field,
+    .setting-block p,
+    .menu-item,
+    .editor-top
+  ) {
     color: var(--muted);
   }
 
   :is(
-      .nav-item,
-      .secondary-button,
-      .filter-button,
-      .icon-button,
-      .menu-item,
-      .config-item,
-      .config-card
-    ):hover {
+    .nav-item,
+    .secondary-button,
+    .filter-button,
+    .icon-button,
+    .menu-item,
+    .config-item,
+    .config-card
+  ):hover {
     background: var(--dark-hover);
     border-color: var(--dim);
     color: var(--text);
   }
 
   :is(
-      .nav-item.active,
-      .settings-nav button.selected,
-      .theme-card.selected,
-      .config-item.selected,
-      .quick-search-item.active
-    ) {
+    .nav-item.active,
+    .settings-nav button.selected,
+    .theme-card.selected,
+    .config-item.selected,
+    .quick-search-item.active
+  ) {
     color: var(--dark-accent);
     background: var(--dark-soft);
   }
@@ -3515,15 +3515,15 @@ button {
     color: var(--muted);
   }
   :is(
-      .secondary-button,
-      .filter-button,
-      .search-field,
-      .path-field input,
-      .table-head,
-      .editor-top,
-      .filter-chip,
-      .menu-popover
-    ) {
+    .secondary-button,
+    .filter-button,
+    .search-field,
+    .path-field input,
+    .table-head,
+    .editor-top,
+    .filter-chip,
+    .menu-popover
+  ) {
     background: var(--panel2);
     border-color: var(--line);
   }
@@ -3543,14 +3543,14 @@ button {
     background: var(--k-f6c184);
   }
   :is(
-      .text-button,
-      .hero-kicker,
-      .hero-kicker svg,
-      .hero-panel h2 span,
-      .activity-status,
-      .theme-card svg,
-      .unsaved
-    ) {
+    .text-button,
+    .hero-kicker,
+    .hero-kicker svg,
+    .hero-panel h2 span,
+    .activity-status,
+    .theme-card svg,
+    .unsaved
+  ) {
     color: var(--dark-accent);
   }
   .ghost-button {
@@ -3595,14 +3595,14 @@ button {
   }
 
   :is(
-      .service-icon,
-      .service-row-icon,
-      .activity-icon,
-      .project-avatar,
-      .brand-mark,
-      .workspace-icon,
-      .metric-icon.green
-    ) {
+    .service-icon,
+    .service-row-icon,
+    .activity-icon,
+    .project-avatar,
+    .brand-mark,
+    .workspace-icon,
+    .metric-icon.green
+  ) {
     background: var(--dark-soft);
     color: var(--dark-accent);
   }
@@ -3640,15 +3640,15 @@ button {
     background: var(--text);
   }
   :is(
-      .comment,
-      .config-content small,
-      .service-footer i,
-      .muted,
-      .search-field input::placeholder,
-      .log-line > span,
-      .hljs-comment,
-      .hljs-quote
-    ) {
+    .comment,
+    .config-content small,
+    .service-footer i,
+    .muted,
+    .search-field input::placeholder,
+    .log-line > span,
+    .hljs-comment,
+    .hljs-quote
+  ) {
     color: var(--dim);
   }
   :is(.editor-preview pre, .hljs) {
@@ -3726,21 +3726,21 @@ button {
   color-scheme: light;
 
   :is(
-      .metric-card,
-      .service-card,
-      .activity-panel,
-      .project-table,
-      .service-list,
-      .settings-card,
-      .config-card,
-      .editor-preview,
-      .log-panel,
-      .theme-card,
-      .backup-row,
-      .modal-window,
-      .quick-search,
-      .configs-list
-    ) {
+    .metric-card,
+    .service-card,
+    .activity-panel,
+    .project-table,
+    .service-list,
+    .settings-card,
+    .config-card,
+    .editor-preview,
+    .log-panel,
+    .theme-card,
+    .backup-row,
+    .modal-window,
+    .quick-search,
+    .configs-list
+  ) {
     box-shadow: 0 2px 5px var(--lt-shadow);
   }
 
