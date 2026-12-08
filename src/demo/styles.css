@@ -70,6 +70,17 @@ body {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 14px;
 }
+.workshop-trays {
+  max-width: 456px;
+  margin-inline: auto;
+}
+.workshop-previews.comparing.workshop-trays {
+  max-width: 912px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 384px), 1fr));
+}
+.workshop-tray-frame iframe {
+  height: 394px;
+}
 @media (max-width: 1100px) {
   .workshop-previews.comparing {
     grid-template-columns: 1fr;

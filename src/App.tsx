@@ -103,6 +103,8 @@ import {
   openDocumentation as openDocumentationWindow,
   openInBrowser,
   openPanelFolder,
+  openProjectConsole,
+  openProjectFolder,
   type ProjectDatabaseChoice,
   panelOnline,
   readProjectWorkspace,
@@ -128,6 +130,7 @@ import {
   type ThemeMode,
   useSystemPrefersLight,
 } from './theme';
+import { type TrayAppAction, type TrayAppState, useTrayBridge } from './tray/bridge';
 
 export { buildActivityRows } from './components/tables/Logs';
 
@@ -1142,6 +1145,104 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
     setSearchOpen(false);
     setSearchFocus(focusId ? { id: focusId } : undefined);
   }, []);
+
+  const trayState = useMemo<TrayAppState>(
+    () => ({
+      panel: !snapshot
+        ? 'loading'
+        : !snapshot.detected
+          ? 'notFound'
+          : snapshot.panelRunning
+            ? 'online'
+            : 'offline',
+      busy:
+        panelStarting || panelRestarting || moduleUpdating || appUpdating || autostartBusy || changingModule,
+      pendingServices: [...pendingServices],
+      services,
+      projects,
+      installation: snapshot?.path ?? null,
+      appearance: { lang, colorTheme, light: isLight, accent, font },
+    }),
+    [
+      snapshot,
+      panelStarting,
+      panelRestarting,
+      moduleUpdating,
+      appUpdating,
+      autostartBusy,
+      changingModule,
+      pendingServices,
+      services,
+      projects,
+      lang,
+      colorTheme,
+      isLight,
+      accent,
+      font,
+    ],
+  );
+
+  const runTrayAction = async (action: TrayAppAction): Promise<string | undefined> => {
+    if (action.type === 'module') {
+      const service = services.find((item) => item.name === action.name);
+      if (!snapshot?.panelRunning || !service || service.status === 'unknown' || changingModule)
+        return t('services.toastFailed');
+      return (await runServiceAction(service, action.action, false)) ? undefined : t('services.toastFailed');
+    }
+    if (action.type === 'project') {
+      const project = projects.find((item) => item.domain === action.domain);
+      if (!project) return t('projects.empty');
+      try {
+        switch (action.action) {
+          case 'browser':
+            await openInBrowser(`${project.ssl ? 'https' : 'http'}://${project.domain}`);
+            break;
+          case 'folder':
+            await openProjectFolder(project.path);
+            break;
+          case 'console':
+            await openProjectConsole(project.domain);
+            break;
+          case 'settings':
+            openProjectSettings(project.domain);
+            break;
+        }
+      } catch (error) {
+        return errorText(t, error, 'tray.actionFailed');
+      }
+      return;
+    }
+    if (action.action === 'restart') {
+      if (!snapshot?.panelRunning) return t('projects.toastPanelRestartFailed');
+      return (await restartPanelNow('projects.toastPanelRestarting', 'projects.toastPanelRestartFailed'))
+        ? undefined
+        : t('projects.toastPanelRestartFailed');
+    }
+    if (
+      !snapshot?.path ||
+      snapshot.panelRunning ||
+      panelStartingRef.current ||
+      panelRestartRef.current ||
+      updateBusyRef.current ||
+      appUpdatingRef.current ||
+      autostartBusyRef.current ||
+      inFlightServicesRef.current.size > 0
+    )
+      return t('err.panelStartFailed');
+    panelStartingRef.current = true;
+    setPanelStarting(true);
+    try {
+      await startOsPanel(snapshot.path);
+      if (!(await waitForPanelReady())) return t('err.panelNotReady');
+      await loadSnapshot();
+    } catch (error) {
+      return errorText(t, error, 'err.panelStartFailed');
+    } finally {
+      panelStartingRef.current = false;
+      setPanelStarting(false);
+    }
+  };
+  useTrayBridge(trayState, loadSnapshot, runTrayAction);
 
   useLayoutEffect(() => {
     if (!searchFocus) return;

@@ -119,8 +119,6 @@ export function Settings({
   const [panelAutostart, setPanelAutostartState] = useState(
     () => settingsStorage.getItem('ospanel.autostartPanel') === '1',
   );
-  // The language the tray icon was last built with — a change of language rebuilds it below.
-  const trayLangRef = useRef('');
 
   useEffect(() => {
     void autostartEnabled()
@@ -208,26 +206,13 @@ export function Settings({
   const toggleCloseToTray = async () => {
     const next = !closeToTray;
     try {
-      await setCloseToTray(next, lang);
-      // Tray labels were already applied with the current language — no resync needed below.
-      trayLangRef.current = lang;
+      await setCloseToTray(next);
       setCloseToTrayState(next);
       notify(t(next ? 'settings.closeToTrayOn' : 'settings.closeToTrayOff'));
     } catch (error) {
       notify(errorText(t, error, 'settings.closeToTrayFailed'));
     }
   };
-
-  // On language change, recreate the tray icon with labels from the new dictionary.
-  useEffect(() => {
-    if (!closeToTray || trayLangRef.current === lang) return;
-
-    trayLangRef.current = lang;
-    void setCloseToTray(true, lang).catch(() => {
-      trayLangRef.current = '';
-      setCloseToTrayState(false);
-    });
-  }, [closeToTray, lang]);
 
   const toggleProjectAutostart = () => {
     const next = !projectAutostart;

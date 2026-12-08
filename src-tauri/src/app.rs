@@ -5,13 +5,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
 
 use crate::error::{CommandError, spawn_failed};
-use crate::locales::locale_key_string;
-use crate::paths::{hidden_command, is_valid_lang};
+use crate::paths::hidden_command;
 use crate::settings::SettingsStore;
 
 #[derive(Debug, Clone, Serialize)]
@@ -96,7 +94,7 @@ pub fn set_ui_zoom(window: tauri::WebviewWindow, zoom: f64) -> Result<(), Comman
 // --- Minimize to tray instead of closing ---
 // Portable settings are read before the frontend because CloseRequested needs this flag.
 
-const TRAY_ID: &str = "main-tray";
+pub(crate) const TRAY_ID: &str = "main-tray";
 
 // The "minimize to tray instead of closing" flag — shared by commands and window events.
 pub(crate) struct TrayState {
@@ -104,6 +102,7 @@ pub(crate) struct TrayState {
 }
 
 pub(crate) fn show_main_window(app: &tauri::AppHandle) {
+    crate::tray_panel::hide(app);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -111,56 +110,27 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
-// Creates the tray icon with labels from the selected language's dictionary. An existing
-// icon is recreated — that way the labels update on language change. The tooltip is the
-// product name, it is not translated: taken from the productName of tauri.conf.json
-// (the package name is built from it at compile time too).
-fn ensure_tray(app: &tauri::AppHandle, lang: &str) -> Result<(), CommandError> {
+pub(crate) fn show_create_project(app: &tauri::AppHandle) {
+    show_main_window(app);
+    let _ = app.emit("tray-create-project", ());
+}
+
+fn ensure_tray(app: &tauri::AppHandle) -> Result<(), CommandError> {
+    if app.tray_by_id(TRAY_ID).is_some() {
+        return Ok(());
+    }
     let tray_failed = || CommandError::new("err.trayFailed");
     let icon = app.default_window_icon().cloned().ok_or_else(tray_failed)?;
-    let show_item = MenuItem::with_id(app, "show", locale_key_string(lang, "tray.show"), true, None::<&str>)
-        .map_err(|_| tray_failed())?;
-    let create_item = MenuItem::with_id(
-        app,
-        "create_project",
-        locale_key_string(lang, "tray.createProject"),
-        true,
-        None::<&str>,
-    )
-    .map_err(|_| tray_failed())?;
-    let quit_item = MenuItem::with_id(app, "quit", locale_key_string(lang, "tray.quit"), true, None::<&str>)
-        .map_err(|_| tray_failed())?;
-    // Native separator before the destructive "quit" entry so it does not sit
-    // directly against the other actions.
-    let separator = PredefinedMenuItem::separator(app).map_err(|_| tray_failed())?;
-    let menu = Menu::with_items(app, &[&show_item, &create_item, &separator, &quit_item])
-        .map_err(|_| tray_failed())?;
-
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
         .tooltip(app.package_info().name.clone())
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "show" => show_main_window(app),
-            // Creating a project happens in the UI, so bring the window up and
-            // let the frontend switch to the projects page and open its dialog.
-            "create_project" => {
-                show_main_window(app);
-                let _ = app.emit("tray-create-project", ());
-            }
-            "quit" => app.exit(0),
-            _ => {}
-        })
         .on_tray_icon_event(|tray, event| {
-            // A left click shows the window; the menu is available via the right button.
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                show_main_window(tray.app_handle());
+            if let TrayIconEvent::Click { button, button_state: MouseButtonState::Up, position, .. } = event {
+                match button {
+                    MouseButton::Left => show_main_window(tray.app_handle()),
+                    MouseButton::Right => crate::tray_panel::toggle(tray.app_handle().clone(), position),
+                    MouseButton::Middle => {}
+                }
             }
         })
         .build(app)
@@ -168,32 +138,25 @@ fn ensure_tray(app: &tauri::AppHandle, lang: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
-pub(crate) fn set_tray(app: &tauri::AppHandle, enabled: bool, lang: &str) -> Result<(), CommandError> {
-    app.remove_tray_by_id(TRAY_ID);
+pub(crate) fn set_tray(app: &tauri::AppHandle, enabled: bool) -> Result<(), CommandError> {
     if enabled {
-        ensure_tray(app, lang)?;
+        ensure_tray(app)?;
+    } else {
+        app.remove_tray_by_id(TRAY_ID);
+        crate::tray_panel::destroy(app);
     }
     Ok(())
 }
 
 #[tauri::command]
-pub fn set_close_to_tray(
-    app: tauri::AppHandle,
-    enabled: bool,
-    lang: Option<String>,
-) -> Result<(), CommandError> {
-    let lang = lang.filter(|code| is_valid_lang(code)).unwrap_or_else(|| "ru".into());
+pub fn set_close_to_tray(app: tauri::AppHandle, enabled: bool) -> Result<(), CommandError> {
     let previous = app.state::<TrayState>().close_to_tray.load(Ordering::SeqCst);
-    set_tray(&app, enabled, &lang)?;
-    if let Err(error) = app.state::<SettingsStore>().save(
-        [
-            ("ospanel.closeToTray".into(), if enabled { "1" } else { "0" }.into()),
-            ("ospanel.lang".into(), lang.clone()),
-        ]
-        .into(),
-        false,
-    ) {
-        let _ = set_tray(&app, previous, &lang);
+    set_tray(&app, enabled)?;
+    if let Err(error) = app
+        .state::<SettingsStore>()
+        .save([("ospanel.closeToTray".into(), if enabled { "1" } else { "0" }.into())].into(), false)
+    {
+        let _ = set_tray(&app, previous);
         return Err(error);
     }
     app.state::<TrayState>().close_to_tray.store(enabled, Ordering::SeqCst);

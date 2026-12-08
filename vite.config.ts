@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { preact } from '@preact/preset-vite';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
@@ -23,6 +24,10 @@ export default defineConfig({
     // 500 kB default limit tuned for network delivery does not apply here.
     chunkSizeWarningLimit: 600,
     rolldownOptions: {
+      input: {
+        app: fileURLToPath(new URL('./index.html', import.meta.url)),
+        tray: fileURLToPath(new URL('./tray.html', import.meta.url)),
+      },
       output: {
         codeSplitting: {
           groups: [

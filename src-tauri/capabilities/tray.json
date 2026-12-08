@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tray",
+  "description": "Events for the tray popup",
+  "windows": ["tray-panel"],
+  "permissions": ["core:event:default"]
+}

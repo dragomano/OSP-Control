@@ -49,6 +49,7 @@ mod settings;
 mod shell;
 mod starter_install;
 mod starter_setup;
+mod tray_panel;
 mod update_files;
 mod update_sources;
 
@@ -241,8 +242,7 @@ fn main() {
             }
 
             if close_to_tray {
-                let lang = settings.get("ospanel.lang").map(String::as_str).unwrap_or("ru");
-                if let Err(error) = set_tray(app.handle(), true, lang) {
+                if let Err(error) = set_tray(app.handle(), true) {
                     app.state::<TrayState>().close_to_tray.store(false, Ordering::SeqCst);
                     eprintln!("tray init failed: {}", error.code);
                 }
@@ -354,6 +354,8 @@ fn main() {
             project_activity::open_project_activity_file,
             project_editors::list_project_editors,
             project_editors::open_project_editor,
+            project_editors::list_tray_programs,
+            project_editors::open_tray_program,
             shell::list_editors,
             shell::open_in_editor,
             services::restart_ospanel,
@@ -391,7 +393,8 @@ fn main() {
             app::get_user_info,
             app::set_ui_zoom,
             app::set_close_to_tray,
-            app::close_to_tray_enabled
+            app::close_to_tray_enabled,
+            tray_panel::tray_window_action
         ]))
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

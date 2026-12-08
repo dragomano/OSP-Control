@@ -228,7 +228,7 @@ describe('adapter in browser mode (mocks, no Tauri)', () => {
     await expect(restoreProjectBackup('id')).rejects.toThrow('err.desktopOnly');
     await expect(deleteBackup('id')).rejects.toThrow('err.desktopOnly');
     await expect(setAutostart(true)).rejects.toThrow('err.desktopOnly');
-    await expect(setCloseToTray(true, 'ru')).rejects.toThrow('err.desktopOnly');
+    await expect(setCloseToTray(true)).rejects.toThrow('err.desktopOnly');
     await expect(restartOsPanel()).rejects.toThrow('err.desktopOnly');
     await expect(deleteProject('example.test')).rejects.toThrow('err.desktopOnly');
     await expect(openInEditor('vscode', 'C:\\x')).rejects.toThrow('err.desktopOnly');

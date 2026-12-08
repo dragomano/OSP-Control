@@ -5,5 +5,6 @@
   "demo.page": "Página",
   "demo.reset": "Restablecer demo",
   "demo.appFrame": "Vista previa de la aplicación: {theme}",
-  "demo.fullscreen": "Abrir en pantalla completa"
+  "demo.fullscreen": "Abrir en pantalla completa",
+  "demo.tray": "Panel de la bandeja"
 }

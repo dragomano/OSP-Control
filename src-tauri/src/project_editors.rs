@@ -1,12 +1,16 @@
-//! Project program shortcuts loaded from saved menus, never from frontend command strings.
-use std::{fs, path::Path, process::Command};
+//! Program shortcuts loaded from saved menus, never from frontend command strings.
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use serde::Serialize;
 
 use crate::{
     error::{CommandError, spawn_failed},
-    menu::{MenuItem, read_menu},
-    paths::{external_path, normalize_project_domain, resolve_installation},
+    menu::{MenuDocument, MenuItem, read_menu},
+    paths::{external_path, hidden_command, normalize_project_domain, resolve_installation},
     project_workspace::{base, read_project_menu},
 };
 
@@ -318,9 +322,174 @@ pub fn open_project_editor(
     Ok(())
 }
 
+fn is_tray_program_exe(filename: &str) -> bool {
+    let filename = filename.to_ascii_lowercase();
+    filename.ends_with(".exe")
+        && !SHELLS.contains(&filename.as_str())
+        && filename != concat!(env!("CARGO_PKG_NAME"), ".exe")
+}
+
+fn tray_program_args(item: &MenuItem) -> Option<Vec<String>> {
+    let field = |key: &str| item.fields.get(key).map(String::as_str).unwrap_or("");
+    // OSPanel uses this caption token for both its Windows Terminal and classic CLI entries.
+    if !field("category").is_empty()
+        || field("enabled").eq_ignore_ascii_case("off")
+        || field("caption").eq_ignore_ascii_case("{lang_cli}")
+    {
+        return None;
+    }
+    let raw = field("command");
+    if PROJECT_TOKENS.iter().any(|token| raw.contains(token)) || raw.contains("{host}") {
+        return None;
+    }
+    let args = arguments(raw)?;
+    // A common OSPanel shortcut wraps a single executable in START. Unwrap the fixed
+    // form and pass the remaining arguments directly to the program, without a shell.
+    let args = match args.as_slice() {
+        [start, title, program @ ..] if start.eq_ignore_ascii_case("start") && title.is_empty() => program,
+        [shell, flag, start, title, program @ ..]
+            if ["%comspec%", "cmd", "cmd.exe"].iter().any(|name| shell.eq_ignore_ascii_case(name))
+                && flag.eq_ignore_ascii_case("/c")
+                && start.eq_ignore_ascii_case("start")
+                && title.is_empty() =>
+        {
+            program
+        }
+        _ => &args,
+    };
+    let program = args.first()?;
+    if !is_tray_program_exe(program.rsplit(['\\', '/']).next()?) {
+        return None;
+    }
+    if program.contains(['"', '%', '&', '|', '<', '>', '*', '?'])
+        || args.iter().any(|arg| arg.replace("{root_dir}", "").contains(['{', '}']))
+    {
+        return None;
+    }
+    Some(args.to_vec())
+}
+
+#[tauri::command]
+pub(crate) async fn list_tray_programs(custom_path: Option<String>) -> Result<MenuDocument, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut document = read_menu(custom_path)?;
+        document.items.retain(|item| tray_program_args(item).is_some());
+        for item in &mut document.items {
+            item.fields.retain(|key, _| matches!(key.as_str(), "caption" | "icon"));
+        }
+        Ok(document)
+    })
+    .await
+    .map_err(|_| CommandError::new("err.menuInvalid"))?
+}
+
+fn canonical_child(directory: &Path, name: &Path) -> Option<PathBuf> {
+    let directory = fs::canonicalize(directory).ok()?;
+    let file = fs::canonicalize(directory.join(name)).ok()?;
+    (file.starts_with(directory) && file.is_file() && is_tray_program_exe(file.file_name()?.to_str()?))
+        .then_some(file)
+}
+
+fn tray_executable(root: &Path, program: &str) -> Option<PathBuf> {
+    let program = program.replace("{root_dir}", &external_path(root).to_string_lossy());
+    let program = Path::new(&program);
+    if program.is_absolute() {
+        return canonical_child(program.parent()?, Path::new(program.file_name()?));
+    }
+    if let Some(file) = canonical_child(root, program) {
+        return Some(file);
+    }
+    if program.components().count() != 1 {
+        return None;
+    }
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .filter(|directory| directory.is_absolute())
+        .find_map(|directory| canonical_child(&directory, program))
+}
+
+fn launch_tray_program(root: &Path, item: &MenuItem) -> Result<(), CommandError> {
+    let invalid = || CommandError::new("err.operationNotAllowed");
+    let args = tray_program_args(item).ok_or_else(invalid)?;
+    let exe = tray_executable(root, &args[0]).ok_or_else(|| CommandError::new("err.spawnFailed"))?;
+    let mut command = if item.fields.get("hide").is_some_and(|value| value.eq_ignore_ascii_case("on")) {
+        hidden_command(external_path(&exe))
+    } else {
+        Command::new(external_path(&exe))
+    };
+    let root_path = external_path(root);
+    let expand = |text: &str| text.replace("{root_dir}", &root_path.to_string_lossy());
+    let work = item.fields.get("work_directory").map(|value| value.trim().trim_matches('"'));
+    let work = match work.filter(|value| !value.is_empty()) {
+        Some(value) => {
+            let path = PathBuf::from(expand(value));
+            let canonical = fs::canonicalize(root.join(&path))?;
+            if !canonical.is_dir() || (!path.is_absolute() && !canonical.starts_with(root)) {
+                return Err(invalid());
+            }
+            canonical
+        }
+        None => root.into(),
+    };
+    command
+        .args(args[1..].iter().map(|arg| expand(arg)))
+        .current_dir(external_path(&work))
+        .spawn()
+        .map_err(spawn_failed)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn open_tray_program(
+    id: String,
+    revision: String,
+    custom_path: Option<String>,
+) -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+        let document = read_menu(Some(root.to_string_lossy().into_owned()))?;
+        if document.revision != revision {
+            return Err(CommandError::new("err.menuConflict"));
+        }
+        let item = document
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .ok_or_else(|| CommandError::new("err.operationNotAllowed"))?;
+        launch_tray_program(&root, item)
+    })
+    .await
+    .map_err(|_| CommandError::new("err.spawnFailed"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_shortcuts_accept_enabled_root_programs_and_unwrap_start() {
+        let shortcut = |entries: &[(&str, &str)]| MenuItem {
+            id: "example".into(),
+            fields: entries.iter().map(|(key, value)| ((*key).into(), (*value).into())).collect(),
+        };
+        let command =
+            ("command", r#"%COMSPEC% /C start "" "{root_dir}\apps\Example Editor\editor.exe" --new-window"#);
+        let root = shortcut(&[command, ("icon", "code")]);
+        assert_eq!(
+            tray_program_args(&root).unwrap(),
+            [r"{root_dir}\apps\Example Editor\editor.exe", "--new-window"],
+        );
+        assert!(tray_program_args(&shortcut(&[command, ("category", "Development")])).is_none());
+        assert!(tray_program_args(&shortcut(&[command, ("enabled", "off")])).is_none());
+        assert!(tray_program_args(&shortcut(&[("command", "editor.exe {project_root}")])).is_none());
+        assert!(tray_program_args(&shortcut(&[("command", "cmd.exe /c echo example")])).is_none());
+        assert!(tray_program_args(&shortcut(&[("command", "command_open_options")])).is_none());
+        assert!(
+            tray_program_args(&shortcut(&[("caption", "{lang_cli}"), ("command", "wt.exe cmd.exe")]))
+                .is_none()
+        );
+        assert!(tray_program_args(&shortcut(&[("command", "wt.exe")])).is_some());
+        assert!(tray_program_args(&shortcut(&[("command", r#""D:\Example\OSP-Control.EXE""#)])).is_none());
+    }
     fn item(command: &str) -> MenuItem {
         MenuItem {
             id: "custom".into(),

@@ -5,5 +5,6 @@
   "demo.page": "Старонка",
   "demo.reset": "Скінуць стэнд",
   "demo.appFrame": "Прагляд праграмы: {theme}",
-  "demo.fullscreen": "Адкрыць на ўвесь экран"
+  "demo.fullscreen": "Адкрыць на ўвесь экран",
+  "demo.tray": "Панэль у трэі"
 }

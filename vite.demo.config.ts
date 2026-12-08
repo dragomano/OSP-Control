@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { preact } from '@preact/preset-vite';
 import tailwindcss from '@tailwindcss/vite';
@@ -25,7 +25,21 @@ function demoAdapter(): Plugin {
   };
 }
 
-export default defineConfig({
+function demoCacheDir(): string {
+  // Separate the Vite process lock and dependency optimizer cache for each running demo.
+  const directory = mkdtempSync(path('./node_modules/.vite-demo-'));
+  process.once('exit', () => {
+    try {
+      rmSync(directory, { recursive: true, force: true });
+    } catch {
+      // Windows may still hold a file handle as Vite exits.
+    }
+  });
+  return directory;
+}
+
+export default defineConfig(({ command, isPreview }) => ({
+  ...(command === 'serve' && !isPreview ? { cacheDir: demoCacheDir() } : {}),
   plugins: [demoAdapter(), daisyUIStyles(), preact(), tailwindcss()],
   define: {
     'import.meta.env.VITE_APP_NAME': JSON.stringify(productName),
@@ -37,7 +51,7 @@ export default defineConfig({
     outDir: 'dist-demo',
     chunkSizeWarningLimit: 600,
     rolldownOptions: {
-      input: { demo: path('./demo.html'), app: path('./demo-app.html') },
+      input: { demo: path('./demo.html'), app: path('./demo-app.html'), tray: path('./tray.html') },
       output: {
         codeSplitting: {
           groups: [
@@ -47,4 +61,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

@@ -6,6 +6,14 @@ import type { DockerExportOptions, DockerExportPreview } from './projectDocker';
 import { normalizeProjectDomain } from './projectDomain';
 import { matchesProjectSearch, type ProjectTags, tagsForProject } from './projectTags';
 import {
+  BUILTIN_STARTERS,
+  type ProjectTemplateId,
+  projectTemplate,
+  starterLanguage,
+  starterTemplate,
+  starterText,
+} from './projectTemplates';
+import {
   isProjectEnvironmentFile,
   type ProjectFileSave,
   type ProjectWorkspace,
@@ -1031,9 +1039,9 @@ export async function autostartEnabled(): Promise<boolean> {
 }
 
 // Minimize to tray instead of closing (the tray icon is created by Rust).
-export async function setCloseToTray(enabled: boolean, lang: string): Promise<void> {
+export async function setCloseToTray(enabled: boolean): Promise<void> {
   if (isTauri()) {
-    await invoke('set_close_to_tray', { enabled, lang });
+    await invoke('set_close_to_tray', { enabled });
     return;
   }
 
@@ -1229,8 +1237,6 @@ export async function saveProjectSettings(
 
   return { domain, ...override, fileExists: true };
 }
-
-import { BUILTIN_STARTERS } from './projectTemplates';
 
 const demoProjectFiles = new Map<string, string>();
 const demoProjectNodeManagers = new Map<string, NodePackageManager>();
@@ -1573,7 +1579,7 @@ export type CreateProjectParams = {
   httpEngine?: string;
   phpEngine?: string;
   nodeEngine?: string;
-  template?: import('./projectTemplates').ProjectTemplateId;
+  template?: ProjectTemplateId;
   backendPort?: number;
   database?: { engine: string; name: string; username: string; password: string };
   approvedModuleStarts?: string[];
@@ -1714,9 +1720,6 @@ export async function createProject(params: CreateProjectParams): Promise<Create
     );
   }
   if (params.template) {
-    const { projectTemplate, starterLanguage, starterTemplate, starterText } = await import(
-      './projectTemplates'
-    );
     const { listProjectStarters } = await import('./projectStarters');
     const current = (await listProjectStarters()).find(({ id }) => id === params.template)?.document;
     const template = current ? starterTemplate(current) : projectTemplate(params.template);
@@ -1865,9 +1868,9 @@ export async function renameProject(project: OsPanelProject, newDomain: string):
 }
 
 // Ensure the configured panel process exists, even while its HTTP API is still starting.
-export async function startOsPanel(): Promise<void> {
+export async function startOsPanel(path = settingsStorage.getItem('ospanel.path') ?? ''): Promise<void> {
   if (isTauri()) {
-    await invoke('start_ospanel', { customPath: settingsStorage.getItem('ospanel.path') ?? '' });
+    await invoke('start_ospanel', { customPath: path });
     return;
   }
   throw new Error('err.desktopOnly');

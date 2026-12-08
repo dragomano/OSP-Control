@@ -1,0 +1,25 @@
+.menu-fa-icon {
+  font-style: normal;
+  font-size: 16px;
+  line-height: 1;
+  display: inline-block;
+  text-rendering: auto;
+  -webkit-font-smoothing: antialiased;
+}
+.menu-fa-solid {
+  font-family: var(--fa-family-classic), sans-serif;
+  font-weight: 900;
+}
+.menu-fa-regular {
+  font-family: var(--fa-family-classic), sans-serif;
+  font-weight: 400;
+}
+.menu-fa-brands {
+  font-family: var(--fa-family-brands), sans-serif;
+  font-weight: 400;
+}
+.menu-fa-fallback {
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+}

@@ -254,13 +254,13 @@ describe('Settings autostart tab', () => {
     expect(localStorage.getItem('ospanel.checkServiceUpdates')).toBe('1');
   });
 
-  it('toggles close-to-tray and resyncs the tray after a language change', async () => {
+  it('toggles close-to-tray without recreating the icon when the language changes', async () => {
     const { props, view } = openTab();
     const toggle = screen.getByRole('button', { name: 'Close to system tray' });
 
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).toHaveClass('on'));
-    expect(mocks.setCloseToTray).toHaveBeenCalledWith(true, 'en');
+    expect(mocks.setCloseToTray).toHaveBeenCalledWith(true);
     expect(props.notify).toHaveBeenCalledWith('The window will be hidden to the tray');
 
     view.rerender(
@@ -268,7 +268,7 @@ describe('Settings autostart tab', () => {
         <Settings {...props} lang="ru" />
       </I18nContext.Provider>,
     );
-    await vi.waitFor(() => expect(mocks.setCloseToTray).toHaveBeenCalledWith(true, 'ru'));
+    expect(mocks.setCloseToTray).toHaveBeenCalledOnce();
   });
 
   it('disables notifications and remembers it', () => {

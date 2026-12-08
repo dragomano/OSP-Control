@@ -3,6 +3,7 @@ import '@fortawesome/fontawesome-free/css/regular.css';
 import '@fortawesome/fontawesome-free/css/brands.css';
 import { CircleHelp } from 'lucide-react';
 import catalog from './menuIconCatalog.json';
+import './menuIcons.css';
 
 export type MenuIconEntry = {
   value: string;

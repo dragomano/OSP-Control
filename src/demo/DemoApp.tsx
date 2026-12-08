@@ -9,6 +9,11 @@ import en from './locales/en.json';
 import { demoDicts, demoLang, demoLanguages, demoTitle } from './localization';
 import { demoPages } from './runtime';
 
+type PreviewPage = Page | 'tray';
+const previewPages: PreviewPage[] = [...demoPages, 'tray'];
+const trayPreview = (theme: 'light' | 'dark', lang: string, palette: string) =>
+  `./tray.html?${new URLSearchParams({ theme, lang, palette })}`;
+
 function Frame({
   theme,
   page,
@@ -70,8 +75,8 @@ function Frame({
 
 export default function DemoApp() {
   const initial = useMemo(() => new URLSearchParams(window.location.hash.slice(1)), []);
-  const [page, setPage] = useState<Page>(
-    demoPages.find((item) => item === initial.get('page')) ?? 'overview',
+  const [page, setPage] = useState<PreviewPage>(
+    previewPages.find((item) => item === initial.get('page')) ?? 'overview',
   );
   const systemLight = useSystemPrefersLight();
   const [mode, setMode] = useState<'light' | 'dark' | 'compare'>(() => {
@@ -95,7 +100,10 @@ export default function DemoApp() {
       `#${new URLSearchParams({ page, theme: nativeMode, mode, lang, palette })}`,
     );
   }, [nativeMode, mode, lang, page, palette]);
-  const fullscreen = `./demo-app.html?${new URLSearchParams({ page, theme: nativeMode, lang, palette })}`;
+  const fullscreen =
+    page === 'tray'
+      ? trayPreview(nativeMode, lang, palette)
+      : `./demo-app.html?${new URLSearchParams({ page, theme: nativeMode, lang, palette })}`;
   return (
     <div className="workshop">
       <header className="workshop-header">
@@ -103,10 +111,10 @@ export default function DemoApp() {
         <div className="workshop-controls">
           <Field>
             {t('demo.page')}
-            <Select value={page} onChange={(event) => setPage(event.target.value as Page)}>
-              {demoPages.map((item) => (
+            <Select value={page} onChange={(event) => setPage(event.target.value as PreviewPage)}>
+              {previewPages.map((item) => (
                 <option key={item} value={item}>
-                  {t(`nav.${item}`)}
+                  {t(item === 'tray' ? 'demo.tray' : `nav.${item}`)}
                 </option>
               ))}
             </Select>
@@ -168,7 +176,9 @@ export default function DemoApp() {
           </ButtonLink>
         </div>
       </header>
-      <main className={`workshop-previews ${mode === 'compare' ? 'comparing' : ''}`}>
+      <main
+        className={`workshop-previews ${mode === 'compare' ? 'comparing' : ''} ${page === 'tray' ? 'workshop-trays' : ''}`}
+      >
         {(mode === 'compare'
           ? (['light', 'dark'] as const)
           : ([mode === 'dark' ? 'dark' : 'light'] as const)
@@ -180,16 +190,22 @@ export default function DemoApp() {
                 {theme === 'light' ? <Sun size={14} /> : <Moon size={14} />}
                 {label}
               </div>
-              <Frame
-                theme={theme}
-                page={page}
-                lang={lang}
-                palette={palette}
-                onPalette={setPalette}
-                onNavigate={setPage}
-                onLang={setLang}
-                label={t('demo.appFrame', { theme: label })}
-              />
+              {page === 'tray' ? (
+                <section className="workshop-frame workshop-tray-frame" data-theme={theme}>
+                  <iframe title={`${t('demo.tray')} · ${label}`} src={trayPreview(theme, lang, palette)} />
+                </section>
+              ) : (
+                <Frame
+                  theme={theme}
+                  page={page}
+                  lang={lang}
+                  palette={palette}
+                  onPalette={setPalette}
+                  onNavigate={setPage}
+                  onLang={setLang}
+                  label={t('demo.appFrame', { theme: label })}
+                />
+              )}
             </div>
           );
         })}

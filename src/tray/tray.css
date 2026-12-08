@@ -1,0 +1,250 @@
+.app-shell.tray-panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.app-shell.tray-panel:focus {
+  outline: none;
+}
+
+.tray-header,
+.tray-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+}
+
+.tray-header {
+  min-height: 49px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tray-header h1 {
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.tray-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: end;
+}
+
+.tray-panel .status-dot {
+  flex: 0 0 7px;
+}
+
+.tray-content {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 10px;
+}
+
+.tray-list {
+  display: grid;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tray-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: start;
+}
+
+.tray-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.tray-button:disabled {
+  color: var(--muted);
+  opacity: 0.62;
+  cursor: default;
+}
+
+.tray-button:enabled:hover {
+  background: var(--panel2);
+}
+
+.tray-button > svg {
+  flex: none;
+}
+
+.tray-button.tray-icon-button {
+  justify-content: center;
+  width: 33px;
+  padding: 0;
+}
+
+.tray-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto auto;
+  width: 100%;
+  min-height: 36px;
+}
+
+.tray-row > span {
+  overflow-wrap: anywhere;
+}
+
+.tray-row > svg:last-child,
+.tray-row > small {
+  color: var(--muted);
+}
+
+.tray-row > small {
+  font-variant-numeric: tabular-nums;
+}
+
+.tray-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 9px 2px;
+}
+
+.tray-quick > :last-child {
+  margin-inline-start: auto;
+}
+
+.tray-button.tray-primary:enabled {
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+}
+
+.tray-button.tray-primary:enabled:hover {
+  background: color-mix(in srgb, var(--accent) 25%, var(--panel));
+}
+
+.tray-button.tray-primary svg {
+  color: var(--accent);
+}
+
+.tray-programs {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.tray-programs h2 {
+  margin: 0 8px 3px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.tray-programs .tray-row {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+}
+
+.tray-program-icon {
+  display: grid;
+  place-items: center;
+}
+
+.tray-panel .menu-fa-icon {
+  font-size: 15px;
+}
+
+.tray-details > li:not(.tray-empty) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tray-item-label {
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.tray-item-label small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.tray-item-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.tray-empty,
+.tray-alert {
+  margin: 0 0 6px;
+  padding: 7px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.tray-alert {
+  border-inline-start: 2px solid var(--color-error);
+  overflow-wrap: anywhere;
+}
+
+.tray-confirm {
+  margin: 0 2px 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.tray-confirm p {
+  margin: 0 0 4px;
+}
+
+.tray-confirm > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 4px;
+}
+
+.tray-footer {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-block: 6px;
+}
+
+body:has(.tray-demo) {
+  padding-block: 16px;
+  background: var(--color-base-200);
+}
+
+.tray-demo {
+  width: min(100%, 400px);
+  margin: 0 auto;
+  border-radius: 9px;
+  overflow: hidden;
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--color-base-content) 12%, transparent);
+}
+
+.tray-demo .app-shell.tray-panel {
+  height: 360px;
+}

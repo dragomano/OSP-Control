@@ -50,26 +50,6 @@ fn read_locale_in(dir: Option<&Path>, lang: &str) -> Result<Option<String>, Comm
     Ok(dir.and_then(|dir| locale_file_content_in(dir, lang)))
 }
 
-// A single dictionary line — needed for the tray icon labels.
-fn locale_key_string_in(dir: Option<&Path>, lang: &str, key: &str) -> String {
-    let lookup = |raw: &str| {
-        serde_json::from_str::<serde_json::Value>(raw)
-            .ok()
-            .and_then(|value| value.get(key)?.as_str().map(str::to_string))
-    };
-    read_locale_in(dir, lang)
-        .ok()
-        .flatten()
-        .as_deref()
-        .and_then(lookup)
-        .or_else(|| lookup(LOCALE_EN))
-        .unwrap_or_else(|| key.to_string())
-}
-
-pub(crate) fn locale_key_string(lang: &str, key: &str) -> String {
-    locale_key_string_in(locales_dir().as_deref(), lang, key)
-}
-
 #[tauri::command]
 pub fn read_locale(lang: String) -> Result<Option<String>, CommandError> {
     read_locale_in(locales_dir().as_deref(), &lang)
@@ -195,21 +175,6 @@ mod tests {
         let list = list_locales_in(Some(&dir));
         assert_eq!(list.iter().map(|item| item.code.as_str()).collect::<Vec<_>>(), ["de", "en"]);
         assert_eq!(list[1].name, "English");
-
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    // Tray labels: the user file answers first, a missing key degrades to the key
-    // itself, an unknown language falls back to the English base dictionary.
-    #[test]
-    fn locale_key_string_reads_the_file_and_falls_back_to_the_key() {
-        let dir = temp_locales_dir("keystring");
-        fs::write(dir.join("de.json"), "{\"lang.name\":\"Deutsch\",\"tray.show\":\"Fenster zeigen\"}")
-            .unwrap();
-        assert_eq!(locale_key_string_in(Some(&dir), "de", "tray.show"), "Fenster zeigen");
-        assert_eq!(locale_key_string_in(Some(&dir), "de", "tray.quit"), "Quit");
-        assert_eq!(locale_key_string_in(Some(&dir), "de", "tray.missing"), "tray.missing");
-        assert_eq!(locale_key_string_in(Some(&dir), "fr", "tray.show"), "Show window");
 
         fs::remove_dir_all(&dir).unwrap();
     }
