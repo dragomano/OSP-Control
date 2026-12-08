@@ -140,6 +140,11 @@ const ModuleProfilesDialog = lazy(() =>
     default: module.ModuleProfilesDialog,
   })),
 );
+const PhpComponentsDialog = lazy(() =>
+  import('./components/dialogs/PhpComponentsDialog').then((module) => ({
+    default: module.PhpComponentsDialog,
+  })),
+);
 const MenuEditor = lazy(() =>
   import('./components/pages/MenuEditor').then((module) => ({ default: module.MenuEditor })),
 );
@@ -214,6 +219,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
     };
   }, [searchOpen]);
   const [profileService, setProfileService] = useState<Service | null>(null);
+  const [componentsModule, setComponentsModule] = useState<string | null>(null);
   const [menuVisited, setMenuVisited] = useState(false);
   const [backupFilter, setBackupFilter] = useState<BackupFilter>('all');
   const [menuState, setMenuState] = useState({ dirty: false, busy: false });
@@ -1624,6 +1630,11 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
                     onSync={loadSnapshot}
                     onRestartAll={restartAllServices}
                     onProfiles={setProfileService}
+                    onComponents={
+                      isDesktopApp() || import.meta.env.VITE_UI_WORKSHOP === '1'
+                        ? setComponentsModule
+                        : undefined
+                    }
                     onOpenMail={() => navigateTo('mail')}
                     panelRestarting={panelRestarting}
                     pendingServices={pendingServices}
@@ -1803,6 +1814,16 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
               namedActions={namedSearchActions}
             />
             <ConfirmDialog />
+            {componentsModule && (
+              <Suspense fallback={null}>
+                <PhpComponentsDialog
+                  key={componentsModule}
+                  name={componentsModule}
+                  onClose={() => setComponentsModule(null)}
+                  onUpdateFinished={() => void loadSnapshot()}
+                />
+              </Suspense>
+            )}
             {profileService && (
               <Suspense fallback={null}>
                 <ModuleProfilesDialog

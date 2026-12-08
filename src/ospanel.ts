@@ -481,6 +481,46 @@ export async function refreshService(
   return invoke<OsPanelService>('service_action', { name, action, ...customPathArgs() });
 }
 
+export type PhpComponent = 'composer' | 'xdebug' | 'imagick' | 'apcu' | 'pcov';
+export type PhpComponentUpdateProgress = {
+  phase: 'preparing' | 'download' | 'stopping' | 'install' | 'starting' | 'rollback';
+};
+export type PhpComponents = {
+  profile: string;
+  running: boolean;
+  items: { id: PhpComponent; version: string | null; present: boolean }[];
+};
+
+export async function listPhpComponents(name: string): Promise<PhpComponents> {
+  return invoke('list_php_components', { name, ...customPathArgs() });
+}
+
+export async function checkPhpComponentUpdate(
+  name: string,
+  component: PhpComponent,
+  profile: string,
+): Promise<string | null> {
+  return invoke('check_php_component_update', { name, component, profile, ...customPathArgs() });
+}
+
+export async function updatePhpComponent(
+  name: string,
+  component: PhpComponent,
+  profile: string,
+  onProgress: (progress: PhpComponentUpdateProgress) => void,
+): Promise<string | null> {
+  const { Channel } = await import('@tauri-apps/api/core');
+  const channel = new Channel<PhpComponentUpdateProgress>();
+  channel.onmessage = onProgress;
+  return invoke('update_php_component', {
+    name,
+    component,
+    profile,
+    ...customPathArgs(),
+    onProgress: channel,
+  });
+}
+
 export type ModuleUpdate = {
   name: string;
   installed: string;

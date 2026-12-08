@@ -184,8 +184,14 @@ describe('demo isolation and navigation', () => {
 
   it('shows a gradual download and an installation phase before publishing the updated module', async () => {
     vi.useFakeTimers();
-    const progress = vi.fn();
+    let downloadStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      downloadStarted = resolve;
+    });
+    const progress = vi.fn().mockImplementationOnce(downloadStarted);
     const updating = installModuleUpdate('Apache', '2.4.63', null, progress);
+    await Promise.race([started, updating]);
+    expect(progress).toHaveBeenLastCalledWith({ phase: 'download', received: 0, total: 24_000_000 });
     await vi.advanceTimersByTimeAsync(700);
     expect(progress).toHaveBeenLastCalledWith({ phase: 'download', received: 8_000_000, total: 24_000_000 });
     await vi.advanceTimersByTimeAsync(2200);

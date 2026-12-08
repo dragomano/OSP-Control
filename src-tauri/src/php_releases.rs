@@ -125,7 +125,7 @@ fn parse_build(output: &[u8]) -> Result<Build, CommandError> {
     })
 }
 
-fn client() -> Result<reqwest::blocking::Client, CommandError> {
+pub(crate) fn client() -> Result<reqwest::blocking::Client, CommandError> {
     reqwest::blocking::Client::builder()
         .https_only(true)
         .connect_timeout(Duration::from_secs(15))

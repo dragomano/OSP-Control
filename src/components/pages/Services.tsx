@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronRight,
   Layers,
+  Puzzle,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -46,6 +47,7 @@ export function Services({
   panelRestarting = false,
   pendingServices,
   onProfiles,
+  onComponents,
   onOpenMail,
   panelOnline = true,
 }: {
@@ -65,6 +67,7 @@ export function Services({
   panelRestarting?: boolean;
   pendingServices?: ReadonlySet<string>;
   onProfiles?: (service: Service) => void;
+  onComponents?: (name: string) => void;
   onOpenMail?: () => void;
   // When the panel is stopped, module start/stop is disabled.
   panelOnline?: boolean;
@@ -262,6 +265,14 @@ export function Services({
                       notify,
                       busy || changingModule || updates.busy,
                       controlsDisabled,
+                      onComponents && /^PHP-\d+\.\d+$/.test(service.name)
+                        ? {
+                            label: t('phpComponents.menu'),
+                            icon: Puzzle,
+                            disabled: busy || changingModule || updates.busy,
+                            onSelect: () => onComponents(service.name),
+                          }
+                        : undefined,
                     );
                     if (onRemoveModule) {
                       entries.push({

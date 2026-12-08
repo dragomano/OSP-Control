@@ -201,7 +201,7 @@ fn save(root: &Path, j: &Journal) -> Result<(), CommandError> {
     fs::rename(tmp, p)?;
     Ok(())
 }
-fn progress(channel: &Channel<Progress>, phase: &'static str) {
+pub(crate) fn progress(channel: &Channel<Progress>, phase: &'static str) {
     let _ = channel.send(Progress { phase, ..Default::default() });
 }
 fn phase(
@@ -215,13 +215,13 @@ fn phase(
     progress(channel, value);
     Ok(())
 }
-fn failed(code: &str, cause: CommandError) -> CommandError {
+pub(crate) fn failed(code: &str, cause: CommandError) -> CommandError {
     let mut params = cause.params;
     params.insert("cause".into(), cause.code);
     CommandError { code: code.into(), params }
 }
-fn rollback_failed(cause: CommandError, rollback: CommandError) -> CommandError {
-    let mut error = failed("err.updateRollback", cause);
+pub(crate) fn rollback_failed(code: &str, cause: CommandError, rollback: CommandError) -> CommandError {
+    let mut error = failed(code, cause);
     error.params.insert("rollbackCause".into(), rollback.code);
     for (key, value) in rollback.params {
         error.params.insert(format!("rollback.{key}"), value);
@@ -675,7 +675,7 @@ pub async fn install_module_update(
                     if was_running { command(&root, &name, true) } else { command(&root, &name, false) }
                 };
                 if let Err(rollback) = recovered {
-                    return Err(rollback_failed(e, rollback));
+                    return Err(rollback_failed("err.updateRollback", e, rollback));
                 }
                 let _ = fs::remove_file(journal_path(&root, &name)?);
                 return Err(failed("err.updateFailed", e));
@@ -768,6 +768,7 @@ mod tests {
     #[test]
     fn rollback_failure_preserves_both_errors_without_overwriting_their_details() {
         let error = rollback_failed(
+            "err.updateRollback",
             CommandError::new("err.updateConfig").with("detail", "invalid config"),
             CommandError::new("err.updateProbe").with("detail", "stop failed"),
         );

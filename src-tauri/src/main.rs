@@ -28,6 +28,7 @@ mod node_releases;
 mod offline;
 mod panel_api;
 mod paths;
+mod php_components;
 mod php_releases;
 mod project_activity;
 mod project_database;
@@ -300,6 +301,9 @@ fn main() {
             module_actions::open_module,
             module_actions::open_project_console,
             module_profiles::list_module_profiles,
+            php_components::list_php_components,
+            php_components::check_php_component_update,
+            php_components::update_php_component,
             module_profiles::read_module_profile,
             module_profiles::read_profile_file,
             module_profiles::save_profile_file,

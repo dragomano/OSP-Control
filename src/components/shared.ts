@@ -230,6 +230,7 @@ export const serviceMenuEntries = (
   // Disables only the start/stop/restart entries (e.g. when the panel is stopped),
   // leaving the open/console/explorer actions usable.
   startBlocked = false,
+  moduleSettings?: MenuEntry,
 ): MenuEntry[] => {
   const toggle = stopStartAction(service, t);
   const actions: MenuEntry[] = [];
@@ -252,6 +253,9 @@ export const serviceMenuEntries = (
         if (!startDisabled) onAction(service, 'restart');
       },
     });
+  }
+  if (moduleSettings) {
+    actions.push({ ...moduleSettings, separatorBefore: actions.length > 0 });
   }
 
   const openEntry = (action: ModuleOpenAction, icon: typeof Activity): MenuEntry => ({

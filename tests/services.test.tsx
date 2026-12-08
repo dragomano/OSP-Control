@@ -1,9 +1,18 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Activity } from 'lucide-react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PhpComponentsDialog } from '../src/components/dialogs/PhpComponentsDialog';
 import { Services } from '../src/components/pages/Services';
 import type { Service } from '../src/components/shared';
 import { embeddedDict, I18nContext, makeTranslator } from '../src/i18n';
+import { checkPhpComponentUpdate, listPhpComponents, updatePhpComponent } from '../src/ospanel';
+
+vi.mock('../src/ospanel', async (original) => ({
+  ...(await original<typeof import('../src/ospanel')>()),
+  checkPhpComponentUpdate: vi.fn(),
+  listPhpComponents: vi.fn(),
+  updatePhpComponent: vi.fn(),
+}));
 
 const service: Service = {
   name: 'Apache',
@@ -97,6 +106,19 @@ describe('Module connection', () => {
 });
 
 describe('Services async actions', () => {
+  it('places PHP components immediately after the restart separator', () => {
+    const onComponents = vi.fn();
+    renderServices({ services: [{ ...service, name: 'PHP-8.5', kind: 'runtime' }], onComponents });
+
+    fireEvent.click(screen.getByRole('button', { name: t('common.actions') }));
+    const restart = screen.getByRole('menuitem', { name: t('common.restart') });
+    const components = screen.getByRole('menuitem', { name: t('phpComponents.menu') });
+    expect(restart.nextElementSibling).toHaveClass('row-menu-separator');
+    expect(restart.nextElementSibling?.nextElementSibling).toBe(components);
+    fireEvent.click(components);
+    expect(onComponents).toHaveBeenCalledWith('PHP-8.5');
+  });
+
   it('opens profiles from the active name and refreshes the label with the module snapshot', () => {
     const onProfiles = vi.fn();
     const current = { ...service, profile: 'default' };
@@ -165,5 +187,107 @@ describe('Services async actions', () => {
 
     await act(async () => resolveRestart());
     await waitFor(() => expect(button).not.toBeDisabled());
+  });
+});
+
+describe('PHP component updates', () => {
+  it('enables updates only for a newer verified version and disables the action after installation', async () => {
+    vi.mocked(listPhpComponents).mockResolvedValueOnce({
+      profile: 'default',
+      running: false,
+      items: [
+        { id: 'composer', version: '2.9.4', present: true },
+        { id: 'imagick', version: '3.8.1', present: true },
+      ],
+    });
+    let resolveComposer!: (version: string | null) => void;
+    vi.mocked(checkPhpComponentUpdate).mockImplementation((_, id) =>
+      id === 'composer'
+        ? new Promise((resolve) => {
+            resolveComposer = resolve;
+          })
+        : Promise.resolve(null),
+    );
+    vi.mocked(updatePhpComponent).mockResolvedValueOnce('2.9.5');
+    render(
+      <I18nContext.Provider value={{ lang: 'en', t, plural: (key) => key }}>
+        <PhpComponentsDialog name="PHP-8.5" onClose={vi.fn()} />
+      </I18nContext.Provider>,
+    );
+
+    const composer = await screen.findByRole('button', { name: 'Update Composer' });
+    expect(composer).toBeDisabled();
+    expect(screen.getByText(t('updates.checking'))).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Update Imagick' })).toBeDisabled();
+    expect(screen.getByText(t('updates.current'))).toBeVisible();
+
+    await act(async () => resolveComposer('2.9.5'));
+    expect(composer).toBeEnabled();
+    expect(composer).toHaveClass('primary-button', 'btn-primary');
+    fireEvent.click(composer);
+    await screen.findByText('Composer updated to 2.9.5.');
+    expect(updatePhpComponent).toHaveBeenCalledWith('PHP-8.5', 'composer', 'default', expect.any(Function));
+    expect(composer).toBeDisabled();
+  });
+
+  it.each([
+    ['apcu', 'APCu', '5.1.27', '5.1.28'],
+    ['pcov', 'PCOV', '1.0.11', '1.0.12'],
+  ] as const)('offers the %s update on a stopped PHP module', async (id, name, installed, available) => {
+    vi.mocked(listPhpComponents).mockResolvedValueOnce({
+      profile: 'default',
+      running: false,
+      items: [{ id, version: installed, present: true }],
+    });
+    vi.mocked(checkPhpComponentUpdate).mockResolvedValueOnce(available);
+    vi.mocked(updatePhpComponent).mockResolvedValueOnce(available);
+    render(
+      <I18nContext.Provider value={{ lang: 'en', t, plural: (key) => key }}>
+        <PhpComponentsDialog name="PHP-8.3" onClose={vi.fn()} />
+      </I18nContext.Provider>,
+    );
+
+    await screen.findByText(t('updates.available', { version: available }));
+    const button = screen.getByRole('button', { name: `Update ${name}` });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await screen.findByText(t('phpComponents.updated', { name, version: available }));
+    expect(updatePhpComponent).toHaveBeenLastCalledWith('PHP-8.3', id, 'default', expect.any(Function));
+    expect(button).toBeDisabled();
+  });
+
+  it('offers an extension update on a running PHP module and displays the restart phase', async () => {
+    vi.mocked(listPhpComponents).mockResolvedValueOnce({
+      profile: 'default',
+      running: true,
+      items: [{ id: 'xdebug', version: '3.5.0', present: true }],
+    });
+    vi.mocked(checkPhpComponentUpdate).mockResolvedValueOnce('3.5.3');
+    let finish!: (version: string) => void;
+    vi.mocked(updatePhpComponent).mockImplementationOnce(
+      (_, __, ___, progress) =>
+        new Promise((resolve) => {
+          progress({ phase: 'stopping' });
+          finish = resolve;
+        }),
+    );
+    const onUpdateFinished = vi.fn();
+    render(
+      <I18nContext.Provider value={{ lang: 'en', t, plural: (key) => key }}>
+        <PhpComponentsDialog name="PHP-8.2" onClose={vi.fn()} onUpdateFinished={onUpdateFinished} />
+      </I18nContext.Provider>,
+    );
+
+    await screen.findByText(t('updates.available', { version: '3.5.3' }));
+    const button = screen.getByRole('button', { name: 'Update Xdebug' });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(screen.getByRole('status')).toHaveTextContent(t('updates.phase.stopping'));
+    const progress = vi.mocked(updatePhpComponent).mock.lastCall?.[3];
+    act(() => progress?.({ phase: 'starting' }));
+    expect(screen.getByRole('status')).toHaveTextContent(t('phpComponents.starting'));
+    await act(async () => finish('3.5.3'));
+    expect(onUpdateFinished).toHaveBeenCalledOnce();
+    expect(button).toBeDisabled();
   });
 });

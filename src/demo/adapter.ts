@@ -30,6 +30,9 @@ import {
   type NodeRelease,
   type NodeVersionAction,
   type OsPanelService,
+  type PhpComponent,
+  type PhpComponents,
+  type PhpComponentUpdateProgress,
   readProjectWorkspace as readBrowserProjectWorkspace,
   readProjectFile,
   refreshService as refreshBrowserService,
@@ -45,7 +48,71 @@ const nodeEngine = (version: string) => `Node-${version}`;
 const demoComposePath = 'C:\\Projects\\example-site\\development.yaml';
 const demoNodeComposePath = 'C:\\Projects\\example-node\\development.yml';
 const demoComposeProjects = new Map<string, boolean>();
+const demoPhpComponents = new Map<string, string>();
 let cancelDemoImport: (() => void) | undefined;
+
+const phpComponentVersions = {
+  composer: ['2.9.5', '2.11.3'],
+  xdebug: ['3.4.7', '3.5.3'],
+  imagick: ['3.8.0', '3.8.1'],
+  apcu: ['5.1.27', '5.1.28'],
+  pcov: ['1.0.11', '1.0.12'],
+} satisfies Record<PhpComponent, [string, string]>;
+
+export async function listPhpComponents(name: string): Promise<PhpComponents> {
+  const { services } = await discoverOsPanel();
+  const service = services.find((item) => item.name === name);
+  if (!service) throw new Error('err.phpComponentLayout');
+  const profile = service.profile ?? 'default';
+  return {
+    profile,
+    running: service.status === 'running',
+    items: (Object.keys(phpComponentVersions) as PhpComponent[]).map((id) => ({
+      id,
+      version:
+        demoPhpComponents.get(`${name}/${id === 'composer' ? profile : ''}/${id}`) ??
+        phpComponentVersions[id][0],
+      present: true,
+    })),
+  };
+}
+
+export async function checkPhpComponentUpdate(
+  name: string,
+  component: PhpComponent,
+  profile: string,
+): Promise<string | null> {
+  const key = `${name}/${component === 'composer' ? profile : ''}/${component}`;
+  return demoPhpComponents.has(key) ? null : phpComponentVersions[component][1];
+}
+
+export async function updatePhpComponent(
+  name: string,
+  component: PhpComponent,
+  profile: string,
+  onProgress: (progress: PhpComponentUpdateProgress) => void,
+): Promise<string | null> {
+  const key = `${name}/${component === 'composer' ? profile : ''}/${component}`;
+  if (demoPhpComponents.has(key)) return null;
+  onProgress({ phase: 'preparing' });
+  const { running } = await listPhpComponents(name);
+  const restart = component !== 'composer' && running;
+  if (restart) {
+    onProgress({ phase: 'stopping' });
+    await wait(250);
+    await refreshService(name, 'stop');
+  }
+  onProgress({ phase: 'install' });
+  await wait(600);
+  const version = phpComponentVersions[component][1];
+  demoPhpComponents.set(key, version);
+  if (restart) {
+    onProgress({ phase: 'starting' });
+    await wait(250);
+    await refreshService(name, 'start');
+  }
+  return version;
+}
 
 export async function pickDockerComposeFile(): Promise<string> {
   return demoNodeComposePath;

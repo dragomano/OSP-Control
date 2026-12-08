@@ -1,0 +1,69 @@
+.php-components-dialog {
+  inset: 0;
+  margin: auto;
+  width: min(530px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  color: var(--text);
+}
+
+.php-components-dialog::backdrop {
+  background: color-mix(in srgb, var(--text) 8%, rgb(4 6 9 / 55%));
+  backdrop-filter: blur(2px);
+}
+
+.php-components-dialog .modal-body,
+.php-components-feedback {
+  display: grid;
+  gap: 12px;
+}
+
+.php-components-feedback button {
+  justify-self: start;
+}
+
+.php-components-dialog .php-components-updated {
+  background: color-mix(in srgb, var(--color-success) 14%, var(--panel2));
+}
+
+.php-components-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.php-components-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.php-components-row strong,
+.php-components-detail {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.php-components-detail {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.php-components-version {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+@media (max-width: 430px) {
+  .php-components-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 10px;
+  }
+
+  .php-components-row button {
+    grid-column: 2;
+  }
+}
