@@ -1023,16 +1023,16 @@ fn create_project_with_modules(
         !template.inherit_engines,
         "http_engine",
     )?;
-    let archive = template.install.as_ref().and_then(|install| install.archive.as_ref());
+    let install = template.install.as_ref();
     let php_engines: Vec<_> = options
         .php_engines
         .iter()
-        .filter(|module| archive.is_none_or(|archive| archive.supports_php(module)))
+        .filter(|module| install.is_none_or(|install| install.supports_php(module)))
         .cloned()
         .collect();
-    if let Some(archive) = archive {
+    if let Some(install) = install {
         let requested = params.php_engine.as_deref().filter(|module| *module != ENGINE_AUTO);
-        archive
+        install
             .require_php(requested.or_else(|| php_engines.first().map(String::as_str)).unwrap_or_default())?;
     }
     let php = choose(
@@ -1295,6 +1295,39 @@ mod tests {
                 assert_eq!(fs::read_dir(fixture.0.join("home")).unwrap().count(), 0);
             }
         }
+    }
+
+    #[test]
+    fn project_creation_uses_the_installed_php_versions_allowed_by_the_starter() {
+        let fixture = RenameFixture::empty();
+        for module in ["Apache", "PHP-8.6"] {
+            fs::create_dir_all(fixture.0.join("modules").join(module)).unwrap();
+        }
+        let create = |php: Option<&str>| {
+            create_project_with_modules(
+                CreateProjectParams {
+                    domain: "example.test".into(),
+                    template: Some("yii3".into()),
+                    php_engine: php.map(str::to_owned),
+                    ..Default::default()
+                },
+                Some(fixture.0.to_string_lossy().into_owned()),
+                |_| {
+                    Some(serde_json::json!({"_children":[
+                        {"key":"PHP-8.4", "value":{"_children":[
+                            {"key":"profiles", "value":{"_children":[
+                                {"key":"default", "value":{"_children":[{"key":"port", "value":{"_value":9123}}]}}
+                            ]}}
+                        ]}}
+                    ]}))
+                },
+            )
+        };
+        assert_eq!(create(None).unwrap_err().code, "err.projectTemplateModule");
+        fs::create_dir_all(fixture.0.join("modules/PHP-8.4")).unwrap();
+        assert_eq!(create(Some("PHP-8.6")).unwrap_err().code, "err.projectTemplateModule");
+        assert_eq!(fs::read_dir(fixture.0.join("home")).unwrap().count(), 0);
+        assert_eq!(create(None).unwrap().php, "8.4");
     }
 
     #[test]

@@ -1435,6 +1435,7 @@
   "starter.phase.publishing": "Перенос в корень проекта…",
   "starter.phases": "Фазы установки",
   "starter.phasesHint": "Строки состояния во время работы установщика; неиспользуемые фазы остаются пустыми.",
+  "starter.phpVersions": "Совместимые версии PHP (по одной на строку)",
   "starter.projectVariant": "Вариант проекта",
   "starter.projectVariantLabel": "Подпись поля выбора",
   "starter.projectVariants": "Стартовые наборы",

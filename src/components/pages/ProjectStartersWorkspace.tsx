@@ -452,6 +452,7 @@ export function ProjectStartersWorkspace({
           extract: { fromDir: 'package', to: 'public', requiredFiles: ['index.php'] },
         },
         createProject: '',
+        phpVersions: undefined,
         projectVariants: undefined,
       });
     } else if (kind === 'composer' && install.archive) {
@@ -666,6 +667,13 @@ export function ProjectStartersWorkspace({
                 <>
                   {installField('starter.createProject', install.createProject, (value) =>
                     changeInstall({ createProject: value }),
+                  )}
+                  {collectionArea(
+                    'starter.phpVersions',
+                    install.phpVersions ?? [],
+                    listText,
+                    parseList,
+                    (versions) => changeInstall({ phpVersions: versions.length ? versions : undefined }),
                   )}
                   {installSwitch('scripts', 'starter.scripts')}
                   {installField('starter.payloadName', install.payload.composerName ?? '', (value) =>

@@ -80,9 +80,7 @@ fn starter_modules(
         Some(engine) => engine.into(),
     };
     let php = values.remove("php_engine").unwrap_or_default();
-    if let Some(archive) = &install_of(doc)?.archive {
-        archive.require_php(&php)?;
-    }
+    install_of(doc)?.require_php(&php)?;
     crate::projects::validate_starter_engines(root, &http, &php)?;
     Ok((http, php, crate::project_database::read(&dir)?))
 }
@@ -178,6 +176,7 @@ fn prepared(
     if !php.starts_with("PHP-") || !is_valid_module_name(&php) {
         return Err(error("err.installEnvironment"));
     }
+    install.require_php(&php)?;
     Ok((dir, php, files))
 }
 
@@ -927,8 +926,9 @@ fn run_archive(
     cache_root: Option<&Path>,
     channel: &Channel<Progress>,
 ) -> Result<(), CommandError> {
-    let archive = install_of(doc)?.archive.as_ref().ok_or_else(|| error("err.installNotPrepared"))?;
-    archive.require_php(php)?;
+    let install = install_of(doc)?;
+    let archive = install.archive.as_ref().ok_or_else(|| error("err.installNotPrepared"))?;
+    install.require_php(php)?;
     composer_installer::progress(channel, "downloading", String::new());
     let version = php.strip_prefix("PHP-").unwrap_or_default();
     let source_url = archive.url.replace("{phpVersion}", version);
@@ -1548,18 +1548,22 @@ mod tests {
     }
 
     #[test]
-    fn setup_without_database_leaves_env_untouched_but_keeps_files() {
-        let f = Fixture::new("symfony", "en");
-        let doc = crate::project_starters::load("symfony").unwrap();
-        let app = f.root.join("staged-application");
-        fs::create_dir_all(app.join("public")).unwrap();
-        fs::write(app.join(".env"), "APP_ENV=dev\n").unwrap();
-        let channel = Channel::<Progress>::new(|_| Ok(()));
-        setup(&f.root, &f.project, "site.test", &app, "PHP-8.3", &doc, &channel).unwrap();
-        let env = fs::read_to_string(app.join(".env")).unwrap();
-        assert!(env.contains("APP_ENV=dev"));
-        assert!(!env.contains("DATABASE_URL"));
-        assert!(app.join("public/.htaccess").is_file());
+    fn setup_without_database_preserves_environment_defaults_and_routing() {
+        for (id, source) in [("symfony", ".env"), ("yii3", ".env.example")] {
+            let f = Fixture::new(id, "en");
+            let doc = project_starters::load(id).unwrap();
+            let app = f.root.join("staged-application");
+            fs::create_dir_all(app.join("public")).unwrap();
+            let defaults = "APP_ENV=dev\n";
+            fs::write(app.join(source), defaults).unwrap();
+            let channel = Channel::<Progress>::new(|_| Ok(()));
+            setup(&f.root, &f.project, "site.test", &app, "PHP-8.3", &doc, &channel).unwrap();
+            assert_eq!(fs::read_to_string(app.join(".env")).unwrap(), defaults);
+            assert_eq!(
+                fs::read(app.join("public/.htaccess")).unwrap(),
+                fs::read(f.project.join("public/.htaccess")).unwrap()
+            );
+        }
     }
 
     #[test]

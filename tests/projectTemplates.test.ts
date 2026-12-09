@@ -34,6 +34,7 @@ describe('project template catalog', () => {
       'wordpress',
       'smf',
       'symfony',
+      'yii3',
       'flarum',
       'bitrix',
       'vitepress',
@@ -58,7 +59,7 @@ describe('project template catalog', () => {
     expect(starterFilePaths(template, 'es')).not.toContain('docs/ru/index.md');
   });
 
-  it.each(['static', 'php', 'node', 'laravel', 'wordpress', 'flarum', 'vitepress'])(
+  it.each(['static', 'php', 'node', 'laravel', 'wordpress', 'flarum', 'yii3', 'vitepress'])(
     'keeps commands and substitutions consistent in every %s document translation',
     (kind) => {
       const assets = projectTemplate(kind).starter?.assets ?? {};
@@ -98,8 +99,8 @@ describe('project template catalog', () => {
     },
   );
 
-  it('ships symfony and bitrix starters with all three web server configurations', () => {
-    for (const id of ['symfony', 'bitrix']) {
+  it('ships Symfony, Yii 3 and Bitrix starters with all three web server configurations', () => {
+    for (const id of ['symfony', 'yii3', 'bitrix']) {
       const files = readFileSync(`src-tauri/resources/starters/${id}/starter.json`, 'utf8');
       const manifest = JSON.parse(files) as { php: boolean; httpPreference: string };
       expect(manifest.php).toBe(true);

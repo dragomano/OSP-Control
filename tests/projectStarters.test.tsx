@@ -319,14 +319,18 @@ describe('ProjectStartersWorkspace', () => {
     fireEvent.change(screen.getByLabelText('Composer package (create-project)'), {
       target: { value: 'vendor/package' },
     });
+    const phpVersions = screen.getByLabelText('Compatible PHP versions (one per line)');
+    fireEvent.change(phpVersions, { target: { value: '8.4\n8.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
     const saved = mocks.saveProjectStarter.mock.calls[0][0];
     expect(saved.manifest.install.createProject).toBe('vendor/package');
+    expect(saved.manifest.install.phpVersions).toEqual(['8.4', '8.5']);
     expect(saved.manifest.install.button).toMatchObject({ en: 'Install application' });
     fireEvent.click(screen.getByRole('tab', { name: 'Install texts' }));
     expect(screen.getByLabelText('Install button')).toHaveValue('Install application');
     fireEvent.click(screen.getByRole('tab', { name: 'Engine' }));
+    expect(screen.getByLabelText('Compatible PHP versions (one per line)')).toHaveValue('8.4\n8.5');
 
     // The archive engine replaces the composer fields and parses the line-based maps.
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
@@ -361,6 +365,7 @@ describe('ProjectStartersWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalledTimes(2));
     const archived = mocks.saveProjectStarter.mock.calls[1][0];
+    expect(archived.manifest.install.phpVersions).toBeUndefined();
     expect(archived.manifest.install.archive.url).toBe('https://example.org/app-{version}.zip');
     expect(archived.manifest.install.archive.extract.requiredFiles).toEqual(['index.php', 'wp-load.php']);
     expect(archived.manifest.install.env).toEqual({ APP_ENV: 'local' });

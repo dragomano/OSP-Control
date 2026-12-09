@@ -8,6 +8,7 @@ import type { Notify } from '../src/components/shared';
 import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i18n';
 import type { CreatedProject, ImportedDockerProject, OsPanelProject } from '../src/ospanel';
 import { projectTemplate, starterText } from '../src/projectTemplates';
+import { PROJECT_ENGINES_UPDATED_EVENT } from '../src/projectWorkspace';
 import { selectOption } from './selectOption';
 
 const mocks = vi.hoisted(() => ({
@@ -585,9 +586,9 @@ describe('CreateProjectDialog', () => {
     renderDialog();
     const domain = await screen.findByLabelText('Domain name');
     fireEvent.change(domain, { target: { value: 'CAFÉ.test' } });
-    expect(
-      within(screen.getByRole('combobox', { name: 'Project template' })).getAllByRole('option'),
-    ).toHaveLength(13);
+    pickMenu('Project template', 'Yii 3');
+    expect(domain).toHaveValue('CAFÉ.test');
+    expect(screen.getByText(/click Install Yii 3/)).toBeInTheDocument();
     pickMenu('Project template', 'Laravel — preparation');
     expect(domain).toHaveValue('CAFÉ.test');
     expect(screen.getByText('{base_dir}\\public')).toBeInTheDocument();
@@ -601,6 +602,46 @@ describe('CreateProjectDialog', () => {
     // The auto option shows the global PHP value read from the panel settings.
     expect(screen.getByRole('combobox', { name: 'PHP version' })).toHaveTextContent('Default (PHP_8.2)');
     expect(domain).toHaveValue('CAFÉ.test');
+  });
+
+  it('lists only installed compatible PHP modules for Yii 3 and updates the selection when modules change', async () => {
+    const available = {
+      httpEngines: ['Apache'],
+      phpEngines: ['PHP-7.4', 'PHP-8.1', 'PHP-8.2', 'PHP-8.3', 'PHP-8.4', 'PHP-8.5', 'PHP-8.6'],
+      nodeEngines: [],
+    };
+    mocks.getProjectModuleOptions.mockResolvedValue(available);
+    mocks.getGlobalProjectEngines.mockResolvedValue({
+      httpEngine: 'Apache',
+      phpEngine: 'PHP-8.6',
+      nodeEngine: '',
+    });
+    mocks.createProject.mockResolvedValue(createdProject);
+    renderDialog();
+    fireEvent.change(await screen.findByLabelText('Domain name'), { target: { value: 'site.test' } });
+    pickMenu('Project template', 'Yii 3');
+    const select = screen.getByRole('combobox', { name: 'PHP version' });
+    const create = screen.getByRole('button', { name: 'Create project' });
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['PHP-8.2', 'PHP-8.3', 'PHP-8.4', 'PHP-8.5']);
+    expect(select).toHaveValue('PHP-8.5');
+
+    mocks.getProjectModuleOptions.mockResolvedValue({ ...available, phpEngines: ['PHP-8.6'] });
+    await act(async () => window.dispatchEvent(new Event(PROJECT_ENGINES_UPDATED_EVENT)));
+    expect(create).toBeDisabled();
+
+    mocks.getProjectModuleOptions.mockResolvedValue({ ...available, phpEngines: ['PHP-8.4', 'PHP-8.6'] });
+    await act(async () => window.dispatchEvent(new Event(PROJECT_ENGINES_UPDATED_EVENT)));
+    expect(select).toHaveValue('PHP-8.4');
+    fireEvent.click(create);
+    await waitFor(() =>
+      expect(mocks.createProject).toHaveBeenCalledWith(
+        expect.objectContaining({ template: 'yii3', phpEngine: 'PHP-8.4' }),
+      ),
+    );
   });
 
   it.each(['wordpress', 'laravel'])(

@@ -39,6 +39,7 @@ import {
   preferredTemplateHttpEngine,
   projectTemplate,
   starterFilePaths,
+  starterPhpVersions,
   starterTemplate,
   starterText,
 } from '../../projectTemplates';
@@ -180,7 +181,7 @@ export function CreateProjectDialog({
       .catch(() => {});
   }, []);
   const [httpEngine, setHttpEngine] = useState('auto');
-  const [phpEngine, setPhpEngine] = useState('auto');
+  const [phpEngineChoice, setPhpEngine] = useState('auto');
   const [nodeEngine, setNodeEngine] = useState('auto');
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState('');
@@ -193,6 +194,11 @@ export function CreateProjectDialog({
   const dbEngines = projectDatabaseEngines(template, options?.databaseEngines ?? []);
   const supportsSqlite = template.starter?.manifest.database.engines.includes('sqlite') ?? false;
   const statuses = options?.moduleStatuses;
+  const hasPhpVersionRestriction = starterPhpVersions(template).length > 0;
+  const phpEngine =
+    hasPhpVersionRestriction && !phpEngines.includes(phpEngineChoice)
+      ? preferredTemplateEngine(preferRunningModules(phpEngines, statuses), globalEngines?.phpEngine)
+      : phpEngineChoice;
   const moduleLabel = useCallback(
     (engine: string) => (statuses ? `${engine} · ${statusLabel(statuses[engine] ?? 'unknown', t)}` : engine),
     [statuses, t],
@@ -254,17 +260,6 @@ export function CreateProjectDialog({
     try {
       const available = await getProjectModuleOptions();
       setOptions(available);
-      if (template.starter?.manifest.install?.archive?.sha256ByPhpVersion) {
-        const compatible = compatibleStarterPhpEngines(template, available.phpEngines);
-        setPhpEngine((current) =>
-          compatible.includes(current)
-            ? current
-            : preferredTemplateEngine(
-                preferRunningModules(compatible, available.moduleStatuses),
-                globalEngines?.phpEngine,
-              ),
-        );
-      }
       const refreshed = compatibleStarterNodeEngines(template, available.nodeEngines);
       setNodeEngine((current) =>
         refreshed.includes(current) || current === 'auto'
@@ -786,7 +781,7 @@ export function CreateProjectDialog({
                       options={phpEngines}
                       optionLabel={moduleLabel}
                       autoLabel={defaultLabel(globalEngines?.phpEngine ?? '')}
-                      includeAuto={template.inheritEngines}
+                      includeAuto={hasPhpVersionRestriction ? false : template.inheritEngines}
                       globalHint={null}
                       noneLabel={template.inheritEngines || template.php ? undefined : t('templates.unused')}
                       onChange={setPhpEngine}

@@ -116,6 +116,7 @@ export type StarterInstall = {
   backup: StarterText;
   phases: Record<string, StarterText>;
   createProject: string;
+  phpVersions?: string[];
   projectVariants?: ComposerProjectVariants;
   nodeScaffold?: NodeScaffold;
   nodeBuildScript?: string;
@@ -269,8 +270,15 @@ export function starterTemplate(starter: ProjectStarterDocument): ProjectTemplat
 export const BUILTIN_TEMPLATES = BUILTIN_STARTERS.map(starterTemplate);
 export const DEFAULT_TEMPLATE_ID = BUILTIN_TEMPLATES[0].id;
 export const PROJECT_TEMPLATES = [...BUILTIN_TEMPLATES, ...DEFAULT_STARTERS.map(starterTemplate)];
+export function starterPhpVersions(template: ProjectTemplate): string[] {
+  const install = template.starter?.manifest.install;
+  return install?.phpVersions?.length
+    ? install.phpVersions
+    : Object.keys(install?.archive?.sha256ByPhpVersion ?? {});
+}
+
 export function compatibleStarterPhpEngines(template: ProjectTemplate, engines: string[]): string[] {
-  const versions = Object.keys(template.starter?.manifest.install?.archive?.sha256ByPhpVersion ?? {});
+  const versions = starterPhpVersions(template);
   if (versions.length === 0) return engines;
   return engines.filter((module) => module.startsWith('PHP-') && versions.includes(module.slice(4)));
 }

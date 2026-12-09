@@ -19,6 +19,7 @@ const demoProjectTags: Record<string, (keyof typeof projectTagColors)[]> = {
   'vitepress.test': ['Docs'],
   'vite.test': ['Development'],
   'wordpress.test': ['Blog', 'Client'],
+  'yii3.test': ['Development', 'Prototype'],
 };
 
 export const demoPages: Page[] = [...navItems.map(({ id }) => id), 'backups', 'settings'];

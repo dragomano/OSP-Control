@@ -1425,6 +1425,7 @@
   "starter.phase.publishing": "Transferring to the project root…",
   "starter.phases": "Install phases",
   "starter.phasesHint": "Status lines shown while the installer runs; unused phases stay blank.",
+  "starter.phpVersions": "Compatible PHP versions (one per line)",
   "starter.projectVariant": "Project variant",
   "starter.projectVariantLabel": "Selector label",
   "starter.projectVariants": "Starter kits",

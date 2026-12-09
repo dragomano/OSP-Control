@@ -100,23 +100,6 @@ pub(crate) struct InstallArchive {
     pub max_archive_bytes: u64,
     pub extract: InstallExtract,
 }
-impl InstallArchive {
-    pub(crate) fn supports_php(&self, module: &str) -> bool {
-        self.sha256_by_php_version.is_empty()
-            || module
-                .strip_prefix("PHP-")
-                .is_some_and(|version| self.sha256_by_php_version.contains_key(version))
-    }
-
-    pub(crate) fn require_php(&self, module: &str) -> Result<(), CommandError> {
-        if self.supports_php(module) {
-            return Ok(());
-        }
-        let modules =
-            self.sha256_by_php_version.keys().map(|version| format!("PHP-{version}")).collect::<Vec<_>>();
-        Err(CommandError::new("err.projectTemplateModule").with("module", modules.join(" / ")))
-    }
-}
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct InstallConfigFile {
@@ -276,6 +259,9 @@ pub(crate) struct InstallConfig {
     // Exactly one engine: Composer, an archive download or a package initializer.
     #[serde(default)]
     pub create_project: String,
+    // PHP module versions supported by the Composer application.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub php_versions: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive: Option<InstallArchive>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -333,6 +319,28 @@ pub(crate) struct InstallConfig {
 }
 
 impl InstallConfig {
+    fn supported_php_versions(&self) -> impl Iterator<Item = &str> {
+        self.php_versions
+            .iter()
+            .chain(self.archive.iter().flat_map(|archive| archive.sha256_by_php_version.keys()))
+            .map(String::as_str)
+    }
+
+    pub(crate) fn supports_php(&self, module: &str) -> bool {
+        let version = module.strip_prefix("PHP-");
+        let mut supported = self.supported_php_versions().peekable();
+        supported.peek().is_none() || supported.any(|candidate| Some(candidate) == version)
+    }
+
+    pub(crate) fn require_php(&self, module: &str) -> Result<(), CommandError> {
+        if self.supports_php(module) {
+            return Ok(());
+        }
+        let modules =
+            self.supported_php_versions().map(|version| format!("PHP-{version}")).collect::<Vec<_>>();
+        Err(CommandError::new("err.projectTemplateModule").with("module", modules.join(" / ")))
+    }
+
     pub(crate) fn web_dir(&self) -> &str {
         self.node_scaffold.as_ref().map_or("public", |scaffold| &scaffold.output_dir)
     }
@@ -471,10 +479,20 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
             && url.len() <= 512
             && url.chars().all(|c| c.is_ascii() && !c.is_control())
     };
+    let php_version_valid = |version: &str| {
+        version.split_once('.').is_some_and(|(major, minor)| {
+            [major, minor]
+                .iter()
+                .all(|part| (1..=2).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit()))
+        })
+    };
     let install_valid = |install: &InstallConfig| {
         let has_composer = !install.create_project.is_empty();
         let engines = [has_composer, install.archive.is_some(), install.node_scaffold.is_some()];
         engines.into_iter().filter(|enabled| *enabled).count() == 1
+            && (install.php_versions.is_empty() || (has_composer && m.php && !m.inherit_engines))
+            && install.php_versions.len() <= 16
+            && install.php_versions.iter().all(|version| php_version_valid(version))
             && install.create_project.len() <= 128
             && install.node_build_script.as_deref().is_none_or(valid_id)
             && install
@@ -664,11 +682,8 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                         || (a.release.is_none() && a.checksum_url.is_none()))
                     && a.sha256_by_php_version.len() <= 16
                     && a.sha256_by_php_version.iter().all(|(version, digest)| {
-                        version.split_once('.').is_some_and(|(major, minor)| {
-                            [major, minor].iter().all(|part| {
-                                (1..=2).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit())
-                            })
-                        }) && digest.len() == 64
+                        php_version_valid(version)
+                            && digest.len() == 64
                             && digest.bytes().all(|b| b.is_ascii_hexdigit())
                     })
                     && (1_000..=1_000_000_000).contains(&a.max_archive_bytes)
@@ -1070,6 +1085,24 @@ mod tests {
             assert!(!manifest.get("install").is_some_and(has_null), "{}", doc.manifest.id);
         }
     }
+
+    #[test]
+    fn composer_starters_can_declare_php_module_versions() {
+        let mut doc = load("yii3").unwrap();
+        doc.manifest.id = "example-app".into();
+        doc.manifest.install.as_mut().unwrap().php_versions = ["8.4".into(), "8.5".into()].into();
+        validate(&doc).unwrap();
+        let install = doc.manifest.install.as_ref().unwrap();
+        assert!(install.supports_php("PHP-8.4"));
+        assert!(install.supports_php("PHP-8.5"));
+        let error = install.require_php("PHP-8.6").unwrap_err();
+        assert_eq!(error.code, "err.projectTemplateModule");
+        assert_eq!(error.params["module"], "PHP-8.4 / PHP-8.5");
+
+        doc.manifest.install.as_mut().unwrap().php_versions.insert("8.*".into());
+        assert!(validate(&doc).is_err());
+    }
+
     #[test]
     fn identifiers_reject_reserved_names_and_unsafe_paths() {
         for id in ["", "Empty", "a b", "x/y", "x\\y", "a".repeat(49).as_str(), ".hidden"] {
