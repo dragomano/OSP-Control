@@ -32,6 +32,7 @@ import {
   type ThemeMode,
   useSystemPrefersLight,
 } from '../../theme';
+import { useWindowIdleBlock } from '../../windowIdle';
 import type { Notify, SettingsTab } from '../shared';
 import { Button, FormRow, Input, Panel, SectionHeader, Select, Tab, Tabs, Toggle } from '../ui';
 import { MenuSelect } from '../widgets/MenuSelect';
@@ -151,6 +152,7 @@ export function Settings({
   // Esc reverts the input. Saving triggers a re-resolve of the installation (loadSnapshot),
   // so only a meaningful changed value is committed, not every keystroke.
   const savedPathRef = useRef(osPath);
+  useWindowIdleBlock(osPath.trim() !== savedPathRef.current.trim());
   const pathEditedRef = useRef(false);
 
   useEffect(() => {

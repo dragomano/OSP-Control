@@ -24,6 +24,7 @@ import {
   openAddonFolder,
 } from '../../ospanel';
 import { PROJECT_ENGINES_UPDATED_EVENT } from '../../projectWorkspace';
+import { useWindowIdleBlock } from '../../windowIdle';
 import { documentationEntry, type Notify } from '../shared';
 import { Actions, Badge, Button, EmptyState, Input, Notice, Panel, Tab, Tabs } from '../ui';
 import { toggleNodePackageManager, useNodePackageManagers } from '../widgets/NodePackageManagerSelect';
@@ -91,6 +92,7 @@ export function Addons({
   const [inventoryError, setInventoryError] = useState<unknown>(null);
   const [catalogError, setCatalogError] = useState<unknown>(null);
   const [working, setWorking] = useState<{ action: NodeVersionAction; version: string } | null>(null);
+  useWindowIdleBlock(working !== null);
   const pending = useRef(false);
   const isNode = view === 'node';
   const primary = inventory?.primary;

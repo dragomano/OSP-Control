@@ -10,6 +10,7 @@ import {
   openProjectFolder,
   readConfigFile,
 } from '../../ospanel';
+import { useWindowIdleBlock } from '../../windowIdle';
 import { copyText, formatSize, type Notify } from '../shared';
 import { Button, EmptyState, Toolbar } from '../ui';
 import { MenuSelect } from '../widgets/MenuSelect';
@@ -23,6 +24,7 @@ export function Configs({ notify }: { notify: Notify }) {
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  useWindowIdleBlock(busy);
   const [query, setQuery] = useState('');
   const [service, setService] = useState('all');
   const openRequestRef = useRef(0);

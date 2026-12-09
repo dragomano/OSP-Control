@@ -20,6 +20,7 @@ import {
   type WorkspaceDatabase,
 } from './projectWorkspace';
 import { browserStorage, flushSettings, settingsFailure, settingsStorage } from './settingsStorage';
+import { trackWindowOperation } from './windowIdle';
 
 export type ServiceStatus = 'running' | 'stopped' | 'warning' | 'unknown';
 export type ModuleConnection = { host: string; port: number };
@@ -255,24 +256,27 @@ function commandError(rejection: unknown): Error & { params?: Record<string, str
 }
 
 async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  const module = await import('@tauri-apps/api/core');
-
-  try {
-    return await module.invoke<T>(command, args);
-  } catch (error) {
-    throw commandError(error);
-  }
+  return trackWindowOperation(async () => {
+    const module = await import('@tauri-apps/api/core');
+    try {
+      return await module.invoke<T>(command, args);
+    } catch (error) {
+      throw commandError(error);
+    }
+  });
 }
 
 export async function pickOsPanelDirectory(currentPath?: string, title?: string): Promise<string | null> {
   if (isTauri()) {
     const { open } = await import('@tauri-apps/plugin-dialog');
-    const selected = await open({
-      directory: true,
-      multiple: false,
-      title,
-      defaultPath: currentPath || undefined,
-    });
+    const selected = await trackWindowOperation(() =>
+      open({
+        directory: true,
+        multiple: false,
+        title,
+        defaultPath: currentPath || undefined,
+      }),
+    );
 
     return typeof selected === 'string' ? selected : null;
   }
@@ -294,7 +298,7 @@ export async function pickOsPanelDirectory(currentPath?: string, title?: string)
 export async function pickDockerComposeFile(title: string): Promise<string | null> {
   if (!isTauri()) return null;
   const { open } = await import('@tauri-apps/plugin-dialog');
-  return open({ title, directory: false, multiple: false });
+  return trackWindowOperation(() => open({ title, directory: false, multiple: false }));
 }
 
 export function isDesktopApp() {

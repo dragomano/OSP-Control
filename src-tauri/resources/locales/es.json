@@ -1229,7 +1229,7 @@
   "settings.closeToTrayFailed": "No se pudo cambiar el comportamiento al cerrar",
   "settings.closeToTrayOff": "La ventana se cerrará con normalidad",
   "settings.closeToTrayOn": "La ventana se ocultará en la bandeja",
-  "settings.closeToTrayText": "El botón de cerrar oculta la ventana en el área de notificación. Haz clic izquierdo en el icono para volver a abrir la ventana o clic derecho para abrir el panel.",
+  "settings.closeToTrayText": "El botón de cerrar oculta la ventana en el área de notificación. Tras una breve pausa, se libera la memoria de la interfaz si se han guardado los cambios y han terminado las operaciones. Haz clic izquierdo en el icono para volver a abrir la ventana o clic derecho para abrir el panel.",
   "settings.closeToTrayTitle": "Minimizar a la bandeja al cerrar",
   "settings.codeFontDefault": "Predeterminada",
   "settings.codeFontDefaultNamed": "{family} (predeterminada)",

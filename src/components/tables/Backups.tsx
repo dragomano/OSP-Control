@@ -21,6 +21,7 @@ import {
   restoreProjectBackup,
 } from '../../ospanel';
 import { displayProjectDomain } from '../../projectDomain';
+import { useWindowIdleBlock } from '../../windowIdle';
 import { localizedSizeFormatter, type Notify, type Service } from '../shared';
 import { Actions, Aura, Button, EmptyState, Field, FormRow, Panel, Select } from '../ui';
 import { BackupExclusions } from '../widgets/BackupExclusions';
@@ -87,6 +88,7 @@ export function Backups({
   const [backups, setBackups] = useState<BackupEntry[]>([]);
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
+  useWindowIdleBlock(busy);
   const restoringRef = useRef(false);
   const disabled = busy || (blocked && import.meta.env.VITE_UI_WORKSHOP !== '1');
   const visibleBackups = backups.filter((item) => filter === 'all' || item.kind === filter);

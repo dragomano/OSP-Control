@@ -14,8 +14,8 @@ mod documentation;
 mod error;
 mod hosts;
 mod locales;
-mod menu;
 mod mail;
+mod menu;
 mod module_actions;
 mod module_health;
 mod module_profiles;
@@ -31,11 +31,11 @@ mod paths;
 mod php_components;
 mod php_releases;
 mod project_activity;
+mod project_application;
 mod project_database;
 mod project_diagnostics;
 mod project_docker;
 mod project_docker_import;
-mod project_application;
 mod project_editors;
 mod project_modules;
 mod project_starter_locale;
@@ -52,11 +52,13 @@ mod starter_setup;
 mod tray_panel;
 mod update_files;
 mod update_sources;
+mod window_idle;
 
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{Manager, PhysicalPosition, PhysicalSize, Position, Size, WindowEvent};
+use tauri::{Manager, PhysicalPosition, PhysicalSize, Position, RunEvent, Size, WebviewWindow, WindowEvent};
 
 use app::{TrayState, set_tray};
 use settings::SettingsStore;
@@ -146,11 +148,16 @@ struct WindowGeometry {
     suppress_resize: AtomicBool,
     saver_waiting: AtomicBool,
     pending: Mutex<Option<LogicalWindowSize>>,
+    position: Mutex<Option<PhysicalPosition<i32>>>,
+    maximized: AtomicBool,
 }
 
 fn record_window_size(app: &tauri::AppHandle, window: &tauri::Window, size: tauri::PhysicalSize<u32>) {
     let geometry = app.state::<WindowGeometry>();
-    if geometry.suppress_resize.load(Ordering::SeqCst) {
+    if geometry.suppress_resize.load(Ordering::SeqCst)
+        || window.is_maximized().unwrap_or(false)
+        || window.is_minimized().unwrap_or(false)
+    {
         return;
     }
     let scale = window.scale_factor().unwrap_or(1.0);
@@ -169,6 +176,62 @@ fn record_window_size(app: &tauri::AppHandle, window: &tauri::Window, size: taur
             }
         });
     }
+}
+
+fn restore_window_geometry(
+    window: &WebviewWindow,
+    saved_width: Option<&String>,
+    saved_height: Option<&String>,
+) {
+    let geometry = window.state::<WindowGeometry>();
+    let width = saved_width.and_then(|value| value.parse::<f64>().ok());
+    let height = saved_height.and_then(|value| value.parse::<f64>().ok());
+    if let (Some(width), Some(height)) = (width, height) {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let physical = PhysicalSize::new((width * scale).round() as u32, (height * scale).round() as u32);
+        let _ = window.set_size(Size::Physical(physical));
+        center_window(window);
+    } else {
+        size_window_to_work_area(window);
+    }
+    let position = *geometry.position.lock().unwrap();
+    if let Some(position) = position {
+        if matches!(window.monitor_from_point(position.x as f64, position.y as f64), Ok(Some(_))) {
+            let _ = window.set_position(position);
+        }
+    }
+    if geometry.maximized.load(Ordering::SeqCst) {
+        let _ = window.maximize();
+    }
+}
+
+fn configure_main_window(window: &WebviewWindow, settings: &BTreeMap<String, String>) {
+    let geometry = window.state::<WindowGeometry>();
+    geometry.suppress_resize.store(true, Ordering::SeqCst);
+    let _ = window.set_title(&window.app_handle().package_info().name);
+    restore_window_geometry(
+        window,
+        settings.get("ospanel.windowWidth"),
+        settings.get("ospanel.windowHeight"),
+    );
+    geometry.suppress_resize.store(false, Ordering::SeqCst);
+}
+
+pub(crate) fn recreate_main_window(app: &tauri::AppHandle) -> tauri::Result<WebviewWindow> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|config| config.label == window_idle::MAIN)
+        .expect("main window config");
+    // Suppress resize events emitted while Tauri builds the replacement frame.
+    app.state::<WindowGeometry>().suppress_resize.store(true, Ordering::SeqCst);
+    let window = tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
+    let settings =
+        app.state::<SettingsStore>().load().ok().map(|snapshot| snapshot.values).unwrap_or_default();
+    configure_main_window(&window, &settings);
+    Ok(window)
 }
 
 fn flush_window_size(app: &tauri::AppHandle) {
@@ -190,7 +253,7 @@ fn main() {
     tauri::Builder::default()
         // Register first so duplicate launches exit before other plugins and setup run.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            app::show_main_window(app);
+            app::show_main_window(app, None);
         }))
         .plugin(tauri_plugin_dialog::init())
         .register_uri_scheme_protocol(documentation::SCHEME, documentation::serve)
@@ -203,42 +266,21 @@ fn main() {
             app.manage(store);
             app.manage(module_ram::ModuleRamHistory::start()?);
             app.manage(TrayState { close_to_tray: AtomicBool::new(close_to_tray) });
+            app.manage(window_idle::WindowIdle::default());
             // State for geometry bookkeeping must exist before the window fires its
             // initial resize events. It starts with resize recording suppressed.
             app.manage(WindowGeometry {
                 suppress_resize: AtomicBool::new(true),
                 saver_waiting: AtomicBool::new(false),
                 pending: Mutex::new(None),
+                position: Mutex::new(None),
+                maximized: AtomicBool::new(false),
             });
 
-            // The window title comes from productName in tauri.conf.json (via
-            // package_info), so the product name does not have to be duplicated in
-            // the window config: the title field is deliberately omitted there.
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_title(&app.package_info().name);
-                // The window starts hidden; restore the saved size or choose a
-                // sensible one for this display before showing so there is no
-                // flash of the default-size window. Programmatic resizes are
-                // still suppressed here, so they are never persisted.
-                let saved_width = settings.get("ospanel.windowWidth").and_then(|s| s.parse::<f64>().ok());
-                let saved_height = settings.get("ospanel.windowHeight").and_then(|s| s.parse::<f64>().ok());
-                match (saved_width, saved_height) {
-                    (Some(width), Some(height)) => {
-                        let scale = window.scale_factor().unwrap_or(1.0);
-                        let physical = PhysicalSize::new(
-                            (width * scale).round() as u32,
-                            (height * scale).round() as u32,
-                        );
-                        let _ = window.set_size(Size::Physical(physical));
-                        center_window(&window);
-                    }
-                    _ => {
-                        size_window_to_work_area(&window);
-                    }
-                }
+            if let Some(window) = app.get_webview_window(window_idle::MAIN) {
+                configure_main_window(&window, &settings);
                 let _ = window.show();
                 let _ = window.set_focus();
-                app.state::<WindowGeometry>().suppress_resize.store(false, Ordering::SeqCst);
             }
 
             if close_to_tray {
@@ -251,26 +293,44 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() != "main" {
+            let app = window.app_handle();
+            if let WindowEvent::Focused(focused) = event {
+                if let Some(webview) = app.get_webview_window(window.label()) {
+                    window_idle::set_memory_saving(&webview, !focused);
+                }
+            }
+            if window.label() != window_idle::MAIN {
                 return;
             }
-            let app = window.app_handle();
             match event {
                 // With the setting enabled, the close button hides the window to the
                 // tray instead of exiting. Either way the latest size is flushed
                 // first so a quick close does not lose a recent manual resize.
                 WindowEvent::CloseRequested { api, .. } => {
-                    flush_window_size(&app);
+                    flush_window_size(app);
                     if app.state::<TrayState>().close_to_tray.load(Ordering::SeqCst) {
                         api.prevent_close();
-                        let _ = window.hide();
+                        let maximized = window.is_maximized().unwrap_or(false);
+                        app.state::<WindowGeometry>().maximized.store(maximized, Ordering::SeqCst);
+                        if let Some(webview) = app.get_webview_window(window_idle::MAIN) {
+                            window_idle::hide(&webview);
+                        }
                     } else if let Some(docs) = app.get_webview_window(documentation::WINDOW_LABEL) {
                         let _ = docs.close();
                     }
                 }
                 // Remember manual resizes; the debounced background saver persists them.
                 WindowEvent::Resized(size) => {
-                    record_window_size(&app, window, *size);
+                    record_window_size(app, window, *size);
+                }
+                WindowEvent::Moved(position) => {
+                    let geometry = app.state::<WindowGeometry>();
+                    if !geometry.suppress_resize.load(Ordering::SeqCst)
+                        && !window.is_maximized().unwrap_or(false)
+                        && !window.is_minimized().unwrap_or(false)
+                    {
+                        *geometry.position.lock().unwrap() = Some(*position);
+                    }
                 }
                 _ => {}
             }
@@ -394,8 +454,23 @@ fn main() {
             app::set_ui_zoom,
             app::set_close_to_tray,
             app::close_to_tray_enabled,
-            tray_panel::tray_window_action
+            tray_panel::tray_window_action,
+            window_idle::unload_idle_window,
+            window_idle::take_main_view,
+            window_idle::take_tray_navigation,
+            window_idle::tray_context,
+            window_idle::begin_standalone_tray_action,
+            window_idle::end_standalone_tray_action
         ]))
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| match event {
+            RunEvent::ExitRequested { api, code: None, .. } if app.tray_by_id(app::TRAY_ID).is_some() => {
+                api.prevent_exit();
+            }
+            RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } => {
+                window_idle::window_destroyed(app, &label);
+            }
+            _ => {}
+        });
 }

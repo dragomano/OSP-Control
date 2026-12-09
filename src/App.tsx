@@ -118,10 +118,16 @@ import {
   waitForPanelReady,
 } from './ospanel';
 import { displayProjectDomain } from './projectDomain';
+import { mergePanelProjects, type SavedProjectEdits } from './projectSnapshot';
 import { listProjectStarters } from './projectStarters';
 import { BUILTIN_STARTERS, type StarterEntry, starterText } from './projectTemplates';
 import { patchProjectIni } from './projectWorkspace';
-import { CODE_FONT_KEY, GITHUB_STAR_DISMISSED_KEY, settingsStorage } from './settingsStorage';
+import {
+  CODE_FONT_KEY,
+  GITHUB_STAR_DISMISSED_KEY,
+  hasPendingSettings,
+  settingsStorage,
+} from './settingsStorage';
 import {
   applyAccentTheme,
   applyCodeFont,
@@ -131,6 +137,7 @@ import {
   useSystemPrefersLight,
 } from './theme';
 import { type TrayAppAction, type TrayAppState, useTrayBridge } from './tray/bridge';
+import { useWindowIdle } from './windowIdle';
 
 export { buildActivityRows } from './components/tables/Logs';
 
@@ -194,10 +201,15 @@ export type AppView = {
   changeLang: (lang: string) => void;
 };
 
-export type AppProps = { initialPage?: Page; ViewSync?: ComponentType<{ state: AppView }> };
+export type SavedMainView = { page: Page; settingsTab: SettingsTab; projectEdits: SavedProjectEdits };
+export type AppProps = {
+  initialPage?: Page;
+  restoredView?: SavedMainView;
+  ViewSync?: ComponentType<{ state: AppView }>;
+};
 
-function App({ initialPage = 'overview', ViewSync }: AppProps) {
-  const [page, setPage] = useState<Page>(initialPage);
+function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
+  const [page, setPage] = useState<Page>(restoredView?.page ?? initialPage);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState<{ id: string }>();
   const [searchStarters, setSearchStarters] = useState<StarterEntry[]>([]);
@@ -241,26 +253,6 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
     (domain: string) => openProjectShortcut({ kind: 'settings', domain }),
     [openProjectShortcut],
   );
-  useEffect(() => {
-    if (!isDesktopApp()) return;
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    const subscribe = async () => {
-      const { listen } = await import('@tauri-apps/api/event');
-      const off = await listen('tray-create-project', () => openProjectShortcut({ kind: 'create' }));
-      if (cancelled) off();
-      else unlisten = off;
-    };
-    // The tray entry brings the window up on the Rust side; here we only switch
-    // to the projects page and let it open the dialog. Subscription is
-    // best-effort: a failure (no Tauri internals in tests) leaves the tray
-    // entry inert and must not crash the app on startup.
-    subscribe().catch(() => {});
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [openProjectShortcut]);
   const [menuReloadVersion, setMenuReloadVersion] = useState(0);
   const [menuRestoring, setMenuRestoring] = useState(false);
   useEffect(() => {
@@ -296,7 +288,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
   const [locales, setLocales] = useState<LocaleInfo[]>(() =>
     EMBEDDED_LANGS.map((code) => ({ code, name: langDisplayName(code) })),
   );
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(restoredView?.settingsTab ?? 'general');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => settingsStorage.getItem('ospanel.sidebar') === '1',
   );
@@ -326,12 +318,12 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
   logSourceRef.current = logSource;
   // Local edits to the project list: the panel rescans home/ only at its own startup,
   // so created and deleted domains diverge from the API data until a restart.
-  const localAddedRef = useRef(new Map<string, OsPanelProject>());
-  const localDeletedRef = useRef(new Set<string>());
+  const localAddedRef = useRef(new Map(restoredView?.projectEdits.added));
+  const localDeletedRef = useRef(new Set(restoredView?.projectEdits.deleted));
   const deletingProjectsRef = useRef(new Set<string>());
   // Local TLS toggles: project.ini is written immediately, but the panel API keeps the old
   // tls_enabled until a restart, so the chosen state is kept here until the API catches up.
-  const localSslRef = useRef(new Map<string, boolean>());
+  const localSslRef = useRef(new Map(restoredView?.projectEdits.ssl));
   const snapshotRequestRef = useRef(0);
   const activityRequestRef = useRef(0);
   const logRequestRef = useRef(0);
@@ -434,37 +426,13 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
         ...service,
         icon: iconForService(service.kind),
       }));
-      let mergedProjects: OsPanelProject[] | undefined;
-      if (next.projects) {
-        // The panel has restarted and learned the created domains — drop them from local
-        // bookkeeping; domains no longer in the panel stop being hidden. An empty panel list
-        // (panel stopped or no projects) is applied too — in place of the demo data.
-        const known = new Set(next.projects.map((project) => project.domain.toLowerCase()));
-        for (const domain of localAddedRef.current.keys()) {
-          if (known.has(domain)) localAddedRef.current.delete(domain);
-        }
-        for (const domain of [...localDeletedRef.current]) {
-          if (!known.has(domain)) localDeletedRef.current.delete(domain);
-        }
-        mergedProjects = [
-          ...next.projects.filter((project) => !localDeletedRef.current.has(project.domain.toLowerCase())),
-          ...[...localAddedRef.current.values()].filter(
-            (project) => !known.has(project.domain.toLowerCase()),
-          ),
-        ];
-        // Apply pending TLS toggles; once the panel API reports the chosen state, stop overriding.
-        for (const project of mergedProjects) {
-          const key = project.domain.toLowerCase();
-          const pending = localSslRef.current.get(key);
-          if (pending === undefined) continue;
-          if (project.ssl === pending) localSslRef.current.delete(key);
-          else {
-            project.ssl = pending;
-            project.tls = pending ? 'on' : 'off';
-          }
-        }
-        mergedProjects.sort((a, b) => a.domain.toLowerCase().localeCompare(b.domain.toLowerCase()));
-      }
+      const mergedProjects =
+        next.projects &&
+        mergePanelProjects(next.projects, {
+          added: localAddedRef.current,
+          deleted: localDeletedRef.current,
+          ssl: localSslRef.current,
+        });
       setSnapshot(next);
       setServices(nextServices);
       if (mergedProjects) setProjects(mergedProjects);
@@ -1074,7 +1042,7 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
     // installation files directly, and the panel API is only used if the panel is
     // already running.
     const autostartPanel = settingsStorage.getItem('ospanel.autostartPanel') === '1';
-    if (isDesktopApp() && !pathMissing && autostartPanel) {
+    if (isDesktopApp() && !restoredView && !pathMissing && autostartPanel) {
       // StrictMode replays effects: both passes share the same native launch and readiness wait.
       panelStartupRef.current ??= startOsPanel().then(() => waitForPanelReady());
     }
@@ -1243,6 +1211,59 @@ function App({ initialPage = 'overview', ViewSync }: AppProps) {
     }
   };
   useTrayBridge(trayState, loadSnapshot, runTrayAction);
+  useEffect(() => {
+    // Project shortcuts need the first snapshot, which can arrive after a cold
+    // window receives the native navigation event.
+    if (!isDesktopApp() || panelStarting) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    const subscribe = async () => {
+      const [{ listen }, { invoke }] = await Promise.all([
+        import('@tauri-apps/api/event'),
+        import('@tauri-apps/api/core'),
+      ]);
+      const navigate = async () => {
+        if (cancelled) return;
+        const shortcut = await invoke<ProjectShortcut | null>('take_tray_navigation');
+        if (!cancelled && shortcut) openProjectShortcut(shortcut);
+      };
+      const off = await listen('osp-tray-navigate', () => void navigate().catch(() => {}));
+      if (cancelled) off();
+      else {
+        unlisten = off;
+        await navigate();
+      }
+    };
+    void subscribe().catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [openProjectShortcut, panelStarting]);
+  useWindowIdle(isDesktopApp(), (): SavedMainView | undefined => {
+    if (
+      trayState.busy ||
+      inFlightServicesRef.current.size ||
+      deletingProjectsRef.current.size ||
+      menuState.dirty ||
+      menuState.busy ||
+      projectState.dirty ||
+      projectState.busy ||
+      menuRestoring ||
+      logClearingRef.current ||
+      hasPendingSettings()
+    )
+      return;
+    return {
+      page,
+      settingsTab,
+      projectEdits: {
+        added: [...localAddedRef.current],
+        deleted: [...localDeletedRef.current],
+        ssl: [...localSslRef.current],
+      },
+    };
+  });
 
   useLayoutEffect(() => {
     if (!searchFocus) return;

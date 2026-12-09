@@ -155,6 +155,10 @@ export function subscribeSettingsFailure(listener: () => void): () => void {
   return () => window.removeEventListener(EVENT, listener);
 }
 
+export function hasPendingSettings(): boolean {
+  return running !== null || migrationPending || Object.keys(pending).length > 0;
+}
+
 export function flushSettings(): Promise<boolean> {
   if (running) return running;
   running = Promise.resolve().then(async () => {

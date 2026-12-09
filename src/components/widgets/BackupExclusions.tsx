@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { BACKUP_EXCLUSIONS_KEY, readBackupExclusions, validBackupFolder } from '../../backupExclusions';
 import { useI18n } from '../../i18n';
 import { settingsStorage } from '../../settingsStorage';
+import { useWindowIdleBlock } from '../../windowIdle';
 import { Button, Field, Input } from '../ui';
 import './backupExclusions.css';
 
@@ -17,6 +18,7 @@ export function BackupExclusions() {
     }
   });
   const [draft, setDraft] = useState('');
+  useWindowIdleBlock(Boolean(draft.trim()));
   const [error, setError] = useState('');
   const update = (next: string[]) => {
     settingsStorage.setItem(BACKUP_EXCLUSIONS_KEY, JSON.stringify(next));

@@ -57,6 +57,7 @@ import {
   writeProjectTags,
 } from '../../projectTags';
 import type { ProjectStarterDocument } from '../../projectTemplates';
+import { useWindowIdleBlock } from '../../windowIdle';
 import { CreateProjectDialog } from '../dialogs/CreateProjectDialog';
 import { DockerExportDialog } from '../dialogs/DockerExportDialog';
 import { HostsEditor } from '../dialogs/HostsEditor';
@@ -147,6 +148,14 @@ function ProjectsContent({
   const [startersOpen, setStartersOpen] = useState(false);
   const [starterShortcut, setStarterShortcut] = useState<Extract<ProjectShortcut, { kind: 'starter' }>>();
   const [startersState, setStartersState] = useState<EditorState>({ dirty: false, busy: false });
+  useWindowIdleBlock(
+    startersState.dirty ||
+      startersState.busy ||
+      dialog !== null ||
+      modulesFor !== null ||
+      renameFor !== null ||
+      dockerFor !== null,
+  );
   const startersScroll = useRef<number | null>(null);
   const openTemplates = useCallback(() => {
     if (startersScroll.current !== null) return;

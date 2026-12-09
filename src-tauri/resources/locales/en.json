@@ -1225,7 +1225,7 @@
   "settings.closeToTrayFailed": "Failed to change the close behavior",
   "settings.closeToTrayOff": "The window will close as usual",
   "settings.closeToTrayOn": "The window will be hidden to the tray",
-  "settings.closeToTrayText": "The close button hides the window in the notification area. Left-click the tray icon to reopen the window or right-click it to open the panel.",
+  "settings.closeToTrayText": "The close button hides the window in the notification area. The interface is unloaded after a short pause once operations finish and changes are saved. Left-click the tray icon to reopen the window or right-click it to open the panel.",
   "settings.closeToTrayTitle": "Close to system tray",
   "settings.codeFontDefault": "Default",
   "settings.codeFontDefaultNamed": "{family} (default)",

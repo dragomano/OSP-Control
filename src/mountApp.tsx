@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App, { type AppProps } from './App';
+import App, { type AppProps, type SavedMainView } from './App';
 import { isDesktopApp } from './ospanel';
 import { initializeSettings } from './settingsStorage';
 import './styles.css';
@@ -14,9 +14,14 @@ export async function mountApp(props?: AppProps): Promise<void> {
   const root = document.getElementById('root');
   if (!root) throw new Error('Root element #root not found');
   await initializeSettings();
+  const restoredView = isDesktopApp()
+    ? await import('@tauri-apps/api/core')
+        .then(({ invoke }) => invoke<SavedMainView | null>('take_main_view'))
+        .catch(() => null)
+    : null;
   createRoot(root).render(
     <StrictMode>
-      <App {...props} />
+      <App {...props} restoredView={restoredView ?? props?.restoredView} />
     </StrictMode>,
   );
 }

@@ -310,8 +310,21 @@ export function ProjectWorkspace({
   useEffect(() => {
     // Reading a file is a detail of the configs tab: keeping it out of the app-wide busy flag
     // avoids disabling backups and other pages for a background read.
-    onStateChange?.({ dirty, busy: busy || installingApplication || menuState.busy });
-  }, [dirty, busy, installingApplication, menuState.busy, onStateChange]);
+    const taskRunning = lastTaskRun?.state === 'running' || nodeActionRun?.state === 'running';
+    onStateChange?.({
+      dirty,
+      busy: busy || installingApplication || menuState.busy || application.pending || taskRunning,
+    });
+  }, [
+    dirty,
+    busy,
+    installingApplication,
+    menuState.busy,
+    application.pending,
+    lastTaskRun?.state,
+    nodeActionRun?.state,
+    onStateChange,
+  ]);
   useEffect(() => () => onStateChange?.({ dirty: false, busy: false }), [onStateChange]);
   useEffect(() => {
     if (!dirty && !installingApplication) return;

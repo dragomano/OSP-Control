@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
+use serde_json::Value;
 
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
@@ -11,6 +12,7 @@ use tauri::{Emitter, Manager};
 use crate::error::{CommandError, spawn_failed};
 use crate::paths::hidden_command;
 use crate::settings::SettingsStore;
+use crate::window_idle;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -101,18 +103,31 @@ pub(crate) struct TrayState {
     pub(crate) close_to_tray: AtomicBool,
 }
 
-pub(crate) fn show_main_window(app: &tauri::AppHandle) {
-    crate::tray_panel::hide(app);
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
-}
-
-pub(crate) fn show_create_project(app: &tauri::AppHandle) {
-    show_main_window(app);
-    let _ = app.emit("tray-create-project", ());
+pub(crate) fn show_main_window(app: &tauri::AppHandle, navigation: Option<Value>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        window_idle::with_windows(&app, true, || {
+            if let Some(navigation) = navigation {
+                window_idle::set_navigation(&app, navigation);
+            }
+            let window = match app.get_webview_window(window_idle::MAIN) {
+                Some(window) => window,
+                None => match crate::recreate_main_window(&app) {
+                    Ok(window) => window,
+                    Err(error) => {
+                        eprintln!("main window restore failed: {error}");
+                        return;
+                    }
+                },
+            };
+            window_idle::cancel(&window);
+            crate::tray_panel::hide(&app);
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+            let _ = app.emit_to(window_idle::MAIN, "osp-tray-navigate", ());
+        });
+    });
 }
 
 fn ensure_tray(app: &tauri::AppHandle) -> Result<(), CommandError> {
@@ -127,7 +142,7 @@ fn ensure_tray(app: &tauri::AppHandle) -> Result<(), CommandError> {
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button, button_state: MouseButtonState::Up, position, .. } = event {
                 match button {
-                    MouseButton::Left => show_main_window(tray.app_handle()),
+                    MouseButton::Left => show_main_window(tray.app_handle(), None),
                     MouseButton::Right => crate::tray_panel::toggle(tray.app_handle().clone(), position),
                     MouseButton::Middle => {}
                 }

@@ -1,14 +1,13 @@
 //! Position and manage the tray popup independently of the main window.
 
-use std::sync::Mutex;
-
 use serde::Deserialize;
+use serde_json::json;
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
 };
 
-use crate::{app, error::CommandError};
+use crate::{app, error::CommandError, window_idle};
 
 pub(crate) const WINDOW_LABEL: &str = "tray-panel";
 const WIDTH: f64 = 400.0;
@@ -16,7 +15,7 @@ const HEIGHT: f64 = 360.0;
 
 pub(crate) fn hide(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
-        let _ = window.hide();
+        window_idle::hide(&window);
     }
 }
 
@@ -29,20 +28,20 @@ pub(crate) fn destroy(app: &AppHandle) {
 pub(crate) fn toggle(app: AppHandle, click: PhysicalPosition<f64>) {
     // WebView2 must be created off the synchronous tray callback. Serialize rapid clicks.
     tauri::async_runtime::spawn_blocking(move || {
-        static OPEN: Mutex<()> = Mutex::new(());
-        let Ok(_guard) = OPEN.lock() else { return };
-        if app.tray_by_id(app::TRAY_ID).is_none() {
-            return;
-        }
-        if toggle_window(&app, click).is_err() {
-            app::show_main_window(&app);
-        }
+        window_idle::with_windows(&app, false, || {
+            if app.tray_by_id(app::TRAY_ID).is_some() && toggle_window(&app, click).is_err() {
+                app::show_main_window(&app, None);
+            }
+        });
     });
 }
 
 fn toggle_window(app: &AppHandle, click: PhysicalPosition<f64>) -> tauri::Result<()> {
     let window = match app.get_webview_window(WINDOW_LABEL) {
-        Some(window) if window.is_visible()? => return window.hide(),
+        Some(window) if window.is_visible()? => {
+            window_idle::hide(&window);
+            return Ok(());
+        }
         Some(window) => window,
         None => {
             let window = WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::App("tray.html".into()))
@@ -59,12 +58,11 @@ fn toggle_window(app: &AppHandle, click: PhysicalPosition<f64>) -> tauri::Result
             let handle = window.clone();
             window.on_window_event(move |event| match event {
                 WindowEvent::Focused(false) => {
-                    let _ = handle.hide();
+                    window_idle::hide(&handle);
                 }
                 WindowEvent::CloseRequested { api, .. } => {
-                    // Keep the webview and its subscriptions ready for the next icon click.
                     api.prevent_close();
-                    let _ = handle.hide();
+                    window_idle::hide(&handle);
                 }
                 _ => {}
             });
@@ -80,6 +78,7 @@ fn toggle_window(app: &AppHandle, click: PhysicalPosition<f64>) -> tauri::Result
     }
     // The close-to-tray setting might have changed while WebView2 was being created.
     if app.tray_by_id(app::TRAY_ID).is_some() {
+        window_idle::cancel(&window);
         window.show()?;
         window.set_focus()?;
     } else {
@@ -120,6 +119,7 @@ pub(crate) enum TrayWindowAction {
     Hide,
     Show,
     CreateProject,
+    ProjectSettings,
     Quit,
 }
 
@@ -127,6 +127,7 @@ pub(crate) enum TrayWindowAction {
 pub(crate) fn tray_window_action(
     window: WebviewWindow,
     action: TrayWindowAction,
+    domain: Option<String>,
 ) -> Result<(), CommandError> {
     if window.label() != WINDOW_LABEL {
         return Err(CommandError::new("err.operationNotAllowed"));
@@ -134,8 +135,14 @@ pub(crate) fn tray_window_action(
     let app = window.app_handle();
     match action {
         TrayWindowAction::Hide => hide(app),
-        TrayWindowAction::Show => app::show_main_window(app),
-        TrayWindowAction::CreateProject => app::show_create_project(app),
+        TrayWindowAction::Show => app::show_main_window(app, None),
+        TrayWindowAction::CreateProject => app::show_main_window(app, Some(json!({ "kind": "create" }))),
+        TrayWindowAction::ProjectSettings => {
+            let domain = domain
+                .filter(|domain| !domain.is_empty())
+                .ok_or_else(|| CommandError::new("err.operationNotAllowed"))?;
+            app::show_main_window(app, Some(json!({ "kind": "settings", "domain": domain })));
+        }
         TrayWindowAction::Quit => app.exit(0),
     }
     Ok(())
