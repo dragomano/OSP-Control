@@ -53,36 +53,6 @@
   color: var(--muted);
   font-size: 11px;
 }
-.diagnostic-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px;
-}
-.diagnostic-counts > span {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 10px;
-  color: var(--muted);
-}
-.diagnostic-counts b {
-  font-size: 18px;
-  color: var(--text);
-}
-.diagnostic-filters {
-  border: 0;
-  padding: 0;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 24px;
-}
-.diagnostic-filters .active {
-  color: var(--accent);
-  border-color: var(--k-4d3b26);
-  background: var(--k-332a1e);
-}
 .diagnostic-group h3 {
   font-size: 13px;
   margin: 22px 0 12px;
@@ -109,15 +79,16 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 10px;
-  align-items: baseline;
+  align-items: center;
 }
 .diagnostic-check-title h4 {
   margin: 0;
   font-size: 12px;
 }
-.diagnostic-check-title > span {
-  color: var(--muted);
-  font-size: 10px;
+.diagnostic-status-badge {
+  padding-block: 2px;
+  font-size: 11px;
+  font-weight: 600;
 }
 .diagnostic-check p {
   font-size: 12px;
@@ -164,12 +135,15 @@
   font-size: 12px;
   line-height: 1.7;
 }
-.project-diagnostics :is(.error, .warning) > svg {
-  color: var(--accent);
+.diagnostic-status-icon {
+  color: var(--diagnostic-status-ink);
 }
-.project-diagnostics .ok > svg {
-  color: var(--text);
+.project-diagnostics [data-status="error"] {
+  --diagnostic-status-ink: var(--ui-error-ink, var(--lt-err-text, var(--color-error)));
 }
-.project-diagnostics .skipped > svg {
-  color: var(--muted);
+.project-diagnostics [data-status="warning"] {
+  --diagnostic-status-ink: var(--ui-warning-ink, var(--lt-warn-text, var(--color-warning)));
+}
+.project-diagnostics [data-status="ok"] {
+  --diagnostic-status-ink: var(--ui-success-ink, var(--lt-ok-text, var(--color-success)));
 }

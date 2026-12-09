@@ -34,13 +34,3 @@ export function taskDiagnostic(content: string | null, domain: string): Diagnost
     filePath: null,
   };
 }
-
-export function diagnosticCounts(checks: DiagnosticCheck[]): Record<DiagnosticStatus, number> {
-  return checks.reduce(
-    (counts, check) => {
-      counts[check.status]++;
-      return counts;
-    },
-    { ok: 0, warning: 0, error: 0, skipped: 0 },
-  );
-}

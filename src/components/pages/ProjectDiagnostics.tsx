@@ -1,7 +1,6 @@
 import {
   CheckCircle2,
   ChevronRight,
-  CircleHelp,
   FileText,
   Info,
   Play,
@@ -13,19 +12,25 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
 import { diagnoseProject, isDesktopApp, type OsPanelProject, openFileExternally } from '../../ospanel';
-import {
-  type DiagnosticStatus,
-  type DiagnosticTab,
-  diagnosticCounts,
-  type ProjectDiagnosticReport,
-} from '../../projectDiagnostics';
+import type { DiagnosticStatus, DiagnosticTab, ProjectDiagnosticReport } from '../../projectDiagnostics';
 import type { Notify } from '../shared';
-import { Button, EmptyState, Notice, Panel, Toolbar } from '../ui';
+import { Badge, Button, Notice, Panel, Toolbar } from '../ui';
 import { PathText } from '../widgets/PathText';
 import './projectDiagnostics.css';
 
-const ICONS = { ok: CheckCircle2, warning: TriangleAlert, error: XCircle, skipped: CircleHelp };
+const ICONS = { ok: CheckCircle2, warning: TriangleAlert, error: XCircle };
+const TONES = { ok: 'success', warning: 'warning', error: 'error', skipped: 'neutral' } as const;
 const GROUPS = ['configuration', 'runtime', 'network', 'files'] as const;
+
+function DiagnosticStatusBadge({ status }: { status: DiagnosticStatus }) {
+  const { t } = useI18n();
+  return (
+    <Badge tone={TONES[status]} solid className="diagnostic-status-badge">
+      {t(`diag.status.${status}`)}
+    </Badge>
+  );
+}
+
 export function ProjectDiagnostics({
   project,
   domain,
@@ -51,7 +56,6 @@ export function ProjectDiagnostics({
   const [report, setReport] = useState<ProjectDiagnosticReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [filter, setFilter] = useState<'all' | 'issues'>('all');
   const [checkedRevision, setCheckedRevision] = useState('');
   const request = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a domain or folder change invalidates pending requests and displayed results
@@ -75,19 +79,22 @@ export function ProjectDiagnostics({
       setReport(result);
       setCheckedRevision(revision);
     } catch (error) {
-      if (current === request.current) setError(errorText(t, error, 'workspace.failed'));
+      if (current === request.current) {
+        setReport(null);
+        setError(errorText(t, error, 'workspace.failed'));
+      }
     } finally {
       if (current === request.current) setBusy(false);
     }
   };
-  const counts = diagnosticCounts(report?.checks ?? []);
-  const status: DiagnosticStatus = counts.error
+  const issues = (report?.checks ?? []).filter(
+    (check) => check.status === 'error' || check.status === 'warning',
+  );
+  const status = issues.some((check) => check.status === 'error')
     ? 'error'
-    : counts.warning
+    : issues.length
       ? 'warning'
-      : counts.skipped
-        ? 'skipped'
-        : 'ok';
+      : 'ok';
   const StatusIcon = ICONS[status];
   return (
     <div className="project-diagnostics">
@@ -130,8 +137,8 @@ export function ProjectDiagnostics({
       )}
       {report ? (
         <>
-          <Panel className={`workspace-card diagnostic-summary ${status}`} role="status">
-            <StatusIcon size={25} />
+          <Panel className="workspace-card diagnostic-summary" data-status={status} role="status">
+            <StatusIcon className="diagnostic-status-icon" size={25} aria-hidden="true" />
             <div>
               <strong>{t(`diag.summary.${status}`)}</strong>
               <span className="diagnostic-time">
@@ -144,55 +151,24 @@ export function ProjectDiagnostics({
                 })}
               </span>
             </div>
-            <div className="diagnostic-counts">
-              {(['error', 'warning', 'ok', 'skipped'] as const).map((status) => (
-                <span key={status} className={status}>
-                  <b>{counts[status]}</b>
-                  {t(`diag.status.${status}`)}
-                </span>
-              ))}
-            </div>
+            {status === 'ok' && <DiagnosticStatusBadge status="ok" />}
           </Panel>
-          <fieldset className="diagnostic-filters" aria-label={t('diag.filter')}>
-            <Button
-              selected={Boolean(filter === 'all')}
-              type="button"
-              className={`secondary-button${filter === 'all' ? ' active' : ''}`}
-              aria-pressed={filter === 'all'}
-              onClick={() => setFilter('all')}
-            >
-              {t('diag.all')}
-            </Button>
-            <Button
-              selected={Boolean(filter === 'issues')}
-              type="button"
-              className={`secondary-button${filter === 'issues' ? ' active' : ''}`}
-              aria-pressed={filter === 'issues'}
-              onClick={() => setFilter('issues')}
-            >
-              {t('diag.issues')}
-            </Button>
-          </fieldset>
           {GROUPS.map((group) => {
-            const checks = report.checks.filter(
-              (check) =>
-                check.group === group &&
-                (filter === 'all' || check.status === 'error' || check.status === 'warning'),
-            );
+            const checks = issues.filter((check) => check.group === group);
             return (
               checks.length > 0 && (
                 <section key={group} className="diagnostic-group">
                   <h3>{t(`diag.group.${group}`)}</h3>
                   <Panel className="workspace-card">
                     {checks.map((check) => {
-                      const Icon = ICONS[check.status];
+                      const Icon = check.status === 'error' ? XCircle : TriangleAlert;
                       return (
-                        <article className={`diagnostic-check ${check.status}`} key={check.id}>
-                          <Icon size={19} aria-hidden="true" />
+                        <article className="diagnostic-check" data-status={check.status} key={check.id}>
+                          <Icon className="diagnostic-status-icon" size={19} aria-hidden="true" />
                           <div className="diagnostic-check-content">
                             <div className="diagnostic-check-title">
                               <h4>{t(check.title, check.params)}</h4>
-                              <span>{t(`diag.status.${check.status}`)}</span>
+                              <DiagnosticStatusBadge status={check.status} />
                             </div>
                             <p>{t(check.message, check.params)}</p>
                             {check.hint && <p className="diagnostic-hint">{t(check.hint, check.params)}</p>}
@@ -260,14 +236,11 @@ export function ProjectDiagnostics({
               )
             );
           })}
-          {filter === 'issues' && !counts.warning && !counts.error && (
-            <EmptyState className="empty-note">{t('diag.noIssues')}</EmptyState>
-          )}
         </>
       ) : (
         !busy && (
           <Panel className="workspace-card diagnostic-empty">
-            <CheckCircle2 size={30} />
+            <DiagnosticStatusBadge status="skipped" />
             <p>
               <PathText text={t('diag.empty')} />
             </p>

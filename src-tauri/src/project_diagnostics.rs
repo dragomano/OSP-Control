@@ -4,13 +4,13 @@ use crate::{
     panel_api::{api_json, dat_field, dat_node_map, dat_string_value, parse_osp_json, services_from_json},
     paths::{external_path, is_valid_module_name, normalize_project_domain, resolve_installation},
     project_workspace::{child, parse, read},
+    projects::node_options,
 };
 use serde::Serialize;
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Read, Seek, SeekFrom},
     net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs},
     path::{Path, PathBuf},
     sync::mpsc,
@@ -212,64 +212,18 @@ fn resolve(domain: &str) -> Option<Vec<IpAddr>> {
     });
     receive.recv_timeout(Duration::from_secs(2)).ok().flatten()
 }
-fn log_check(root: &Path, domain: &str) -> Check {
-    let mut result = check("log", "files", "log", "skipped", "missing", "", None);
-    let load = || -> Result<Option<(PathBuf, String)>, CommandError> {
-        let logs = child(&child(root, "logs")?, "domains")?;
-        if !logs.exists() {
-            return Ok(None);
-        }
-        let path = child(&logs, &format!("{domain}_error.log"))?;
-        if !path.exists() {
-            return Ok(None);
-        }
-        let mut file = fs::File::open(&path)?;
-        let size = file.metadata()?.len();
-        let offset = size.saturating_sub(65536);
-        file.seek(SeekFrom::Start(offset))?;
-        let mut bytes = Vec::new();
-        file.take(65536).read_to_end(&mut bytes)?;
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        Ok(Some((path, text)))
-    };
-    match load() {
-        Ok(Some((path, text))) => {
-            let errors: Vec<_> = text
-                .lines()
-                .rev()
-                .filter(|line| {
-                    let line = line.to_lowercase();
-                    [
-                        "[error]",
-                        ":error]",
-                        "[crit]",
-                        "[alert]",
-                        "[emerg]",
-                        "fatal error",
-                        "uncaught",
-                        "\"level\":\"error\"",
-                        "\"level\": \"error\"",
-                    ]
-                    .iter()
-                    .any(|marker| line.contains(marker))
-                })
-                .take(3)
-                .map(|line| line.chars().take(500).collect::<String>())
-                .collect();
-            result.status = if errors.is_empty() { "ok" } else { "warning" }.into();
-            result.message = format!("diag.log.{}", if errors.is_empty() { "ok" } else { "errors" });
-            result.hint = (!errors.is_empty()).then(|| "diag.hint.log".into());
-            result.evidence = errors.into_iter().rev().collect::<Vec<_>>().join("\n");
-            result.file_path = Some(external_path(&path).to_string_lossy().into_owned());
-        }
-        Err(_) => {
-            result.status = "warning".into();
-            result.message = "diag.log.unreadable".into();
-            result.hint = Some("diag.hint.log".into());
-        }
-        _ => {}
-    }
-    result
+fn error_log(root: &Path, domain: &str) -> Option<String> {
+    let logs = child(&child(root, "logs").ok()?, "domains").ok()?;
+    let path = child(&logs, &format!("{domain}_error.log")).ok()?;
+    path.is_file().then(|| external_path(&path).to_string_lossy().into_owned())
+}
+
+fn disabled_engine(value: &str) -> bool {
+    matches!(value, "" | "auto" | "off" | "-")
+}
+
+fn valid_port(value: &str) -> Option<u16> {
+    value.parse().ok().filter(|port| *port > 0)
 }
 
 #[cfg(test)]
@@ -343,7 +297,7 @@ mod tests {
         ])
     }
     fn status<'a>(report: &'a Report, id: &str) -> &'a str {
-        &report.checks.iter().find(|check| check.id == id).unwrap().status
+        &report.checks.iter().find(|check| check.id == id).unwrap_or_else(|| panic!("{id}")).status
     }
     fn snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
         let mut result = BTreeMap::new();
@@ -401,7 +355,6 @@ mod tests {
                 }
             }
         }
-        calls.borrow_mut().clear();
         let report = inspect(
             &f.0,
             "shop.test",
@@ -409,20 +362,18 @@ mod tests {
             &f.dir(),
             Some(&projects),
             Some(&modules),
-            |_| None,
-            |ip, port| {
-                calls.borrow_mut().push((ip.to_string(), port));
-                false
-            },
+            |_| panic!("domain without live state"),
+            |_, _| panic!("domain without live state"),
         )
         .unwrap();
         assert_eq!(report.domain, "api.shop.test");
         assert_eq!(status(&report, "webRoot"), "ok");
         assert_eq!(status(&report, "project"), "skipped");
-        assert_eq!(calls.borrow()[0], ("127.0.2.2".into(), 8080));
+        assert_eq!(status(&report, "http"), "skipped");
     }
+
     #[test]
-    fn reports_missing_paths_modules_invalid_ports_menu_and_historical_errors() {
+    fn reports_missing_paths_modules_invalid_ports_and_menu_without_historical_errors() {
         let f = Fixture::new();
         f.write(
             &f.source()
@@ -436,21 +387,130 @@ mod tests {
         fs::write(f.0.join("home/shared/.osp/menu.ini"), "[broken\n").unwrap();
         fs::write(f.0.join("logs/domains/shop.test_error.log"), "[2001-01-01] [php:error] example failure\n")
             .unwrap();
-        fs::write(f.0.join("logs/domains/api.shop.test_error.log"), "other domain secret\n").unwrap();
         let report =
-            inspect(&f.0, "shop.test", "shop.test", &f.dir(), None, None, |_| None, |_, _| false).unwrap();
-        for id in ["settings", "webRoot", "module:PHP-9.9", "http", "tls_cert_file", "menu"] {
+            inspect(&f.0, "shop.test", "shop.test", &f.dir(), None, None, |_| panic!(), |_, _| panic!())
+                .unwrap();
+        for id in ["settings", "webRoot", "module:PHP-9.9", "tls_cert_file", "menu"] {
             assert_eq!(status(&report, id), "error", "{id}");
         }
+        assert_eq!(status(&report, "http"), "skipped");
         assert_eq!(status(&report, "api"), "warning");
-        assert_eq!(status(&report, "log"), "warning");
-        let log = report.checks.iter().find(|check| check.id == "log").unwrap();
-        assert!(log.evidence.contains("2001"));
-        assert!(!log.evidence.contains("secret"));
+        assert!(report.checks.iter().all(|check| check.id != "log" && !check.evidence.contains("2001")));
     }
+
+    #[test]
+    fn checks_inherited_and_explicit_node_versions_against_the_nvm_inventory() {
+        let f = Fixture::new();
+        let nvm = f.0.join("addons/NVM");
+        for version in ["v24.10.0", "v22.1.0"] {
+            fs::create_dir_all(nvm.join(version)).unwrap();
+        }
+        fs::write(nvm.join("nvm.exe"), []).unwrap();
+        fs::write(nvm.join("v24.10.0/node.exe"), []).unwrap();
+        fs::write(
+            f.0.join("system/program.dat"),
+            tree(vec![("projects", tree(vec![("node_engine", scalar("Node-24.10.0"))]))]).to_string(),
+        )
+        .unwrap();
+        let source = f.source().replace("[shop.test]", "[shop.test]\nenvironment = System");
+        let projects = f.projects();
+        for (setting, version, expected) in [
+            ("auto", "Node-24.10.0", "ok"),
+            ("Node-24.10.0", "Node-24.10.0", "ok"),
+            ("Node-22.1.0", "Node-22.1.0", "error"),
+        ] {
+            f.write(&source.replace("[shop.test]", &format!("[shop.test]\nnode_engine = {setting}")));
+            let report = inspect(
+                &f.0,
+                "shop.test",
+                "shop.test",
+                &f.dir(),
+                Some(&projects),
+                Some(&modules()),
+                |_| Some(vec!["127.0.2.1".parse().unwrap()]),
+                |_, _| true,
+            )
+            .unwrap();
+            assert_eq!(status(&report, &format!("module:{version}")), expected);
+            assert_eq!(status(&report, "applied"), "ok");
+            assert!(report.checks.iter().all(|check| check.id != "module:System"));
+        }
+    }
+
+    #[test]
+    fn skips_runtime_checks_and_inactive_settings_for_a_disabled_project() {
+        let f = Fixture::new();
+        f.write(&f.source().replace(
+            "[shop.test]",
+            "[shop.test]\nproject_enabled = off\ntls_enabled = off\nhttps_port = 0\nbackend_port = 0\nnode_engine = off",
+        ));
+        let report = inspect(
+            &f.0,
+            "shop.test",
+            "shop.test",
+            &f.dir(),
+            Some(&f.projects()),
+            Some(&modules()),
+            |_| panic!("disabled domain"),
+            |_, _| panic!("disabled domain"),
+        )
+        .unwrap();
+        for id in ["project", "module:PHP-8.3", "http", "https", "backend"] {
+            assert_eq!(status(&report, id), "skipped", "{id}");
+        }
+        assert_eq!(status(&report, "settings"), "ok");
+        assert!(report.checks.iter().all(|check| check.id != "module:off"));
+    }
+
+    #[test]
+    fn uses_all_bindings_and_reports_failed_connections_for_a_live_project() {
+        let f = Fixture::new();
+        f.write(&f.source().replace("bind_ip = 127.0.2.1", "bind_ip = 127.0.2.1 127.0.2.2"));
+        for succeeds in [false, true] {
+            let report = inspect(
+                &f.0,
+                "shop.test",
+                "shop.test",
+                &f.dir(),
+                Some(&f.projects()),
+                Some(&modules()),
+                |_| Some(vec!["127.0.2.2".parse().unwrap()]),
+                |ip, port| succeeds && ip == "127.0.2.2" && port == 80,
+            )
+            .unwrap();
+            assert_eq!(status(&report, "dns"), "ok");
+            assert_eq!(status(&report, "http"), if succeeds { "ok" } else { "warning" });
+        }
+    }
+
+    #[test]
+    fn links_the_domain_log_only_on_a_reported_project_error() {
+        let f = Fixture::new();
+        fs::write(f.0.join("logs/domains/shop.test_error.log"), "synthetic error details\n").unwrap();
+        let mut projects = f.projects();
+        let fields = projects["_children"][0]["value"]["_children"].as_array_mut().unwrap();
+        fields.iter_mut().find(|field| field["key"] == "defected").unwrap()["value"] = scalar(true);
+        let report = inspect(
+            &f.0,
+            "shop.test",
+            "shop.test",
+            &f.dir(),
+            Some(&projects),
+            Some(&modules()),
+            |_| panic!("project with a reported error"),
+            |_, _| panic!("project with a reported error"),
+        )
+        .unwrap();
+        let project = report.checks.iter().find(|check| check.id == "project").unwrap();
+        assert_eq!(project.status, "error");
+        assert!(project.file_path.as_deref().is_some_and(|path| path.ends_with("shop.test_error.log")));
+        assert!(project.evidence.is_empty());
+    }
+
     #[test]
     fn detects_pending_settings_and_never_guesses_an_auto_ip_when_offline() {
         let f = Fixture::new();
+        fs::create_dir(f.0.join("modules/Apache")).unwrap();
         f.write(
             &f.source()
                 .replace("bind_ip = 127.0.2.1", "bind_ip = auto")
@@ -466,7 +526,7 @@ mod tests {
             &f.dir(),
             Some(&projects),
             None,
-            |_| Some(vec!["127.0.0.1".parse().unwrap()]),
+            |_| panic!("settings pending"),
             |_, _| panic!("unresolved endpoints must not be probed"),
         )
         .unwrap();
@@ -479,7 +539,7 @@ mod tests {
             &f.dir(),
             None,
             None,
-            |_| None,
+            |_| panic!("offline"),
             |_, _| panic!("must not fall back to localhost"),
         )
         .unwrap();
@@ -571,15 +631,27 @@ mod tests {
     fn installed_project_diagnostics_are_read_only() {
         let root = fs::canonicalize(std::env::var("OSP_CONTROL_DIAGNOSTIC_ROOT").unwrap()).unwrap();
         let domain = std::env::var("OSP_CONTROL_DIAGNOSTIC_DOMAIN").unwrap();
-        let projects = api_json(&root, "/getprojects").unwrap();
-        let modules = api_json(&root, "/getmodules").unwrap();
-        let dir = field(project_node(Some(&projects), &domain), "base_dir");
-        let before = fs::read(Path::new(&dir).join(".osp/project.ini")).unwrap();
+        let projects = api_json(&root, "/getprojects");
+        let modules = api_json(&root, "/getmodules");
+        let mut dir = field(project_node(projects.as_ref(), &domain), "base_dir");
+        if dir.is_empty() {
+            dir = root
+                .join("home")
+                .join(normalize_project_domain(&domain).unwrap())
+                .to_string_lossy()
+                .into_owned();
+        }
+        let ini = Path::new(&dir).join(".osp/project.ini");
+        let before = fs::read(&ini).unwrap();
         let report =
-            inspect(&root, &domain, &domain, &dir, Some(&projects), Some(&modules), resolve, tcp).unwrap();
+            inspect(&root, &domain, &domain, &dir, projects.as_ref(), modules.as_ref(), resolve, tcp)
+                .unwrap();
         assert_eq!(status(&report, "config"), "ok");
-        assert_eq!(before, fs::read(Path::new(&dir).join(".osp/project.ini")).unwrap());
-        assert!(report.checks.len() > 10);
+        assert_eq!(before, fs::read(ini).unwrap());
+        let node = crate::node_package_manager::effective_engine(&root, Path::new(&dir), &domain).unwrap();
+        if node_options(&root).1.contains(&node) {
+            assert_eq!(status(&report, &format!("module:{node}")), "ok");
+        }
     }
 }
 
@@ -637,6 +709,29 @@ fn inspect(
         return Ok(Report { domain, checked_at: now(), checks });
     }
     let settings = &sections.as_ref().unwrap()[&domain];
+    let global = globals(root);
+    let defaults = global.as_ref().and_then(|json| dat_field(json, "projects"));
+    let live = project_node(projects, &domain);
+    let value = |key: &str, fallback: &str| {
+        settings
+            .get(key)
+            .filter(|v| !v.is_empty() && v.as_str() != "auto")
+            .cloned()
+            .or_else(|| {
+                let global = field(defaults, key);
+                if !global.is_empty() && global != "auto" {
+                    Some(global)
+                } else {
+                    let runtime = field(live, key);
+                    (!runtime.is_empty() && runtime != "auto").then_some(runtime)
+                }
+            })
+            .unwrap_or_else(|| fallback.into())
+    };
+    let http = value("http_engine", "");
+    let has_web = ["Apache", "Nginx", "Caddy"].contains(&http.as_str());
+    let tls_enabled = has_web && value("tls_enabled", "on") == "on";
+    let backend_enabled = has_web && value("backend_enabled", "off") == "on";
     let invalid_keys: Vec<_> = settings
         .iter()
         .filter(|(key, value)| {
@@ -644,16 +739,20 @@ fn inspect(
                 return false;
             }
             match key.as_str() {
-                "http_port" | "https_port" | "backend_port" => {
-                    value.parse::<u16>().ok().filter(|port| *port > 0).is_none()
-                }
+                "http_port" => has_web && valid_port(value).is_none(),
+                "https_port" => tls_enabled && valid_port(value).is_none(),
+                "backend_port" => backend_enabled && valid_port(value).is_none(),
                 "project_enabled" | "tls_enabled" | "backend_enabled" | "http2_enabled" => {
                     !["on", "off"].contains(&value.as_str())
                 }
                 "bind_ip" => !value.split_whitespace().all(|ip| ip.parse::<IpAddr>().is_ok()),
-                "http_engine" => !["Apache", "Nginx", "Caddy"].contains(&value.as_str()),
-                "php_engine" => !value.starts_with("PHP-") || !is_valid_module_name(value),
-                "node_engine" => !value.starts_with("Node-") || !is_valid_module_name(value),
+                "http_engine" => !disabled_engine(value) && !has_web,
+                "php_engine" => {
+                    !disabled_engine(value) && (!value.starts_with("PHP-") || !is_valid_module_name(value))
+                }
+                "node_engine" => {
+                    !disabled_engine(value) && (!value.starts_with("Node-") || !is_valid_module_name(value))
+                }
                 "server_aliases" => value.split_whitespace().any(|alias| {
                     let alias = alias.replace("{host}", &domain);
                     let plain = alias.strip_prefix("*.").unwrap_or(&alias);
@@ -673,53 +772,25 @@ fn inspect(
         invalid_keys.join(", "),
         Some("web"),
     ));
-    let global = globals(root);
-    let defaults = global.as_ref().and_then(|json| dat_field(json, "projects"));
-    let live = project_node(projects, &domain);
-    let value = |key: &str, fallback: &str| {
-        settings
-            .get(key)
-            .filter(|v| !v.is_empty() && v.as_str() != "auto")
-            .cloned()
-            .or_else(|| {
-                let global = field(defaults, key);
-                if !global.is_empty() && global != "auto" {
-                    Some(global)
-                } else {
-                    let runtime = field(live, key);
-                    (!runtime.is_empty()).then_some(runtime)
-                }
-            })
-            .unwrap_or_else(|| fallback.into())
+    let enabled = value("project_enabled", "on") == "on";
+    let live_enabled = field(live, "project_enabled");
+    let defected = field(live, "defected") == "on" || field(live, "superdefect") == "on";
+    let (severity, outcome) = if !enabled {
+        ("skipped", "disabled")
+    } else if defected {
+        ("error", "error")
+    } else if live_enabled == "off" {
+        ("warning", "disabled")
+    } else if live_enabled == "on" {
+        ("ok", "ok")
+    } else {
+        ("skipped", "unknown")
     };
-    let enabled = value("project_enabled", "on") != "off";
-    checks.push(check(
-        "project",
-        "runtime",
-        "project",
-        if !enabled {
-            "warning"
-        } else if live.is_none() {
-            "skipped"
-        } else if field(live, "defected") == "on" || field(live, "superdefect") == "on" {
-            "error"
-        } else if field(live, "project_enabled") == "off" {
-            "warning"
-        } else {
-            "ok"
-        },
-        if !enabled || field(live, "project_enabled") == "off" {
-            "disabled"
-        } else if live.is_none() {
-            "unknown"
-        } else if field(live, "defected") == "on" || field(live, "superdefect") == "on" {
-            "error"
-        } else {
-            "ok"
-        },
-        "",
-        Some("domains"),
-    ));
+    let mut project = check("project", "runtime", "project", severity, outcome, "", Some("domains"));
+    if severity == "error" {
+        project.file_path = error_log(root, &domain);
+    }
+    checks.push(project);
     let project_root = value("project_root", "{base_dir}");
     let expanded_root =
         expand(&project_root, root, &dir, &domain, "{base_dir}").unwrap_or(project_root.clone());
@@ -733,6 +804,7 @@ fn inspect(
         "webRoot",
         true,
     ));
+    let mut pending = false;
     if let Some(live) = live {
         let changed: Vec<_> = [
             "http_engine",
@@ -750,20 +822,29 @@ fn inspect(
         ]
         .into_iter()
         .filter(|key| {
+            if matches!(*key, "backend_ip" | "backend_port") && !backend_enabled
+                || *key == "https_port" && !tls_enabled
+            {
+                return false;
+            }
             let Some(saved) = settings.get(*key).filter(|v| !v.is_empty() && v.as_str() != "auto") else {
                 return false;
             };
             let runtime = field(Some(live), key);
-            let saved = expand(saved, root, &dir, &domain, &expanded_root).unwrap_or(saved.clone());
+            let Some(saved) = expand(saved, root, &dir, &domain, &expanded_root) else { return false };
+            if runtime.is_empty() || runtime == "auto" {
+                return false;
+            }
             !saved.replace('\\', "/").eq_ignore_ascii_case(&runtime.replace('\\', "/"))
         })
         .collect();
+        pending = !changed.is_empty();
         checks.push(check(
             "applied",
             "configuration",
             "applied",
-            if changed.is_empty() { "ok" } else { "warning" },
-            if changed.is_empty() { "ok" } else { "pending" },
+            if pending { "warning" } else { "ok" },
+            if pending { "pending" } else { "ok" },
             changed.join(", "),
             None,
         ));
@@ -771,23 +852,56 @@ fn inspect(
         checks.push(check("applied", "configuration", "applied", "skipped", "unknown", "", None));
     }
     let services = modules.map(services_from_json).unwrap_or_default();
-    let http = value("http_engine", "");
-    let mut required = vec![http.clone(), value("php_engine", ""), value("node_engine", "")];
-    required.extend(value("environment", "").split_whitespace().map(str::to_string));
-    required.sort();
+    let php = value("php_engine", "");
+    let node = value("node_engine", "");
+    let environment = value("environment", "");
+    let mut required: Vec<_> = [
+        has_web.then_some(http.as_str()),
+        php.starts_with("PHP-").then_some(&php),
+        node.starts_with("Node-").then_some(&node),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(environment.split_whitespace().filter(|name| !name.eq_ignore_ascii_case("System")))
+    .filter(|name| !disabled_engine(name) && is_valid_module_name(name))
+    .collect();
+    required.sort_unstable();
     required.dedup();
-    for module in required.into_iter().filter(|name| !name.is_empty() && name != "auto") {
-        let safe = is_valid_module_name(&module);
-        let installed = safe && child(&child(root, "modules")?, &module).is_ok_and(|path| path.is_dir());
-        let addon = safe && child(&child(root, "addons")?, &module).is_ok_and(|path| path.is_dir());
+    let installed_node =
+        if required.iter().any(|name| name.starts_with("Node-")) { node_options(root).1 } else { Vec::new() };
+    let mut web_unavailable = false;
+    for module in required {
+        if module.starts_with("Node-") {
+            let (severity, outcome) = if installed_node.iter().any(|name| name == module) {
+                ("ok", "ok")
+            } else {
+                ("error", "missing")
+            };
+            let mut result = check(
+                &format!("module:{module}"),
+                "runtime",
+                "node",
+                severity,
+                outcome,
+                "",
+                Some("environment"),
+            );
+            result.params.insert("name".into(), module.into());
+            checks.push(result);
+            continue;
+        }
+        let installed = child(&child(root, "modules")?, module).is_ok_and(|path| path.is_dir());
+        let addon = child(&child(root, "addons")?, module).is_ok_and(|path| path.is_dir());
         let status = services
             .iter()
-            .find(|service| service.name.eq_ignore_ascii_case(&module))
+            .find(|service| service.name.eq_ignore_ascii_case(module))
             .map(|service| service.status.as_str());
         let (severity, outcome) = if !installed && !addon {
             ("error", "missing")
         } else if addon {
             ("ok", "addon")
+        } else if !enabled {
+            ("skipped", "unknown")
         } else {
             match status {
                 Some("running") => ("ok", "ok"),
@@ -796,6 +910,9 @@ fn inspect(
                 _ => ("skipped", "unknown"),
             }
         };
+        if module == http {
+            web_unavailable = matches!(severity, "error" | "warning");
+        }
         let mut result = check(
             &format!("module:{module}"),
             "runtime",
@@ -805,9 +922,10 @@ fn inspect(
             "",
             Some("environment"),
         );
-        result.params.insert("name".into(), module);
+        result.params.insert("name".into(), module.into());
         checks.push(result);
     }
+    let web_ready = has_web && !web_unavailable && enabled && live_enabled == "on" && !defected && !pending;
     let ip_text = value("bind_ip", "auto");
     let dip = field(live, "dip");
     let ips: Vec<IpAddr> = if ip_text == "auto" {
@@ -815,50 +933,47 @@ fn inspect(
     } else {
         ip_text.split_whitespace().filter_map(|s| s.parse().ok()).collect()
     };
-    let addresses = dns(&domain);
-    let mut dns_check = match addresses.filter(|ips| !ips.is_empty()) {
-        Some(addresses) => {
-            let mismatch =
-                !ips.is_empty() && !ips.iter().any(|ip| ip.is_unspecified() || addresses.contains(ip));
-            check(
-                "dns",
-                "network",
-                "dns",
-                if mismatch { "warning" } else { "ok" },
-                if mismatch { "mismatch" } else { "ok" },
-                addresses.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "),
-                None,
-            )
-        }
-        None => check("dns", "network", "dns", "warning", "failed", "", None),
-    };
-    dns_check.params.insert("domain".into(), domain.clone());
-    checks.push(dns_check);
-    for (id, port, active) in [
-        ("http", value("http_port", "80"), !http.is_empty() && enabled),
-        (
-            "https",
-            value("https_port", "443"),
-            !http.is_empty() && enabled && value("tls_enabled", "on") != "off",
-        ),
-        ("backend", value("backend_port", ""), enabled && value("backend_enabled", "off") == "on"),
-    ] {
-        let target = if id == "backend" {
-            value("backend_ip", "127.0.0.1").parse::<IpAddr>().ok()
-        } else {
-            ips.first().copied()
+    if web_ready {
+        let mut dns_check = match dns(&domain).filter(|ips| !ips.is_empty()) {
+            Some(addresses) => {
+                let mismatch =
+                    !ips.is_empty() && !ips.iter().any(|ip| ip.is_unspecified() || addresses.contains(ip));
+                check(
+                    "dns",
+                    "network",
+                    "dns",
+                    if mismatch { "warning" } else { "ok" },
+                    if mismatch { "mismatch" } else { "ok" },
+                    addresses.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "),
+                    None,
+                )
+            }
+            None => check("dns", "network", "dns", "warning", "failed", "", None),
         };
-        let endpoint = target.zip(port.parse::<u16>().ok().filter(|p| *p > 0));
-        let (severity, outcome) = if !active {
+        dns_check.params.insert("domain".into(), domain.clone());
+        checks.push(dns_check);
+    }
+    let backend_ip = value("backend_ip", "127.0.0.1").parse::<IpAddr>().ok();
+    for (id, port_key, fallback, configured) in [
+        ("http", "http_port", "80", has_web),
+        ("https", "https_port", "443", tls_enabled),
+        ("backend", "backend_port", "", backend_enabled),
+    ] {
+        let targets = if id == "backend" { backend_ip.as_slice() } else { ips.as_slice() };
+        let port = valid_port(&value(port_key, fallback));
+        let endpoints: Vec<_> = targets.iter().filter_map(|&ip| Some(SocketAddr::new(ip, port?))).collect();
+        let (severity, outcome) = if !configured || !enabled {
             ("skipped", "off")
-        } else if port.parse::<u16>().ok().filter(|port| *port > 0).is_none()
-            || (id == "backend" && target.is_none())
-        {
-            ("error", "invalid")
-        } else if let Some((ip, port)) = endpoint {
-            if connect(&ip.to_string(), port) { ("ok", "ok") } else { ("warning", "failed") }
-        } else {
+        } else if invalid_keys.contains(&port_key) {
             ("skipped", "unknown")
+        } else if port.is_none() || (id == "backend" && backend_ip.is_none()) {
+            ("error", "invalid")
+        } else if !web_ready || endpoints.is_empty() {
+            ("skipped", "unknown")
+        } else if endpoints.iter().any(|endpoint| connect(&endpoint.ip().to_string(), endpoint.port())) {
+            ("ok", "ok")
+        } else {
+            ("warning", "failed")
         };
         checks.push(check(
             id,
@@ -866,17 +981,16 @@ fn inspect(
             "connection",
             severity,
             outcome,
-            endpoint.map(|(ip, port)| format!("{ip}:{port}")).unwrap_or_default(),
+            endpoints.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "),
             Some("web"),
         ));
         checks.last_mut().unwrap().title = format!("diag.title.{id}");
     }
-    for (key, title) in [
-        ("tls_cert_file", "diag.title.tlsCertFile"),
-        ("tls_key_file", "diag.title.tlsKeyFile"),
-    ] {
+    for (key, title) in
+        [("tls_cert_file", "diag.title.tlsCertFile"), ("tls_key_file", "diag.title.tlsKeyFile")]
+    {
         let path = value(key, "auto");
-        if value("tls_enabled", "on") == "off" || ["", "auto", "acme"].contains(&path.as_str()) {
+        if !tls_enabled || ["", "auto", "acme"].contains(&path.as_str()) {
             let mut result = check(key, "files", "tlsFile", "skipped", "managed", "", Some("web"));
             result.title = title.into();
             checks.push(result);
@@ -898,7 +1012,7 @@ fn inspect(
         Ok(None) => check("menu", "configuration", "menu", "skipped", "missing", "", Some("menu")),
         Err(_) => check("menu", "configuration", "menu", "warning", "unreadable", "", Some("menu")),
     });
-    if ["Apache", "Nginx", "Caddy"].contains(&http.as_str()) {
+    if has_web {
         let conf = child(&osp, &http.to_lowercase()).and_then(|dir| child(&dir, &format!("{domain}.conf")));
         let content =
             conf.as_ref().map_err(|_| CommandError::new("err.accessDenied")).and_then(|path| read(path));
@@ -932,7 +1046,6 @@ fn inspect(
             ),
         });
     }
-    checks.push(log_check(root, &domain));
     Ok(Report { domain, checked_at: now(), checks })
 }
 fn now() -> u64 {

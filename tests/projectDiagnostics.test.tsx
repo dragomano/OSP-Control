@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProjectDiagnostics } from '../src/components/pages/ProjectDiagnostics';
 import { embeddedDict, I18nContext, makeTranslator } from '../src/i18n';
 import type { OsPanelProject } from '../src/ospanel';
-import { diagnosticCounts, type ProjectDiagnosticReport, taskDiagnostic } from '../src/projectDiagnostics';
+import { type ProjectDiagnosticReport, taskDiagnostic } from '../src/projectDiagnostics';
 
 const mocks = vi.hoisted(() => ({ diagnoseProject: vi.fn(), openFileExternally: vi.fn() }));
 vi.mock('../src/ospanel', async (original) => ({
@@ -59,6 +59,18 @@ const report: ProjectDiagnosticReport = {
       tab: 'web',
       filePath: null,
     },
+    {
+      id: 'dns',
+      group: 'network',
+      status: 'warning',
+      title: 'diag.title.dns',
+      message: 'diag.dns.mismatch',
+      hint: 'diag.hint.dns',
+      params: {},
+      evidence: '',
+      tab: null,
+      filePath: null,
+    },
   ],
 };
 const defaults = {
@@ -83,14 +95,15 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe('project diagnostics', () => {
-  it('shows scoped results and repair guidance, filters issues and navigates without changing settings', async () => {
+  it('shows only actionable results with repair guidance and navigates without changing settings', async () => {
     render(view());
+    expect(screen.getByText(t('diag.status.skipped'))).toHaveClass('badge-neutral');
     fireEvent.click(screen.getByRole('button', { name: t('diag.run') }));
     expect(await screen.findByText(t('diag.summary.error'))).toBeInTheDocument();
+    expect(screen.getByText(t('diag.status.error'))).toHaveClass('badge-error');
+    expect(screen.getByText(t('diag.status.warning'))).toHaveClass('badge-warning');
     expect(mocks.diagnoseProject).toHaveBeenCalledWith(project, 'shop.test');
     expect(screen.getByText(t('diag.hint.webRoot'))).toBeInTheDocument();
-    expect(screen.getByText(t('diag.connection.unknown'))).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: t('diag.issues') }));
     expect(screen.queryByText(t('diag.api.ok'))).not.toBeInTheDocument();
     expect(screen.queryByText(t('diag.connection.unknown'))).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open: Web server' }));
@@ -119,18 +132,20 @@ describe('project diagnostics', () => {
     expect(mocks.diagnoseProject).toHaveBeenCalledTimes(2);
   });
 
-  it('shows failed requests and keeps unknown checks distinct from successful checks', async () => {
-    mocks.diagnoseProject.mockRejectedValueOnce(new Error('err.accessDenied'));
+  it('summarizes reports without actionable results and clears them if a retry fails', async () => {
+    mocks.diagnoseProject.mockResolvedValueOnce({
+      ...report,
+      checks: report.checks.filter((check) => check.status === 'ok' || check.status === 'skipped'),
+    });
     render(view());
     fireEvent.click(screen.getByRole('button', { name: t('diag.run') }));
+    await screen.findByText(t('diag.summary.ok'));
+    expect(screen.getByText(t('diag.status.ok'))).toHaveClass('badge-success');
+    expect(screen.queryByText(t('diag.connection.unknown'))).not.toBeInTheDocument();
+    mocks.diagnoseProject.mockRejectedValueOnce(new Error('err.accessDenied'));
+    fireEvent.click(screen.getByRole('button', { name: t('diag.rerun') }));
     await screen.findByRole('alert');
     expect(screen.queryByText(t('diag.summary.ok'))).not.toBeInTheDocument();
-    mocks.diagnoseProject.mockResolvedValue({
-      ...report,
-      checks: report.checks.filter((check) => check.status !== 'error'),
-    });
-    fireEvent.click(screen.getByRole('button', { name: t('diag.run') }));
-    await screen.findByText(t('diag.summary.skipped'));
   });
 
   it('explains saved-state checks and prevents probing a domain not yet saved', () => {
@@ -141,12 +156,11 @@ describe('project diagnostics', () => {
     expect(screen.getByText(t('diag.saveDomain'))).toBeInTheDocument();
   });
 
-  it('validates only the selected domain’s task fields and preserves skipped counts', () => {
+  it('validates only the selected domain’s task fields', () => {
     const source =
       '[shop.test]\nValid = * * * * * * 0 echo {host}\n[api.shop.test]\nInvalid = 99 * * * * -1 1 echo api\n';
     expect(taskDiagnostic(source, 'shop.test').status).toBe('ok');
     expect(taskDiagnostic(source, 'api.shop.test').status).toBe('error');
     expect(taskDiagnostic(null, 'shop.test').status).toBe('skipped');
-    expect(diagnosticCounts(report.checks)).toEqual({ error: 1, warning: 0, ok: 1, skipped: 1 });
   });
 });

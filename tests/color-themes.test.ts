@@ -124,6 +124,20 @@ describe('color themes', () => {
     expect(colorThemeSwatches('custom', false)).toBeNull();
   });
 
+  it('keeps solid diagnostic badge text readable in every palette in both modes', () => {
+    for (const id of Object.keys(COLOR_THEMES)) {
+      for (const light of [true, false]) {
+        const colors = resolveColorThemeColors(id, light);
+        for (const tone of ['success', 'warning', 'error', 'neutral']) {
+          expect(
+            paletteContrast(colors[`--color-${tone}`], colors[`--color-${tone}-content`]),
+            `${id} ${light ? 'light' : 'dark'} ${tone}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
   it('round-trips sRGB primary colors and neutral colors through the OKLCH conversion', () => {
     for (const hex of ['#000000', '#ffffff', '#ff0000', '#00ff00', '#0000ff', '#808080']) {
       const parsed = parsePaletteColor(hex);

@@ -1,9 +1,10 @@
 import { type ComponentPropsWithoutRef, type CSSProperties, forwardRef, type ReactNode } from 'react';
 
 export const cx = (...values: (string | false | null | undefined)[]) => values.filter(Boolean).join(' ');
-type Tone = 'default' | 'primary' | 'success' | 'warning' | 'error' | 'info';
+type Tone = 'default' | 'neutral' | 'primary' | 'success' | 'warning' | 'error' | 'info';
 const tones = {
   default: '',
+  neutral: 'badge-neutral',
   primary: 'badge-primary',
   success: 'badge-success',
   warning: 'badge-warning',
@@ -189,17 +190,18 @@ export const Tab = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<'butto
     />
   );
 });
-export const Badge = forwardRef<HTMLSpanElement, ComponentPropsWithoutRef<'span'> & { tone?: Tone }>(
-  function Badge({ className, tone = 'default', ...props }, ref) {
-    return (
-      <span
-        {...props}
-        ref={ref}
-        className={cx('badge badge-sm badge-soft ui-badge', tones[tone], className)}
-      />
-    );
-  },
-);
+export const Badge = forwardRef<
+  HTMLSpanElement,
+  ComponentPropsWithoutRef<'span'> & { tone?: Tone; solid?: boolean }
+>(function Badge({ className, tone = 'default', solid = false, ...props }, ref) {
+  return (
+    <span
+      {...props}
+      ref={ref}
+      className={cx('badge badge-sm ui-badge', !solid && 'badge-soft', tones[tone], className)}
+    />
+  );
+});
 export const BadgeButton = forwardRef<
   HTMLButtonElement,
   ComponentPropsWithoutRef<'button'> & { tone?: Tone }
