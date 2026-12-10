@@ -35,7 +35,7 @@ import {
 } from 'react';
 import { AppUpdateButton, AppUpdatesProvider } from './appUpdates';
 import { APP_NAME, APP_VERSION } from './brand';
-import { applyColorTheme, colorThemeId, colorThemeIsLight } from './colorThemes';
+import { applyColorTheme, COLOR_THEMES, colorThemeId, colorThemeIsLight } from './colorThemes';
 import { ConfirmDialog } from './components/dialogs/ConfirmDialog';
 import { type NamedSearchAction, QuickSearch, type SearchAction } from './components/dialogs/QuickSearch';
 import { Addons, type AddonsView } from './components/pages/Addons';
@@ -274,6 +274,7 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
     colorThemeId(settingsStorage.getItem('ospanel.colorTheme')),
   );
   const isLight = colorThemeIsLight(colorTheme, themeMode, systemLight);
+  const { name: themeName, Overlay: ThemeOverlay } = COLOR_THEMES[colorTheme];
   const [accent, setAccent] = useState(() => settingsStorage.getItem('ospanel.accent') ?? 'blue');
   const [font, setFont] = useState(() => settingsStorage.getItem('ospanel.font') ?? 'dm-sans');
   const [codeFont, setCodeFont] = useState(() => settingsStorage.getItem(CODE_FONT_KEY) ?? '');
@@ -1433,6 +1434,7 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
 
   return (
     <I18nContext.Provider value={i18n}>
+      {ThemeOverlay && <ThemeOverlay title={themeName} />}
       {ViewSync && (
         <ViewSync
           state={{

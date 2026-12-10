@@ -14,6 +14,27 @@ beforeEach(() => {
 afterEach(browser);
 
 describe('portable settings bridge', () => {
+  it('persists first-launch defaults as part of native settings initialization', async () => {
+    desktop();
+    const defaults = { 'ospanel.colorTheme': 'snowflakes' };
+    invoke
+      .mockResolvedValueOnce({ values: {}, migrationNeeded: true })
+      .mockResolvedValueOnce({ values: defaults, migrationNeeded: false });
+    const { initializeSettings, settingsStorage } = await import('../src/settingsStorage');
+    await initializeSettings(defaults);
+    expect(invoke).toHaveBeenLastCalledWith('migrate_settings', { legacy: defaults });
+    expect(settingsStorage.getItem('ospanel.colorTheme')).toBe('snowflakes');
+  });
+
+  it('leaves an existing installation on its fallback theme if it has no saved palette', async () => {
+    desktop();
+    invoke.mockResolvedValue({ values: {}, migrationNeeded: false });
+    const { initializeSettings, settingsStorage } = await import('../src/settingsStorage');
+    await initializeSettings({ 'ospanel.colorTheme': 'snowflakes' });
+    expect(settingsStorage.getItem('ospanel.colorTheme')).toBeNull();
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('load_settings', undefined);
+  });
+
   it('keeps browser preferences in localStorage without calling native commands', async () => {
     const { initializeSettings, settingsStorage } = await import('../src/settingsStorage');
     await initializeSettings();
@@ -52,7 +73,7 @@ describe('portable settings bridge', () => {
       .mockResolvedValueOnce({ values: {}, migrationNeeded: true })
       .mockImplementationOnce(async (_name, { legacy }) => ({ values: legacy, migrationNeeded: false }));
     const { initializeSettings, settingsStorage } = await import('../src/settingsStorage');
-    await initializeSettings();
+    await initializeSettings({ 'ospanel.colorTheme': 'snowflakes' });
     expect(invoke).toHaveBeenLastCalledWith('migrate_settings', {
       legacy: {
         'ospanel.lang': 'ru',

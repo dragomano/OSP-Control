@@ -1,10 +1,18 @@
+import type { ComponentType } from 'react';
 import { paletteContent, paletteHex, paletteInk, parsePaletteColor } from './paletteColors';
 import custom from './palettes/custom.json';
 import daisy from './palettes/daisyui.json';
 import type { ThemeMode } from './theme';
+import { snowflakesTheme } from './themes/snowflakes';
 
 export type Colors = Record<string, string>;
-type Palette = { name: string; light?: Colors; dark?: Colors };
+type Palette = {
+  name: string;
+  light?: Colors;
+  dark?: Colors;
+  initialMonths?: readonly number[];
+  Overlay?: ComponentType<{ title: string }>;
+};
 type PaletteInput = Palette & { colors?: Colors };
 const roles = ['primary', 'secondary', 'accent', 'neutral', 'info', 'success', 'warning', 'error'];
 const accentRoles: Record<string, string> = {
@@ -48,7 +56,7 @@ function paired(palette: PaletteInput): Palette {
   const source = palette.colors ?? palette.light ?? palette.dark;
   if (!source) return palette;
   return {
-    name: palette.name,
+    ...palette,
     light: palette.light ?? (source['color-scheme'] === 'light' ? source : companionColors(source, true)),
     dark: palette.dark ?? (source['color-scheme'] === 'dark' ? source : companionColors(source, false)),
   };
@@ -62,7 +70,12 @@ export const COLOR_THEMES: Record<string, Palette> = {
       .filter(([id]) => id !== 'light' && id !== 'dark')
       .map(([id, colors]) => [id, paired({ name: id[0].toUpperCase() + id.slice(1), colors })]),
   ),
+  [snowflakesTheme.id]: paired(snowflakesTheme),
 };
+export function initialColorTheme(date = new Date()): string {
+  const month = date.getMonth() + 1;
+  return Object.keys(COLOR_THEMES).find((id) => COLOR_THEMES[id].initialMonths?.includes(month)) ?? 'default';
+}
 export function colorThemeId(id: string | null | undefined): string {
   if (id === 'light' || id === 'dark') return 'daisy';
   return id && Object.keys(COLOR_THEMES).includes(id) ? id : 'default';

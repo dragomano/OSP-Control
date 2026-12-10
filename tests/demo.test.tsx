@@ -542,7 +542,7 @@ describe('demo isolation and navigation', () => {
     for (const name of ['Light', 'Dark', 'Compare themes'])
       expect(screen.getByRole('button', { name })).toBeEnabled();
     const palettes = screen.getByRole('combobox', { name: 'Color theme' });
-    expect(palettes.querySelectorAll('option')).toHaveLength(36);
+    expect(palettes.querySelector('option[value="snowflakes"]')).toHaveTextContent('Snowflakes');
     expect(palettes.querySelector('option[value="light"]')).toBeNull();
     expect(palettes.querySelector('option[value="dark"]')).toBeNull();
   });

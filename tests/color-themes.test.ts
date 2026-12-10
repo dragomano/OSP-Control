@@ -8,6 +8,7 @@ import {
   colorThemeId,
   colorThemeIsLight,
   colorThemeSwatches,
+  initialColorTheme,
   resolveColorThemeColors,
 } from '../src/colorThemes';
 import {
@@ -48,23 +49,31 @@ describe('color themes', () => {
         Object.entries(colors).filter(([key]) => key === 'color-scheme' || key.startsWith('--color-')),
       );
     expect(Object.keys(COLOR_THEMES).slice(0, 3)).toEqual(['default', 'custom', 'daisy']);
-    expect(Object.keys(COLOR_THEMES).slice(3).sort()).toEqual(
-      Object.keys(installed)
-        .filter((id) => id !== 'light' && id !== 'dark')
-        .sort(),
+    const installedIds = Object.keys(installed);
+    const installedPalettes = Object.entries(COLOR_THEMES).filter(([id]) => installedIds.includes(id));
+    expect(installedPalettes.map(([id]) => id).sort()).toEqual(
+      installedIds.filter((id) => id !== 'light' && id !== 'dark').sort(),
     );
-    expect(Object.keys(COLOR_THEMES)).toHaveLength(36);
     expect(COLOR_THEMES.daisy.light).toEqual(colorsOnly(installed.light));
     expect(COLOR_THEMES.daisy.dark).toEqual(colorsOnly(installed.dark));
-    for (const [id, palette] of Object.entries(COLOR_THEMES).slice(3)) {
+    for (const [id, palette] of installedPalettes) {
       const native = installed[id]['color-scheme'];
       expect(palette[native as 'light' | 'dark']).toEqual(colorsOnly(installed[id]));
+    }
+    for (const id of Object.keys(COLOR_THEMES).slice(2)) {
       for (const light of [true, false]) {
         const colors = colorThemeColors(id, light);
         expect(colors['color-scheme']).toBe(light ? 'light' : 'dark');
         for (const key of Object.keys(colors))
           expect(key === 'color-scheme' || key.startsWith('--color-')).toBe(true);
       }
+    }
+  });
+
+  it('selects Snowflakes only from December through February for a fresh installation', () => {
+    for (let month = 0; month < 12; month++) {
+      const expected = [11, 0, 1].includes(month) ? 'snowflakes' : 'default';
+      expect(initialColorTheme(new Date(2026, month, 1))).toBe(expected);
     }
   });
 

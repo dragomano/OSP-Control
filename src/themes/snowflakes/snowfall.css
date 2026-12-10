@@ -1,0 +1,23 @@
+:root,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  color-scheme: normal;
+}
+
+.snowflakes-box {
+  opacity: 0.72;
+}
+
+.snowflake svg {
+  filter: drop-shadow(0 0 1px rgb(24 68 99 / 75%));
+}
+
+.snowball-box {
+  opacity: 0.82;
+}
+
+.snowball-box .snow-layer .snowball-wrap::after {
+  height: 3px;
+}

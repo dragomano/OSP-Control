@@ -49,6 +49,7 @@ const pending: Record<string, string> = {};
 let running: Promise<boolean> | null = null;
 let failure: SettingsError | null = null;
 let migrationPending = false;
+let firstLaunchDefaults: Record<string, string> = {};
 
 async function command<T>(name: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke } = await import('@tauri-apps/api/core');
@@ -103,15 +104,29 @@ function clearLegacy(values: Record<string, string>) {
   }
 }
 
-export async function initializeSettings(): Promise<void> {
-  if (!('__TAURI_INTERNALS__' in window)) return;
+function migrateSettings(native: Record<string, string>): Promise<Snapshot> {
+  const legacy = legacyValues();
+  if (Object.keys(native).length === 0 && Object.keys(legacy).length === 0) {
+    Object.assign(legacy, firstLaunchDefaults);
+  }
+  return command<Snapshot>('migrate_settings', { legacy });
+}
+
+export async function initializeSettings(defaults: Record<string, string> = {}): Promise<void> {
+  if (!('__TAURI_INTERNALS__' in window)) {
+    if (!browserOverride && Object.keys(defaults).length && Object.keys(legacyValues()).length === 0) {
+      for (const [key, value] of Object.entries(defaults)) localStorage.setItem(key, value);
+    }
+    return;
+  }
+  firstLaunchDefaults = defaults;
   desktopValues = {};
   try {
     const snapshot = await command<Snapshot>('load_settings');
     desktopValues = snapshot.values;
     if (snapshot.migrationNeeded) {
       migrationPending = true;
-      const migrated = await command<Snapshot>('migrate_settings', { legacy: legacyValues() });
+      const migrated = await migrateSettings(snapshot.values);
       desktopValues = migrated.values;
       migrationPending = false;
     }
@@ -163,13 +178,15 @@ export function flushSettings(): Promise<boolean> {
   if (running) return running;
   running = Promise.resolve().then(async () => {
     try {
+      let native = desktopValues ?? {};
       if (failure) {
         const snapshot = await command<Snapshot>('load_settings');
+        native = snapshot.values;
         desktopValues = { ...snapshot.values, ...pending };
         migrationPending = snapshot.migrationNeeded;
       }
       if (migrationPending) {
-        const migrated = await command<Snapshot>('migrate_settings', { legacy: legacyValues() });
+        const migrated = await migrateSettings(native);
         desktopValues = { ...migrated.values, ...pending };
         migrationPending = false;
         clearLegacy(migrated.values);
