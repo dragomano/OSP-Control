@@ -233,8 +233,13 @@ it.each(['list', 'cards'] as const)(
     expect(container.querySelectorAll('.module-update-action')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Update' }));
-    expect(screen.getByText('Preparing update…')).toBeInTheDocument();
+    expect(within(strip as HTMLElement).getByRole('status')).toHaveTextContent('Preparing update…');
     expect(service).toHaveAttribute('aria-busy', 'true');
+    if (layout === 'list') {
+      const row = within(service as HTMLElement);
+      expect(row.getByRole('button', { name: 'Start' })).toBeDisabled();
+      expect(row.queryByText('Action in progress')).not.toBeInTheDocument();
+    }
     const other = screen.getByText('PHP-8.3').closest(layout === 'list' ? '.service-row' : '.service-card');
     expect(other).toHaveAttribute('aria-busy', 'false');
     expect(other).not.toHaveClass('busy');

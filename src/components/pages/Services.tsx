@@ -253,6 +253,11 @@ export function Services({
                   {group.items.map(({ service, index }) => {
                     const toggle = stopStartAction(service, t);
                     const busy = isBusy(service.name);
+                    // ModuleUpdateAction already shows the current update phase beneath the row.
+                    const commandProgress =
+                      busy && !updates.active[service.name]
+                        ? t(panelRestarting ? 'services.restartingPanel' : 'services.pendingAction')
+                        : undefined;
                     const toggleDisabled =
                       toggle.disabled || busy || changingModule || updates.busy || controlsDisabled;
                     const mustStop = panelOnline && service.status !== 'stopped';
@@ -297,11 +302,11 @@ export function Services({
                         aria-busy={busy}
                         key={service.name}
                       >
-                        <div className="service-row-icon">
-                          <service.icon size={19} />
-                        </div>
                         <div className="service-row-main">
-                          <div>
+                          <div className="service-row-icon">
+                            <service.icon size={19} />
+                          </div>
+                          <div className="service-row-name">
                             <h3>
                               {onOpenMail && /^(mailpit|smtp4dev)$/i.test(service.name) ? (
                                 <Button
@@ -323,24 +328,24 @@ export function Services({
                             <b>{updates.versions[service.name] ?? service.version}</b>
                             <span>{service.port}</span>
                           </div>
-                          <StatusBadge
-                            tone={
-                              service.status === 'running'
-                                ? 'success'
-                                : service.status === 'warning'
-                                  ? 'warning'
-                                  : 'default'
-                            }
-                            className="service-state"
-                          >
-                            <StatusDot status={service.status} />
-                            {statusLabel(service.status, t)}
-                            {busy && (
-                              <Badge className="service-busy-badge">
-                                {t(panelRestarting ? 'services.restartingPanel' : 'services.pendingAction')}
-                              </Badge>
+                          <div className="service-state-group">
+                            <StatusBadge
+                              tone={
+                                service.status === 'running'
+                                  ? 'success'
+                                  : service.status === 'warning'
+                                    ? 'warning'
+                                    : 'default'
+                              }
+                              className="service-state"
+                            >
+                              <StatusDot status={service.status} />
+                              <span>{statusLabel(service.status, t)}</span>
+                            </StatusBadge>
+                            {commandProgress && (
+                              <Badge className="service-busy-badge">{commandProgress}</Badge>
                             )}
-                          </StatusBadge>
+                          </div>
                           <Actions className="row-actions">
                             {service.connection && (
                               <ModuleConnectionAction name={service.name} endpoint={service.connection} />
@@ -359,23 +364,21 @@ export function Services({
                                 <ChevronDown size={12} />
                               </Button>
                             )}
-                            <Button
-                              type="button"
-                              className="secondary-button"
-                              disabled={toggleDisabled}
-                              title={
-                                busy
-                                  ? t(panelRestarting ? 'services.restartingPanel' : 'services.pendingAction')
-                                  : undefined
-                              }
-                              onClick={() => {
-                                if (!toggleDisabled) onToggle(index);
-                              }}
-                            >
-                              <toggle.icon size={14} className={busy ? 'spin' : undefined} />
-                              {busy && !panelRestarting ? t('services.pendingAction') : toggle.label}
-                            </Button>
-                            <RowMenu entries={entries} />
+                            <Actions className="service-command-actions">
+                              <Button
+                                type="button"
+                                className="secondary-button"
+                                disabled={toggleDisabled}
+                                title={commandProgress}
+                                onClick={() => {
+                                  if (!toggleDisabled) onToggle(index);
+                                }}
+                              >
+                                <toggle.icon size={14} className={commandProgress ? 'spin' : undefined} />
+                                {(!panelRestarting && commandProgress) || toggle.label}
+                              </Button>
+                              <RowMenu entries={entries} />
+                            </Actions>
                           </Actions>
                         </div>
                         <ModuleUpdateAction

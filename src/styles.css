@@ -29,7 +29,6 @@
   border-radius: 0 0 8px 8px;
 }
 .service-row > .module-update-action {
-  clear: both;
   margin: 14px -16px -14px;
 }
 :root {
@@ -1026,6 +1025,7 @@ button {
   margin-top: 4px;
 }
 .service-list {
+  container: service-list / inline-size;
   border: 1px solid var(--line);
   border-radius: 9px;
   overflow: hidden;
@@ -1078,23 +1078,28 @@ button {
   border-bottom: 0;
 }
 .service-row-icon {
-  float: left;
-  margin: 4px 13px 0 0;
   width: 35px;
   height: 35px;
 }
 .service-archive-row .service-row-icon {
   flex: 0 0 35px;
-  margin: 0;
 }
 .service-row-main {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.65fr) minmax(0, 0.8fr) auto;
+  grid-template-areas: "icon name meta state actions";
+  grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 0.65fr) minmax(0, 0.8fr) minmax(0, auto);
   align-items: center;
   gap: 15px;
   min-height: 42px;
 }
-.service-row-main h3 {
+.service-row-main .service-row-icon {
+  grid-area: icon;
+}
+.service-row-name {
+  grid-area: name;
+  overflow-wrap: anywhere;
+}
+.service-row-name h3 {
   font: 600 12px var(--font-ui);
   margin: 0 0 4px;
 }
@@ -1116,10 +1121,14 @@ button {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
-.service-row-main > :where(div:first-child) span,
+.service-row-name > span,
 .service-meta span {
   font-size: 9px;
   color: var(--muted);
+}
+.service-meta {
+  grid-area: meta;
+  overflow-wrap: anywhere;
 }
 .service-meta b,
 .service-meta span {
@@ -1130,12 +1139,29 @@ button {
   font-weight: 600;
   margin-bottom: 4px;
 }
+.service-state-group {
+  grid-area: state;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  overflow-wrap: anywhere;
+}
+.service-state,
+.service-busy-badge {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+}
 .service-state {
   display: flex;
   align-items: center;
   gap: 7px;
   color: #aab0b8;
   font-size: 10px;
+}
+.service-state .status-dot {
+  flex-shrink: 0;
 }
 .service-busy-badge {
   font-size: 9px;
@@ -1165,10 +1191,48 @@ button {
 .spin {
   animation: spin 0.9s linear infinite;
 }
-.row-actions {
+.row-actions,
+.service-command-actions {
   display: flex;
   align-items: center;
   gap: 5px;
+}
+.service-row-main > .row-actions {
+  grid-area: actions;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.service-command-actions {
+  max-width: 100%;
+}
+.service-command-actions > .secondary-button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.service-command-actions > :where(.secondary-button) > svg,
+:where(.service-command-actions) > .row-menu {
+  flex-shrink: 0;
+}
+@container service-list (max-width: 680px) {
+  .service-row-main {
+    grid-template-areas:
+      "icon name meta"
+      "icon state state"
+      "actions actions actions";
+    grid-template-columns: auto minmax(0, 1fr) fit-content(32%);
+    gap: 6px 12px;
+  }
+  .service-meta {
+    text-align: end;
+  }
+  .service-row-main > .row-actions {
+    margin-top: 4px;
+  }
+  .service-row-main .row-actions > .profiles-trigger,
+  .service-command-actions > .secondary-button {
+    padding-inline: 8px;
+  }
 }
 .service-filter {
   display: flex;
@@ -1924,10 +1988,6 @@ button {
   .metrics-grid {
     gap: 9px;
   }
-  .service-row-main {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.5fr) minmax(0, 0.8fr) auto;
-    gap: 8px;
-  }
 }
 @media (max-width: 760px) {
   /* Additional compact-window rules: the sidebar has already collapsed at
@@ -1994,21 +2054,6 @@ button {
   }
   .config-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .service-row-main {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .service-meta {
-    display: none;
-  }
-  .service-state {
-    grid-column: 1;
-    grid-row: 2;
-    margin-top: 4px;
-  }
-  .row-actions {
-    grid-column: 2;
-    grid-row: 1 / 3;
   }
   .table-head {
     display: none;
