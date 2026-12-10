@@ -42,6 +42,9 @@
   margin: 0;
   font-size: 14px;
 }
+.addons-panel > .empty-note {
+  padding-inline: 15px;
+}
 .node-versions {
   padding: 0;
   margin: 0;

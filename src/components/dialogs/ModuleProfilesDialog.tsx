@@ -402,14 +402,14 @@ export function ModuleProfilesDialog({
                 {document && (
                   <>
                     <div className="profiles-path">{document.path}</div>
-                    <fieldset className="profiles-files" aria-label={t('profiles.files')}>
+                    <fieldset className="workspace-file-tabs profiles-files" aria-label={t('profiles.files')}>
                       {document.files.map((item) => (
                         <Button
                           selected={Boolean(item.name === file)}
                           variant="ghost"
                           type="button"
                           disabled={locked}
-                          className={`profiles-file ${item.name === file ? 'selected' : ''}`}
+                          className={item.name === file ? 'selected' : undefined}
                           aria-pressed={item.name === file}
                           key={item.name}
                           onClick={() => void select(selected, item.name)}

@@ -135,6 +135,12 @@
   padding-bottom: 12px;
   margin-bottom: 23px;
 }
+.workspace-file-tabs {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 13px;
+}
 .workspace-tabs button,
 .workspace-file-tabs button {
   display: inline-flex;

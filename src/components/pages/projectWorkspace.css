@@ -187,12 +187,6 @@
   font-size: 14px;
   overflow-wrap: anywhere;
 }
-.workspace-file-tabs {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-  margin-bottom: 13px;
-}
 .workspace-file-head {
   display: flex;
   justify-content: space-between;

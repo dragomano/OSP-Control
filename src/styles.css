@@ -2561,6 +2561,9 @@ button {
   flex-direction: column;
   gap: 3px;
 }
+.configs-scroll > .empty-note {
+  padding-inline: 9px;
+}
 .config-item {
   display: flex;
   align-items: center;
