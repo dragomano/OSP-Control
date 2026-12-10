@@ -200,7 +200,7 @@ pub(crate) fn scan_services(root: &Path) -> Vec<ScanService> {
 }
 
 /// Sections of an INI text as (name, key → value), mirroring the panel's parser.
-fn ini_sections(content: &str) -> Vec<(String, BTreeMap<String, String>)> {
+pub(crate) fn ini_sections(content: &str) -> Vec<(String, BTreeMap<String, String>)> {
     let mut sections = Vec::new();
     let content = content.strip_prefix('\u{feff}').unwrap_or(content);
     for line in content.lines() {

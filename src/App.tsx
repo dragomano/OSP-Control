@@ -1349,6 +1349,18 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
       run: () => openProjectShortcut({ kind: 'dockerImport' }),
     },
     {
+      id: 'addons.go',
+      titleKey: 'addons.go.title',
+      keywordsKey: 'addons.go.versions',
+      aliases: ['golang'],
+      sectionKey: 'nav.addons',
+      icon: Code2,
+      run: () => {
+        navigateTo('addons', undefined, 'addons-tab-go');
+        setAddonsView('go');
+      },
+    },
+    {
       id: 'addons.node',
       titleKey: 'addons.nodeTitle',
       keywordsKey: 'addons.versions',

@@ -556,7 +556,7 @@ export function Backups({
                 <Actions className="row-actions">
                   <Button
                     type="button"
-                    className="secondary-button backup-restore"
+                    className="secondary-button accent-border-button backup-restore"
                     disabled={
                       disabled ||
                       (item.kind === 'module' &&

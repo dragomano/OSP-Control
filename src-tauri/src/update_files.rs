@@ -198,15 +198,20 @@ fn metadata_content(content: &str, version: &str, timestamp: u64) -> Result<Stri
 }
 
 fn update_metadata_at(dir: &Path, version: &str, timestamp: u64) -> Result<(), CommandError> {
-    use std::io::Write;
     let data = child(dir, "ospanel_data")?;
     let ini = child(&data, "module.ini")?;
+    write_package_metadata(&ini, version, timestamp)
+}
+
+pub(crate) fn write_package_metadata(ini: &Path, version: &str, timestamp: u64) -> Result<(), CommandError> {
+    use std::io::Write;
+    let data = ini.parent().ok_or_else(metadata_error)?;
     let content = metadata_content(&fs::read_to_string(&ini)?, version, timestamp)?;
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|_| metadata_error())?
         .as_nanos();
-    let temporary = data.join(format!("module.ini-update-{}-{nonce}.tmp", std::process::id()));
+    let temporary = data.join(format!(".osp-package-{}-{nonce}.tmp", std::process::id()));
     let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
     let result = (|| {
         file.write_all(content.as_bytes())?;

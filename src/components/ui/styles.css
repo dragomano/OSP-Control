@@ -111,10 +111,10 @@
 .aura.aura-error {
   color: var(--color-error);
 }
-/* A disabled control keeps its aura but stops advertising an available action. */
+/* Reserve space for the ring while the button is disabled. */
 .aura:has(> .ui-button:disabled) {
   animation: none;
-  opacity: 0.45;
+  background: none;
 }
 .ui-button.filter-button {
   justify-content: space-between;

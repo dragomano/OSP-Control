@@ -15,7 +15,8 @@
 .addons-default b {
   font-size: 13px;
 }
-.addon-node-icon {
+.addon-node-icon,
+.addon-go-icon {
   display: inline-block;
   flex: none;
   width: var(--addon-node-icon-size);
@@ -23,14 +24,17 @@
   background: currentColor;
   mask: url("@fortawesome/fontawesome-free/svgs/brands/node-js.svg") center / contain no-repeat;
 }
-.addons-default > .addon-node-icon {
+.addon-go-icon {
+  mask-image: url("@fortawesome/fontawesome-free/svgs/brands/golang.svg");
+}
+.addons-default > :is(.addon-node-icon, .addon-go-icon) {
   margin: 0;
   color: inherit;
 }
-.addon-row .addon-node-icon {
+.addon-row :is(.addon-node-icon, .addon-go-icon) {
   --addon-node-icon-size: 19px;
 }
-.workspace-tabs .addon-node-icon {
+.workspace-tabs :is(.addon-node-icon, .addon-go-icon) {
   --addon-node-icon-size: 15px;
 }
 .addons-panel h2 {
@@ -50,6 +54,9 @@
   gap: 8px;
   padding: 12px 15px;
   border-top: 1px solid var(--line);
+}
+.go-version-grid {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 .node-version-head {
   padding-block: 7px;
@@ -137,6 +144,9 @@
   }
   .node-version-actions.row-actions {
     grid-column: 1 / -1;
+  }
+  .go-version-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .node-package-managers {

@@ -17,6 +17,8 @@ import {
   discoverOsPanel as discoverBrowserPanel,
   fetchOverviewMetrics as fetchBrowserMetrics,
   type fetchModuleRamHistory as fetchBrowserRamHistory,
+  type GoVersionAction,
+  type GoVersions,
   getGlobalProjectEngines as getBrowserGlobalProjectEngines,
   getProjectModuleOptions as getBrowserProjectModuleOptions,
   getProjectSettings as getBrowserProjectSettings,
@@ -222,10 +224,40 @@ export const runStarterNodeAction: typeof runBrowserStarterNodeAction = async (
   return result;
 };
 
+const demoGoReleases = ['1.26.2', '1.25.9'];
+let demoGo: GoVersions = { primary: '1.25.5', installed: ['1.25.5'] };
+
+export async function getGoVersions(): Promise<GoVersions> {
+  return demoGo;
+}
+
+export async function getGoReleases(): Promise<string[]> {
+  return demoGoReleases;
+}
+
+export async function changeGoVersion(action: GoVersionAction, version: string, primary: string) {
+  const installed = demoGo.installed.includes(version);
+  if (
+    demoGo.primary !== primary ||
+    version === primary ||
+    (action === 'install' ? installed || !demoGoReleases.includes(version) : !installed)
+  )
+    throw new Error('err.goChanged');
+
+  if (action === 'install') {
+    demoGo = { ...demoGo, installed: [...demoGo.installed, version] };
+  } else if (action === 'primary') {
+    demoGo = { ...demoGo, primary: version };
+  } else {
+    demoGo = { ...demoGo, installed: demoGo.installed.filter((item) => item !== version) };
+  }
+}
+
 export async function getAddons(): Promise<AddonsState> {
   const { installed, primaryBranch } = getDemoNodeVersions();
   return {
     addons: [
+      { name: 'Go', version: demoGo.primary, docs: { english: 'https://go.dev/doc/', russian: null } },
       { name: 'Libwebp', version: '1.6.0', docs: { english: null, russian: null } },
       {
         name: 'MongoShell',

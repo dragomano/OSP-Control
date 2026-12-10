@@ -1196,6 +1196,23 @@ export type AddonsState = {
 
 export type NodeRelease = { branch: number; available: string; channel: 'lts' | 'current' | 'eol' };
 export type NodeVersionAction = 'install' | 'update' | 'primary' | 'clearPrimary' | 'remove';
+export type GoVersions = { installed: string[]; primary: string };
+export type GoVersionAction = 'install' | 'primary' | 'remove';
+
+export async function getGoVersions(): Promise<GoVersions> {
+  if (!isTauri()) throw new Error('err.goMissing');
+  return invoke('get_go_versions', customPathArgs());
+}
+
+export async function getGoReleases(): Promise<string[]> {
+  if (!isTauri()) return [];
+  return invoke('get_go_releases', customPathArgs());
+}
+
+export async function changeGoVersion(action: GoVersionAction, version: string, primary: string) {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  await invoke('change_go_version', { action, version, primary, ...customPathArgs() });
+}
 
 export async function getAddons(): Promise<AddonsState> {
   if (isTauri()) return invoke<AddonsState>('get_addons', customPathArgs());

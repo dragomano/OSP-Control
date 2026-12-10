@@ -12,6 +12,7 @@ mod db;
 mod db_profile_backup;
 mod documentation;
 mod error;
+mod go_versions;
 mod hosts;
 mod locales;
 mod mail;
@@ -394,6 +395,9 @@ fn main() {
             projects::write_project_settings,
             projects::global_project_engines,
             addons::get_addons,
+            go_versions::get_go_versions,
+            go_versions::get_go_releases,
+            go_versions::change_go_version,
             node_package_manager::get_node_package_managers,
             node_package_manager::save_project_node_package_manager,
             addons::open_addon_folder,

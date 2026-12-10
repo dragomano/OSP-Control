@@ -51,6 +51,10 @@ vi.mock('../src/ospanel', async (importOriginal) => {
     openAddonFolder: vi.fn(),
     openInBrowser: vi.fn().mockResolvedValue(undefined),
     getNodeReleases: async () => (await import('../src/demo/adapter')).getNodeReleases(),
+    getGoVersions: async () => (await import('../src/demo/adapter')).getGoVersions(),
+    getGoReleases: async () => (await import('../src/demo/adapter')).getGoReleases(),
+    changeGoVersion: async (...args: Parameters<typeof actual.changeGoVersion>) =>
+      (await import('../src/demo/adapter')).changeGoVersion(...args),
     changeNodeVersion: async (...args: Parameters<typeof actual.changeNodeVersion>) =>
       (await import('../src/demo/adapter')).changeNodeVersion(...args),
   };
@@ -117,6 +121,29 @@ describe('demo isolation and navigation', () => {
     expect(openAddonFolder).toHaveBeenCalledExactlyOnceWith('MongoShell');
   });
 
+  it('installs an additional Go version, switches the default and removes the inactive version', async () => {
+    renderAddons();
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage Go versions' }));
+    await screen.findByRole('heading', { name: 'Go' });
+    expect(screen.getByRole('button', { name: 'Remove 1.25.5' })).toBeDisabled();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Install 1.26.2' }));
+    expect(await screen.findByRole('button', { name: 'Set as default 1.26.2' })).toBeEnabled();
+    expect(screen.getByText(/^Default version/)).toHaveTextContent('1.25.5');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Set as default 1.26.2' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    expect(await screen.findByRole('button', { name: 'Set as default 1.25.5' })).toBeEnabled();
+    expect(screen.getByText(/^Default version/)).toHaveTextContent('1.26.2');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Set as default 1.25.5' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    expect(await screen.findByRole('button', { name: 'Set as default 1.26.2' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove 1.26.2' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    expect(await screen.findByRole('button', { name: 'Install 1.26.2' })).toBeEnabled();
+  });
+
   it.each(['24.x', '22.x'])(
     'replaces the installed Node.js release with %s as the default branch',
     async (primary) => {
@@ -138,6 +165,16 @@ describe('demo isolation and navigation', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Update 24.22.3' }));
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('tab', { name: 'Go' }));
+      });
+      expect(screen.getByRole('button', { name: 'Install 1.26.2' })).toBeDisabled();
+      fireEvent.click(screen.getByRole('tab', { name: 'Node.js' }));
+      expect(within(screen.getByRole('tabpanel')).getByRole('status')).toHaveTextContent(
+        'Updating Node.js to 24.22.3…',
+      );
+      await act(async () => {
         await vi.runAllTimersAsync();
       });
 
