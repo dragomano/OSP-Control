@@ -16,7 +16,8 @@
   font-size: 13px;
 }
 .addon-node-icon,
-.addon-go-icon {
+.addon-go-icon,
+.addon-rust-icon {
   display: inline-block;
   flex: none;
   width: var(--addon-node-icon-size);
@@ -27,14 +28,17 @@
 .addon-go-icon {
   mask-image: url("@fortawesome/fontawesome-free/svgs/brands/golang.svg");
 }
+.addon-rust-icon {
+  mask-image: url("@fortawesome/fontawesome-free/svgs/brands/rust.svg");
+}
 .addons-default > :is(.addon-node-icon, .addon-go-icon) {
   margin: 0;
   color: inherit;
 }
-.addon-row :is(.addon-node-icon, .addon-go-icon) {
+.addon-row :is(.addon-node-icon, .addon-go-icon, .addon-rust-icon) {
   --addon-node-icon-size: 19px;
 }
-.workspace-tabs :is(.addon-node-icon, .addon-go-icon) {
+.workspace-tabs :is(.addon-node-icon, .addon-go-icon, .addon-rust-icon) {
   --addon-node-icon-size: 15px;
 }
 .addons-panel h2 {
@@ -57,9 +61,6 @@
   gap: 8px;
   padding: 12px 15px;
   border-top: 1px solid var(--line);
-}
-.go-version-grid {
-  grid-template-columns: minmax(0, 1fr) auto;
 }
 .node-version-head {
   padding-block: 7px;
@@ -93,11 +94,12 @@
   justify-content: flex-end;
   flex-wrap: wrap;
 }
-.node-version-actions button {
+.node-version-actions button,
+.rust-controls > .accent-border-button {
   min-width: 0;
   min-height: 36px;
 }
-.app-shell .node-version-actions .secondary-button:not(:hover) {
+.app-shell :is(.node-version-actions, .rust-controls) .secondary-button:not(:hover) {
   background: var(--panel2);
 }
 .node-version-actions button > svg,
@@ -121,6 +123,54 @@
 }
 .addon-row-actions {
   margin-inline-start: auto;
+}
+.rust-tools-notice,
+.rust-controls,
+.rust-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rust-controls {
+  padding: 4px 15px 12px;
+}
+.rust-channel {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 310px;
+}
+.rust-channel input {
+  width: 100%;
+}
+.rust-tools-notice > div {
+  flex: 1 1 240px;
+}
+.system-runtime > div {
+  min-inline-size: min(100%, 200px);
+}
+.rust-tools-notice :is(.system-runtime-name, .system-runtime-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.system-runtime .system-runtime-actions,
+.system-runtime-name > .ui-badge {
+  margin-block-start: 0;
+}
+.rust-version :is(code, small) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rust-activation {
+  margin: 12px 0 8px;
+  color: var(--muted);
+}
+.rust-actions {
+  margin-block-start: 8px;
 }
 @container (max-width: 520px) {
   .addons-default {
@@ -147,9 +197,6 @@
   }
   .node-version-actions.row-actions {
     grid-column: 1 / -1;
-  }
-  .go-version-grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 .node-package-managers {

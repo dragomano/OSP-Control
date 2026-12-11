@@ -9,7 +9,32 @@ import {
   getGoVersions,
 } from '../../ospanel';
 import type { Notify } from '../shared';
-import { Actions, Aura, Badge, Button, cx, EmptyState, Notice, Panel } from '../ui';
+import { Actions, Aura, Button, cx, EmptyState, Notice, Panel } from '../ui';
+import { AvailableVersion, InstalledVersion, VersionTableHeader } from './VersionTable';
+
+const compare = (left: string, right: string) => left.localeCompare(right, 'en', { numeric: true });
+
+function versionRows(installed: string[], catalog: string[]) {
+  const branchOf = (release: string) => release.split('.').slice(0, 2).join('.');
+  const branches = new Set([...installed, ...catalog].map(branchOf));
+  return [...branches]
+    .sort((a, b) => compare(b, a))
+    .flatMap((branch) => {
+      const [current, ...earlier] = installed
+        .filter((release) => branchOf(release) === branch)
+        .sort((a, b) => compare(b, a));
+      const [available, ...other] = catalog
+        .filter((release) => branchOf(release) === branch)
+        .sort((a, b) => compare(b, a));
+      return [
+        { branch, version: current, available },
+        ...earlier.map((version) => ({ branch, version, available: undefined })),
+        ...other
+          .filter((release) => !installed.includes(release))
+          .map((available) => ({ branch, version: undefined, available })),
+      ];
+    });
+}
 
 export function useGoVersions(
   enabled: boolean,
@@ -64,7 +89,18 @@ export function useGoVersions(
     try {
       if (
         action !== 'install' &&
-        !(await askConfirm(t(`addons.go.confirm.${action}`, { version }), t('common.confirmTitle')))
+        !(await askConfirm(
+          t(
+            action === 'primary' && inventory.systemPrimary
+              ? 'addons.system.confirmAddonRestore'
+              : `addons.go.confirm.${action}`,
+            {
+              version,
+              runtime: t('addons.go.title'),
+            },
+          ),
+          t('common.confirmTitle'),
+        ))
       )
         return;
       setWorking({ action, version });
@@ -80,7 +116,18 @@ export function useGoVersions(
     }
   }
 
-  return { inventory, catalog, inventoryError, catalogError, loading, working, run, reload, blocked };
+  return {
+    inventory,
+    catalog,
+    inventoryError,
+    catalogError,
+    loading,
+    working,
+    run,
+    reload,
+    loadInventory,
+    blocked,
+  };
 }
 
 const icons = { install: Download, primary: Star, remove: Trash2 };
@@ -88,9 +135,7 @@ const icons = { install: Download, primary: Star, remove: Trash2 };
 export function GoVersions({ state }: { state: ReturnType<typeof useGoVersions> }) {
   const { t } = useI18n();
   const { inventory, catalog, loading, working, inventoryError, catalogError, blocked, run } = state;
-  const versions = [...new Set([...(inventory?.installed ?? []), ...catalog])].sort((a, b) =>
-    b.localeCompare(a, 'en', { numeric: true }),
-  );
+  const rows = versionRows(inventory?.installed ?? [], catalog);
 
   function button(action: GoVersionAction, version: string) {
     const Icon = icons[action];
@@ -135,15 +180,17 @@ export function GoVersions({ state }: { state: ReturnType<typeof useGoVersions> 
 
   return (
     <>
-      <Notice className="notice addons-default">
-        <span className="addon-go-icon" aria-hidden="true" />
-        <div>
-          <b>
-            {t('addons.primary')} · <code>{inventory.primary}</code>
-          </b>
-          <span>{t('addons.go.primaryDescription')}</span>
-        </div>
-      </Notice>
+      {inventory.primary && !inventory.systemPrimary && (
+        <Notice className="notice addons-default">
+          <span className="addon-go-icon" aria-hidden="true" />
+          <div>
+            <b>
+              {t('addons.primary')} · <code>{inventory.primary}</code>
+            </b>
+            <span>{t('addons.go.primaryDescription')}</span>
+          </div>
+        </Notice>
+      )}
       {catalogError != null && (
         <Notice className="notice" role="alert">
           {errorText(t, catalogError, 'err.goCatalog')}
@@ -151,28 +198,28 @@ export function GoVersions({ state }: { state: ReturnType<typeof useGoVersions> 
       )}
       <Panel className="service-list addons-panel" aria-busy={loading || !!working}>
         <h2>{t('addons.go.versions')}</h2>
+        <VersionTableHeader />
         <ul className="node-versions" aria-label={t('addons.go.versions')}>
-          {versions.map((version) => {
-            const primary = version === inventory.primary;
-            const installed = inventory.installed.includes(version);
+          {rows.map(({ branch, version, available }) => {
+            const primary = version === inventory.primary && !inventory.systemPrimary;
+            const offer = available && !inventory.installed.includes(available);
             return (
-              <li className="node-version-grid go-version-grid" key={version}>
+              <li className="node-version-grid" key={`${branch}:${version ?? ''}:${available ?? ''}`}>
                 <div className="node-version-tags">
-                  <code>{version}</code>
-                  {primary ? (
-                    <Badge tone="primary">{t('addons.primaryBadge')}</Badge>
-                  ) : (
-                    installed && <Badge tone="default">{t('addons.installed')}</Badge>
-                  )}
+                  <code>{branch}.x</code>
                 </div>
+                <InstalledVersion version={version} primary={primary} />
+                <AvailableVersion
+                  version={available}
+                  update={Boolean(offer && version && compare(available, version) > 0)}
+                />
                 <Actions className="row-actions node-version-actions">
-                  {installed ? (
+                  {offer && button('install', available)}
+                  {version && (
                     <>
                       {!primary && button('primary', version)}
                       {button('remove', version)}
                     </>
-                  ) : (
-                    button('install', version)
                   )}
                 </Actions>
               </li>

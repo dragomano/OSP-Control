@@ -14,6 +14,7 @@ import { PROJECT_ENGINES_UPDATED_EVENT } from '../../projectWorkspace';
 import type { Notify } from '../shared';
 import { Actions, Aura, Badge, Button, cx, EmptyState, Input, Notice, Panel } from '../ui';
 import { toggleNodePackageManager, useNodePackageManagers } from '../widgets/NodePackageManagerSelect';
+import { AvailableVersion, InstalledVersion, VersionTableHeader } from './VersionTable';
 
 const actionIcons = {
   install: Download,
@@ -122,11 +123,13 @@ export function NodeVersions({
   inventory,
   inventoryError,
   state,
+  systemPrimary,
   blocked,
 }: {
   inventory: AddonsState | null;
   inventoryError: unknown;
   state: ReturnType<typeof useNodeVersions>;
+  systemPrimary?: boolean;
   blocked: boolean;
 }) {
   const { t } = useI18n();
@@ -185,26 +188,28 @@ export function NodeVersions({
         loading && <EmptyState className="empty-note">{t('common.loading')}</EmptyState>
       ) : inventory.nvmAvailable ? (
         <>
-          <Notice className="notice addons-default">
-            <span className="addon-node-icon" aria-hidden="true" />
-            <div>
-              <b>
-                {t('addons.primary')} · <code>{primary ?? t('projects.defaultNotSet')}</code>
-              </b>
-              <span>{t('addons.primaryDescription')}</span>
-            </div>
-            {primary && (
-              <Button
-                type="button"
-                className="secondary-button"
-                disabled={actionsDisabled}
-                onClick={() => void runAction('clearPrimary', primary)}
-              >
-                <RotateCcw size={15} aria-hidden="true" />
-                {t('addons.action.clearPrimary')}
-              </Button>
-            )}
-          </Notice>
+          {!systemPrimary && (
+            <Notice className="notice addons-default">
+              <span className="addon-node-icon" aria-hidden="true" />
+              <div>
+                <b>
+                  {t('addons.primary')} · <code>{primary ?? t('projects.defaultNotSet')}</code>
+                </b>
+                <span>{t('addons.primaryDescription')}</span>
+              </div>
+              {primary && (
+                <Button
+                  type="button"
+                  className="secondary-button"
+                  disabled={actionsDisabled}
+                  onClick={() => void runAction('clearPrimary', primary)}
+                >
+                  <RotateCcw size={15} aria-hidden="true" />
+                  {t('addons.action.clearPrimary')}
+                </Button>
+              )}
+            </Notice>
+          )}
           {catalogError != null && (
             <Notice className="notice" role="alert">
               {errorText(t, catalogError, 'err.nodeCatalog')}
@@ -213,12 +218,7 @@ export function NodeVersions({
           {panelOnline === false && <Notice className="notice">{t('err.panelNotReady')}</Notice>}
           <Panel className="service-list addons-panel" aria-busy={loading || Boolean(working)}>
             <h2>{t('addons.versions')}</h2>
-            <div className="node-version-grid node-version-head" aria-hidden="true">
-              <span>{t('addons.branch')}</span>
-              <span>{t('addons.installed')}</span>
-              <span>{t('addons.available')}</span>
-              <span>{t('common.actions')}</span>
-            </div>
+            <VersionTableHeader />
             <ul className="node-versions" aria-label={t('addons.versions')}>
               {rows.map(({ branch, channel, version, available }) => {
                 const isPrimary = version === primary;
@@ -233,18 +233,8 @@ export function NodeVersions({
                         </Badge>
                       )}
                     </div>
-                    <div>
-                      <small className="node-mobile-label">{t('addons.installed')}</small>
-                      <div className="node-version-tags">
-                        <code>{version ?? '—'}</code>
-                        {isPrimary && <Badge tone="primary">{t('addons.primaryBadge')}</Badge>}
-                      </div>
-                    </div>
-                    <div>
-                      <small className="node-mobile-label">{t('addons.available')}</small>
-                      <code>{available ?? '—'}</code>
-                      {update && <small>{t('addons.updateAvailable')}</small>}
-                    </div>
+                    <InstalledVersion version={version} primary={isPrimary} />
+                    <AvailableVersion version={available} update={Boolean(update)} />
                     <Actions className="row-actions node-version-actions">
                       {version ? (
                         <>

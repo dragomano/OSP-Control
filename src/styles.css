@@ -2372,11 +2372,13 @@ button {
   background: currentColor;
   mask: var(--backup-action-icon) center / contain no-repeat;
 }
-.app-shell .row-actions .secondary-button.accent-border-button,
+.app-shell :is(.row-actions, .rust-controls, .rust-tools-notice) .secondary-button.accent-border-button,
 .app-shell .backup-filter .secondary-button.backup-delete-all {
   border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
 }
-.app-shell .row-actions .secondary-button.accent-border-button:hover:not(:disabled),
+.app-shell
+  :is(.row-actions, .rust-controls, .rust-tools-notice)
+  .secondary-button.accent-border-button:hover:not(:disabled),
 .app-shell .backup-filter .secondary-button.backup-delete-all:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
 }

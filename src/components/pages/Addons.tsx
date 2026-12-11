@@ -9,11 +9,14 @@ import { Actions, Button, EmptyState, Notice, Panel, Tab, Tabs } from '../ui';
 import { PageHeader } from '../widgets/PageHeader';
 import { GoVersions, useGoVersions } from './GoVersions';
 import { NodeVersions, useNodeVersions } from './NodeVersions';
+import { RUSTUP_URL, RustVersions, useRustAddon } from './RustVersions';
+import { SystemRuntime, useSystemRuntime } from './SystemRuntime';
 import './addons.css';
 
-const views = ['addons', 'go', 'node'] as const;
+const views = ['addons', 'go', 'node', 'rust'] as const;
 export type AddonsView = (typeof views)[number];
 const isNvm = (name: string) => name.toUpperCase() === 'NVM';
+const availableRust = { name: 'Rust', version: null, docs: { english: RUSTUP_URL, russian: null } };
 
 export function Addons({
   notify,
@@ -35,12 +38,21 @@ export function Addons({
   const openFolderLabel = t('common.openFolder');
   const nodeTitle = t('addons.nodeTitle');
   const goTitle = t('addons.go.title');
+  const rustTitle = t('addons.rust.title');
+  const titles = { addons: t('addons.all'), go: goTitle, node: nodeTitle, rust: rustTitle };
+  const descriptions = {
+    addons: 'addons.description',
+    go: 'addons.go.description',
+    node: 'addons.nodeDescription',
+    rust: 'addons.rust.description',
+  } as const;
   const tabId = 'addons-tab';
   const tabsRef = useRef<HTMLDivElement>(null);
   const [inventory, setInventory] = useState<AddonsState | null>(null);
   const [inventoryError, setInventoryError] = useState<unknown>(null);
   const isNode = view === 'node';
   const isGo = view === 'go';
+  const isRust = view === 'rust';
 
   const loadInventory = useCallback(async () => {
     try {
@@ -53,11 +65,43 @@ export function Addons({
       return null;
     }
   }, []);
-  const node = useNodeVersions({ loadInventory, notify, panelOnline, onPanelChange });
-  const go = useGoVersions(isGo, Boolean(blocked || node.working), notify, loadInventory);
-  const working = Boolean(node.working || go.working);
+  const system = useSystemRuntime(isGo ? 'go' : isNode ? 'node' : null, notify, async () => {
+    if (isGo) await go.loadInventory();
+    await loadInventory();
+    window.dispatchEvent(new Event(PROJECT_ENGINES_UPDATED_EVENT));
+    onPanelChange?.();
+  });
+  const node = useNodeVersions({
+    loadInventory,
+    notify,
+    panelOnline,
+    onPanelChange: () => {
+      void system.reload();
+      onPanelChange?.();
+    },
+  });
+  const go = useGoVersions(isGo, Boolean(blocked || node.working || system.working), notify, async () => {
+    await loadInventory();
+    await system.reload();
+    onPanelChange?.();
+  });
+  const rust = useRustAddon(
+    isRust,
+    Boolean(blocked || node.working || go.working || system.working),
+    notify,
+    async () => {
+      await loadInventory();
+      onPanelChange?.();
+    },
+  );
+  const portableWorking = Boolean(node.working || go.working || rust.working);
+  const working = portableWorking || !!system.working;
   useWindowIdleBlock(working);
-  const refreshing = isGo ? go.loading : node.loading;
+  const refreshing = system.loading || (isRust ? rust.loading : isGo ? go.loading : node.loading);
+  const installedAddons = inventory?.addons ?? [];
+  const addons = installedAddons.some(({ name }) => name.toLowerCase() === 'rust')
+    ? installedAddons
+    : [...installedAddons, availableRust];
 
   async function openFolder(name: string) {
     if (import.meta.env.VITE_UI_WORKSHOP === '1') {
@@ -75,19 +119,23 @@ export function Addons({
     <div className="addons-page">
       <PageHeader
         eyebrow={t('nav.workspace')}
-        heading={isGo ? goTitle : isNode ? nodeTitle : t('nav.addons')}
-        description={t(
-          isGo ? 'addons.go.description' : isNode ? 'addons.nodeDescription' : 'addons.description',
-        )}
+        heading={view === 'addons' ? t('nav.addons') : titles[view]}
+        description={t(descriptions[view])}
         action={
           <Button
             type="button"
             className="secondary-button"
             onClick={() => {
-              if (isGo) {
-                void go.reload();
+              if (isRust) {
+                void rust.reload();
                 return;
               }
+              if (isGo) {
+                void go.reload();
+                void system.reload();
+                return;
+              }
+              if (isNode) void system.reload();
               window.dispatchEvent(new Event(PROJECT_ENGINES_UPDATED_EVENT));
               void node.reload();
             }}
@@ -131,37 +179,59 @@ export function Addons({
               <span className="addon-node-icon" aria-hidden="true" />
             ) : key === 'go' ? (
               <span className="addon-go-icon" aria-hidden="true" />
+            ) : key === 'rust' ? (
+              <span className="addon-rust-icon" aria-hidden="true" />
             ) : (
               <Puzzle size={15} aria-hidden="true" />
             )}
-            {key === 'go' ? goTitle : key === 'node' ? nodeTitle : t('addons.all')}
+            {titles[key]}
           </Tab>
         ))}
       </Tabs>
       <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${view}`}>
+        {system.installations.map((installed) => (
+          <SystemRuntime
+            key={installed.herd ? 'herd' : 'system'}
+            installed={installed}
+            state={system}
+            blocked={Boolean(blocked || portableWorking)}
+          />
+        ))}
         {view === 'addons' && inventoryError != null && (
           <Notice className="notice" role="alert">
             {errorText(t, inventoryError, 'err.nodeOperation')}
           </Notice>
         )}
-        {isGo ? (
-          <GoVersions state={go} />
+        {isRust ? (
+          <RustVersions state={rust} />
+        ) : isGo ? (
+          <GoVersions state={{ ...go, blocked: go.blocked || !!rust.working || !!system.working }} />
         ) : isNode ? (
           <NodeVersions
             inventory={inventory}
             inventoryError={inventoryError}
             state={node}
-            blocked={Boolean(blocked || go.working)}
+            systemPrimary={system.installations.some(
+              (installed) => installed.primary || installed.herdPrimaryVersion,
+            )}
+            blocked={Boolean(blocked || go.working || rust.working || system.working)}
           />
-        ) : !inventory ? (
-          node.loading && <EmptyState className="empty-note">{t('common.loading')}</EmptyState>
         ) : (
           <Panel className="service-list addons-panel">
-            <h2>{t('addons.installedAddons')}</h2>
-            {inventory.addons.map(({ name, version, docs }) => {
+            <h2>{t('addons.all')}</h2>
+            {addons.map((addon) => {
+              const { name, version, docs } = addon;
               const isNodeAddon = isNvm(name);
-              const isGoAddon = name.toLowerCase() === 'go';
+              const kind = name.toLowerCase();
+              const isGoAddon = kind === 'go';
+              const isRustAddon = kind === 'rust';
+              const target =
+                isRustAddon || isGoAddon ? kind : isNodeAddon && inventory?.nvmAvailable && 'node';
+              const installed = addon !== availableRust;
               const documentation = documentationEntry(docs, i18n, notify, 'addons.documentationOpenFailed');
+              const docLabel = installed ? documentation?.label : t('addons.rust.documentation');
+              const manageLabel =
+                target === 'rust' || target === 'go' ? t(`addons.${target}.manage`) : undefined;
               return (
                 <div className="addon-row" key={name}>
                   <div className="service-row-icon" aria-hidden="true">
@@ -169,6 +239,8 @@ export function Addons({
                       <span className="addon-node-icon" />
                     ) : isGoAddon ? (
                       <span className="addon-go-icon" />
+                    ) : isRustAddon ? (
+                      <span className="addon-rust-icon" />
                     ) : (
                       <Package size={19} />
                     )}
@@ -180,15 +252,16 @@ export function Addons({
                         <code>{version}</code>
                       </small>
                     )}
+                    {isRustAddon && <small>{t('addons.rust.source')}</small>}
                   </div>
                   <Actions className="row-actions addon-row-actions">
-                    {(isGoAddon || (isNodeAddon && inventory.nvmAvailable)) && (
+                    {target && (
                       <Button
                         type="button"
                         variant="primary"
                         className="primary-button"
-                        aria-label={isGoAddon ? t('addons.go.manage') : undefined}
-                        onClick={() => onViewChange(isGoAddon ? 'go' : 'node')}
+                        aria-label={manageLabel}
+                        onClick={() => onViewChange(target)}
                       >
                         <Settings2 size={15} aria-hidden="true" />
                         {t('addons.manage')}
@@ -200,30 +273,32 @@ export function Addons({
                         variant="ghost"
                         square
                         className="icon-button"
-                        aria-label={documentation.label}
-                        title={documentation.label}
+                        aria-label={docLabel}
+                        title={docLabel}
                         onClick={documentation.onSelect}
                       >
                         <documentation.icon size={16} aria-hidden="true" />
                       </Button>
                     )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      square
-                      className="icon-button"
-                      aria-label={openFolderLabel}
-                      title={openFolderLabel}
-                      onClick={() => void openFolder(name)}
-                    >
-                      <FolderOpen size={16} aria-hidden="true" />
-                    </Button>
+                    {installed && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        square
+                        className="icon-button"
+                        aria-label={openFolderLabel}
+                        title={openFolderLabel}
+                        onClick={() => void openFolder(name)}
+                      >
+                        <FolderOpen size={16} aria-hidden="true" />
+                      </Button>
+                    )}
                   </Actions>
                 </div>
               );
             })}
-            {inventory.addons.length === 0 && (
-              <EmptyState className="empty-note">{t('addons.noAddons')}</EmptyState>
+            {!inventory && node.loading && (
+              <EmptyState className="empty-note">{t('common.loading')}</EmptyState>
             )}
           </Panel>
         )}

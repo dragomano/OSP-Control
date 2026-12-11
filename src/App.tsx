@@ -1374,6 +1374,18 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
         setAddonsView('node');
       },
     },
+    {
+      id: 'addons.rust',
+      titleKey: 'addons.rust.title',
+      keywordsKey: 'addons.rust.versions',
+      aliases: ['cargo', 'rustc', 'rustup'],
+      sectionKey: 'nav.addons',
+      icon: Code2,
+      run: () => {
+        navigateTo('addons', undefined, 'addons-tab-rust');
+        setAddonsView('rust');
+      },
+    },
     ...(
       [
         ['config', 'settings.backupsTitle', FileCode2],

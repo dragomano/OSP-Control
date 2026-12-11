@@ -99,23 +99,41 @@ fn json<T: DeserializeOwned>(client: &reqwest::blocking::Client, url: &str) -> R
 
 #[tauri::command]
 pub async fn get_node_releases() -> Result<Vec<NodeRelease>, CommandError> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let client = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(12))
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent("OSP-Control")
-            .build()
-            .map_err(|_| catalog_error())?;
-        let releases = json(&client, "https://nodejs.org/dist/index.json")?;
-        let schedule = json(&client, "https://raw.githubusercontent.com/nodejs/Release/main/schedule.json")?;
-        let branches = branches(releases, &schedule, unix_now() / 86_400);
-        if branches.is_empty() {
-            return Err(catalog_error());
-        }
-        Ok(branches)
-    })
-    .await
-    .map_err(|_| catalog_error())?
+    tauri::async_runtime::spawn_blocking(release_catalog).await.map_err(|_| catalog_error())?
+}
+
+fn client() -> Result<reqwest::blocking::Client, CommandError> {
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("OSP-Control")
+        .build()
+        .map_err(|_| catalog_error())
+}
+
+fn releases(client: &reqwest::blocking::Client) -> Result<Vec<Release>, CommandError> {
+    json(client, "https://nodejs.org/dist/index.json")
+}
+
+pub(crate) fn latest_in_branch(major: u32, file: &str) -> Result<Option<String>, CommandError> {
+    Ok(releases(&client()?)?
+        .into_iter()
+        .filter(|release| release.files.iter().any(|package| package == file))
+        .filter_map(|release| version(release.version.strip_prefix('v')?))
+        .filter(|release| release.0 == major)
+        .max()
+        .map(|(major, minor, patch)| format!("{major}.{minor}.{patch}")))
+}
+
+fn release_catalog() -> Result<Vec<NodeRelease>, CommandError> {
+    let client = client()?;
+    let releases = releases(&client)?;
+    let schedule = json(&client, "https://raw.githubusercontent.com/nodejs/Release/main/schedule.json")?;
+    let branches = branches(releases, &schedule, unix_now() / 86_400);
+    if branches.is_empty() {
+        return Err(catalog_error());
+    }
+    Ok(branches)
 }
 
 #[cfg(test)]

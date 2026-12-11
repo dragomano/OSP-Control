@@ -291,7 +291,7 @@ fn write_new(path: &Path, content: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
-fn save_default(root: &Path, from: &str, to: &str) -> Result<(), CommandError> {
+pub(crate) fn save_default(root: &Path, from: &str, to: &str) -> Result<(), CommandError> {
     let system = child(root, "system")?;
     let dat = child(&system, "program.dat")?;
     let original = fs::read_to_string(&dat)?;
@@ -318,10 +318,17 @@ fn save_default(root: &Path, from: &str, to: &str) -> Result<(), CommandError> {
     replace
 }
 
-fn set_default(root: &Path, from: &str, to: &str) -> Result<(), CommandError> {
+pub(crate) fn set_default(root: &Path, from: &str, to: &str) -> Result<(), CommandError> {
     if from == to {
         return Ok(());
     }
+    with_panel_stopped(root, || save_default(root, from, to))
+}
+
+pub(crate) fn with_panel_stopped(
+    root: &Path,
+    apply: impl FnOnce() -> Result<(), CommandError>,
+) -> Result<(), CommandError> {
     let executable = child(&child(root, "bin")?, "ospanel.exe")?;
     if !executable.is_file() {
         return Err(CommandError::new("err.ospanelNotFound"));
@@ -353,8 +360,7 @@ fn set_default(root: &Path, from: &str, to: &str) -> Result<(), CommandError> {
         }
     }
     // An external launch must never make us overwrite the panel's live in-memory state.
-    let saved =
-        if panel_process_running(&executable)? { Err(changed()) } else { save_default(root, from, to) };
+    let saved = if panel_process_running(&executable)? { Err(changed()) } else { apply() };
     if running && !panel_process_running(&executable)? {
         let restarted = launch().and_then(|()| wait_panel(root));
         return saved.and(restarted);

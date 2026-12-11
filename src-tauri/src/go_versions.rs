@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
+    addon_environment,
+    composer_installer::ensure_dir,
     error::CommandError,
     offline::ini_sections,
     paths::{resolve_installation, unix_now},
@@ -26,6 +28,7 @@ const SWITCH: &str = ".switching";
 const CATALOG: &str = "https://go.dev/dl/?mode=json";
 const DOWNLOADS: &str = "https://dl.google.com/go";
 const MAX_ARCHIVE: u64 = 256_000_000;
+const PORTABLE_BIN: &str = r"{root_dir}\addons\{addon_name}\bin";
 const SDK_ENTRIES: &[&str] = &[
     "api",
     "bin",
@@ -113,9 +116,11 @@ fn architecture(ini: &Path) -> Result<&'static str, CommandError> {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct GoVersions {
     installed: Vec<String>,
     primary: String,
+    system_primary: bool,
 }
 
 fn inventory(dir: &Path) -> Result<GoVersions, CommandError> {
@@ -123,8 +128,15 @@ fn inventory(dir: &Path) -> Result<GoVersions, CommandError> {
     if child(&store, SWITCH)?.try_exists()? {
         return Err(recovery_error());
     }
-    let primary = sdk_version(dir)?;
-    let mut installed = vec![primary.clone()];
+    let content = metadata(dir).ok().and_then(|ini| fs::read_to_string(ini).ok()).unwrap_or_default();
+    let primary = if content.starts_with(addon_environment::SYSTEM_ONLY)
+        && SDK_ENTRIES.iter().all(|name| !dir.join(name).exists())
+    {
+        String::new()
+    } else {
+        sdk_version(dir)?
+    };
+    let mut installed: Vec<_> = (!primary.is_empty()).then(|| primary.clone()).into_iter().collect();
     if store.is_dir() {
         for entry in fs::read_dir(&store)? {
             let Ok(name) = entry?.file_name().into_string() else { continue };
@@ -137,7 +149,7 @@ fn inventory(dir: &Path) -> Result<GoVersions, CommandError> {
         }
     }
     installed.sort_by_key(|name| std::cmp::Reverse(version(name)));
-    Ok(GoVersions { installed, primary })
+    Ok(GoVersions { installed, primary, system_primary: addon_environment::is_system(&content) })
 }
 
 #[derive(Deserialize)]
@@ -158,14 +170,23 @@ struct Archive {
 }
 
 fn select(releases: Vec<Release>, arch: &str) -> Vec<(String, Archive)> {
+    select_packages(releases, arch, "zip", "archive")
+}
+
+fn select_packages(
+    releases: Vec<Release>,
+    arch: &str,
+    extension: &str,
+    kind: &str,
+) -> Vec<(String, Archive)> {
     let mut archives = Vec::new();
     for mut release in releases.into_iter().filter(|release| release.stable) {
         let Some(number) = release.version.strip_prefix("go").and_then(version) else { continue };
-        let filename = format!("{}.windows-{arch}.zip", release.version);
+        let filename = format!("{}.windows-{arch}.{extension}", release.version);
         if let Some(index) = release.files.iter().position(|file| {
             file.os == "windows"
                 && file.arch == arch
-                && file.kind == "archive"
+                && file.kind == kind
                 && file.filename == filename
                 && file.sha256.len() == 64
                 && file.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -191,6 +212,14 @@ fn client() -> Result<Client, CommandError> {
 }
 
 fn releases(client: &Client, arch: &str) -> Result<Vec<(String, Archive)>, CommandError> {
+    let archives = select(download_catalog(client)?, arch);
+    if archives.is_empty() {
+        return Err(catalog_error());
+    }
+    Ok(archives)
+}
+
+fn download_catalog(client: &Client) -> Result<Vec<Release>, CommandError> {
     const LIMIT: u64 = 2_000_000;
     let response = client
         .get(CATALOG)
@@ -203,11 +232,19 @@ fn releases(client: &Client, arch: &str) -> Result<Vec<(String, Archive)>, Comma
     if raw.len() as u64 > LIMIT {
         return Err(catalog_error());
     }
-    let archives = select(serde_json::from_slice(&raw).map_err(|_| catalog_error())?, arch);
-    if archives.is_empty() {
-        return Err(catalog_error());
-    }
-    Ok(archives)
+    serde_json::from_slice(&raw).map_err(|_| catalog_error())
+}
+
+pub(crate) fn latest_msi(arch: &str) -> Result<crate::system_runtimes::MsiRelease, CommandError> {
+    let catalog = download_catalog(&client()?)?;
+    let (version, file) =
+        select_packages(catalog, arch, "msi", "installer").into_iter().next().ok_or_else(catalog_error)?;
+    Ok(crate::system_runtimes::MsiRelease {
+        version,
+        url: format!("{DOWNLOADS}/{}", file.filename),
+        sha256: file.sha256,
+        size: Some(file.size),
+    })
 }
 
 struct Stage(PathBuf);
@@ -281,12 +318,14 @@ fn set_primary(
     wanted: &str,
     ini: &Path,
 ) -> Result<(), CommandError> {
-    let previous = child(store, primary)?;
-    let mut moves = sdk_moves(dir, &previous)?;
+    let previous = (!primary.is_empty()).then(|| child(store, primary)).transpose()?;
+    let mut moves = previous.as_ref().map(|path| sdk_moves(dir, path)).transpose()?.unwrap_or_default();
     moves.extend(sdk_moves(incoming, dir)?);
     let marker = child(store, SWITCH)?;
     fs::create_dir(&marker)?;
-    if let Err(error) = fs::create_dir(&previous) {
+    if let Some(previous) = &previous
+        && let Err(error) = fs::create_dir(previous)
+    {
         fs::remove_dir(marker).map_err(|_| recovery_error())?;
         return Err(error.into());
     }
@@ -303,7 +342,9 @@ fn set_primary(
         for (from, to) in moves[..completed].iter().rev() {
             fs::rename(to, from).map_err(|_| recovery_error())?;
         }
-        fs::remove_dir(previous).map_err(|_| recovery_error())?;
+        if let Some(previous) = previous {
+            fs::remove_dir(previous).map_err(|_| recovery_error())?;
+        }
     } else {
         let _ = fs::remove_dir(incoming);
     }
@@ -321,6 +362,47 @@ pub(crate) enum GoVersionAction {
 
 fn installation(custom_path: Option<&str>) -> Result<PathBuf, CommandError> {
     addon(&fs::canonicalize(resolve_installation(custom_path)?)?)
+}
+
+pub(crate) fn system_primary(root: &Path) -> bool {
+    addon(root)
+        .and_then(|dir| metadata(&dir))
+        .ok()
+        .and_then(|ini| fs::read_to_string(ini).ok())
+        .is_some_and(|content| addon_environment::is_system(&content))
+}
+
+#[tauri::command]
+pub(crate) async fn set_system_go_primary(
+    enabled: bool,
+    version: String,
+    custom_path: Option<String>,
+) -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _mutation = crate::module_updates::mutation()?;
+        let _guard = OPERATIONS.try_lock().map_err(|_| CommandError::new("err.updateBusy"))?;
+        let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+        if !enabled {
+            let dir = addon(&root)?;
+            let ini = metadata(&dir)?;
+            return crate::addons::with_panel_stopped(&root, || addon_environment::use_portable(&ini, sdk_version(&dir).is_ok()));
+        }
+        let (bin, arch) = crate::system_runtimes::system_go_sdk(&root, &version)?;
+        let sdk = addon_environment::path_value(bin.parent().ok_or_else(changed)?)?;
+        let fallback = format!(
+            "{}[main]\ncategory = Go\narchitecture = {arch}\nenabled = off\nversion = {version}\ntimestamp = {}\n\
+             [docs]\nEnglish = https://go.dev/doc/\n\
+             [environment]\nGOROOT = {{root_dir}}\\addons\\{{addon_name}}\nPATH = {PORTABLE_BIN};%PATH%\n\
+             [addon_env.bat]\ncomment = ::\ndestination = {{root_dir}}\\data\\cli\\env_{{addon_name}}.bat\n\
+             directory_separator = \\\nenabled = on\nencoding = UTF8\nsource_dir = {{root_dir}}\\system\\templates\n",
+            addon_environment::SYSTEM_ONLY, unix_now()
+        );
+        crate::addons::with_panel_stopped(&root, || {
+            let dir = ensure_dir(&ensure_dir(&root, "addons")?, "Go")?;
+            let ini = child(&ensure_dir(&dir, "ospanel_data")?, "addon.ini")?;
+            addon_environment::use_system(&ini, &fallback, &bin, PORTABLE_BIN, &[("GOROOT", &sdk)])
+        })
+    }).await.map_err(|_| changed())?
 }
 
 #[tauri::command]
@@ -355,14 +437,19 @@ pub async fn change_go_version(
 ) -> Result<(), CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = OPERATIONS.try_lock().map_err(|_| CommandError::new("err.updateBusy"))?;
-        let dir = installation(custom_path.as_deref())?;
+        let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+        let dir = addon(&root)?;
         let ini = metadata(&dir)?;
         let current = inventory(&dir)?;
         if crate::php_releases::version(&version).is_none()
             || current.primary != primary
-            || version == primary
+            || (version == primary && !(current.system_primary && matches!(action, GoVersionAction::Primary)))
         {
             return Err(changed());
+        }
+        if version == primary {
+            let _mutation = crate::module_updates::mutation()?;
+            return crate::addons::with_panel_stopped(&root, || addon_environment::use_portable(&ini, true));
         }
         let store = child(&dir, STORE)?;
         if !store.try_exists()? {
@@ -376,7 +463,15 @@ pub async fn change_go_version(
                 install(&store, &target, &version, architecture(&ini)?)
             }
             GoVersionAction::Primary if installed => {
-                set_primary(&dir, &store, &target, &primary, &version, &ini)
+                if current.system_primary || primary.is_empty() {
+                    let _mutation = crate::module_updates::mutation()?;
+                    crate::addons::with_panel_stopped(&root, || {
+                        set_primary(&dir, &store, &target, &primary, &version, &ini)?;
+                        addon_environment::use_portable(&ini, true)
+                    })
+                } else {
+                    set_primary(&dir, &store, &target, &primary, &version, &ini)
+                }
             }
             GoVersionAction::Remove if installed => {
                 safe_tree(&target)?;

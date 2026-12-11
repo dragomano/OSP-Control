@@ -179,6 +179,9 @@ impl PackageManager {
 }
 
 fn node_dir(root: &Path, engine: &str) -> Result<PathBuf, CommandError> {
+    if engine == crate::system_runtimes::SYSTEM_NODE_ENGINE {
+        return crate::system_runtimes::project_node_dir(root);
+    }
     let version = engine
         .strip_prefix("Node-")
         .filter(|version| {
@@ -250,6 +253,11 @@ pub(crate) fn get_node_package_managers(
 fn installed(root: Option<&Path>, node_engine: Option<&str>, system_dirs: &[PathBuf]) -> Vec<PackageManager> {
     let mut node_dirs = Vec::new();
     if let Some(root) = root {
+        if node_engine == Some(crate::system_runtimes::SYSTEM_NODE_ENGINE)
+            && let Ok(dir) = node_dir(root, crate::system_runtimes::SYSTEM_NODE_ENGINE)
+        {
+            node_dirs.push(dir);
+        }
         node_dirs.extend(
             node_options(root)
                 .1
@@ -338,7 +346,9 @@ pub(crate) struct Runner {
 
 impl Runner {
     pub(crate) fn resolve(root: &Path, engine: &str, manager: PackageManager) -> Result<Self, CommandError> {
-        if !node_options(root).1.iter().any(|version| version == engine) {
+        if engine != crate::system_runtimes::SYSTEM_NODE_ENGINE
+            && !node_options(root).1.iter().any(|version| version == engine)
+        {
             return Err(runtime_required());
         }
         let node_dir = node_dir(root, engine)?;

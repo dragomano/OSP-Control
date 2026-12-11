@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod addon_environment;
 mod addons;
 mod app;
 mod app_update_handoff;
@@ -45,11 +46,13 @@ mod project_tasks;
 mod project_templates;
 mod project_workspace;
 mod projects;
+mod rust_addon;
 mod services;
 mod settings;
 mod shell;
 mod starter_install;
 mod starter_setup;
+mod system_runtimes;
 mod tray_panel;
 mod update_files;
 mod update_sources;
@@ -396,8 +399,16 @@ fn main() {
             projects::global_project_engines,
             addons::get_addons,
             go_versions::get_go_versions,
+            system_runtimes::get_system_runtime,
+            system_runtimes::update_system_runtime,
+            system_runtimes::set_system_node_primary,
+            go_versions::set_system_go_primary,
             go_versions::get_go_releases,
             go_versions::change_go_version,
+            rust_addon::get_rust_addon,
+            rust_addon::get_rust_releases,
+            rust_addon::change_rust_addon,
+            rust_addon::open_rust_addon,
             node_package_manager::get_node_package_managers,
             node_package_manager::save_project_node_package_manager,
             addons::open_addon_folder,

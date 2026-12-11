@@ -204,9 +204,13 @@ fn update_metadata_at(dir: &Path, version: &str, timestamp: u64) -> Result<(), C
 }
 
 pub(crate) fn write_package_metadata(ini: &Path, version: &str, timestamp: u64) -> Result<(), CommandError> {
+    let content = metadata_content(&fs::read_to_string(ini)?, version, timestamp)?;
+    replace_package_metadata(ini, &content)
+}
+
+pub(crate) fn replace_package_metadata(ini: &Path, content: &str) -> Result<(), CommandError> {
     use std::io::Write;
     let data = ini.parent().ok_or_else(metadata_error)?;
-    let content = metadata_content(&fs::read_to_string(&ini)?, version, timestamp)?;
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|_| metadata_error())?
@@ -218,7 +222,7 @@ pub(crate) fn write_package_metadata(ini: &Path, version: &str, timestamp: u64) 
         file.sync_all()?;
         drop(file);
         // Replace the file instead of truncating a possible hard link outside the module.
-        fs::rename(&temporary, &ini)
+        fs::rename(&temporary, ini)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);

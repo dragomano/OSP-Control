@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppView } from '../src/App';
@@ -29,7 +29,13 @@ import { demoDicts, demoLanguages, demoTitle } from '../src/demo/localization';
 import { getDemoNodeVersions, updateDemoNodeVersions } from '../src/demo/nodeVersions';
 import { DemoViewSync, demoStorage } from '../src/demo/runtime';
 import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i18n';
-import { openAddonFolder, openInBrowser, readProjectFile, readProjectWorkspace } from '../src/ospanel';
+import {
+  getSystemRuntime,
+  openAddonFolder,
+  openInBrowser,
+  readProjectFile,
+  readProjectWorkspace,
+} from '../src/ospanel';
 import {
   colorForTag,
   knownProjectTags,
@@ -53,6 +59,19 @@ vi.mock('../src/ospanel', async (importOriginal) => {
     getNodeReleases: async () => (await import('../src/demo/adapter')).getNodeReleases(),
     getGoVersions: async () => (await import('../src/demo/adapter')).getGoVersions(),
     getGoReleases: async () => (await import('../src/demo/adapter')).getGoReleases(),
+    getRustAddon: async () => (await import('../src/demo/adapter')).getRustAddon(),
+    getRustReleases: async () => (await import('../src/demo/adapter')).getRustReleases(),
+    getSystemRuntime: vi.fn(async (...args: Parameters<typeof actual.getSystemRuntime>) =>
+      (await import('../src/demo/adapter')).getSystemRuntime(...args),
+    ),
+    updateSystemRuntime: async (...args: Parameters<typeof actual.updateSystemRuntime>) =>
+      (await import('../src/demo/adapter')).updateSystemRuntime(...args),
+    setSystemNodePrimary: async (...args: Parameters<typeof actual.setSystemNodePrimary>) =>
+      (await import('../src/demo/adapter')).setSystemNodePrimary(...args),
+    setSystemGoPrimary: async (...args: Parameters<typeof actual.setSystemGoPrimary>) =>
+      (await import('../src/demo/adapter')).setSystemGoPrimary(...args),
+    changeRustAddon: async (...args: Parameters<typeof actual.changeRustAddon>) =>
+      (await import('../src/demo/adapter')).changeRustAddon(...args),
     changeGoVersion: async (...args: Parameters<typeof actual.changeGoVersion>) =>
       (await import('../src/demo/adapter')).changeGoVersion(...args),
     changeNodeVersion: async (...args: Parameters<typeof actual.changeNodeVersion>) =>
@@ -119,6 +138,112 @@ describe('demo isolation and navigation', () => {
     expect(button).toHaveAttribute('title', 'Open folder');
     fireEvent.click(button);
     expect(openAddonFolder).toHaveBeenCalledExactlyOnceWith('MongoShell');
+  });
+
+  it('installs portable Rust and changes the default toolchain through its add-on page', async () => {
+    renderAddons();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Rust versions' }));
+    expect(await screen.findByText('1.94.0')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Update system Rust' }));
+    expect(await screen.findByText('1.95.0')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Install portable Rust' }));
+    const stable = 'stable-x86_64-pc-windows-msvc';
+    const pinned = '1.75.0-x86_64-pc-windows-msvc';
+    expect(await screen.findByRole('button', { name: `Remove ${stable}` })).toBeDisabled();
+    expect(await screen.findByText('1.96.0')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('textbox', { name: /^Channel or version/ }), {
+      target: { value: '1.75.0' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Install' }));
+    fireEvent.click(await screen.findByRole('button', { name: `Set as default ${pinned}` }));
+    expect(await screen.findByRole('button', { name: `Set as default ${stable}` })).toBeEnabled();
+    expect(screen.getByRole('button', { name: `Remove ${pinned}` })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Update Rust' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'All add-ons' }));
+    const row = (await screen.findByText('1.75.0')).closest<HTMLElement>('.addon-row');
+    if (!row) throw new Error('Expected the installed Rust add-on row');
+    expect(within(row).getByRole('button', { name: 'Manage Rust versions' })).toBeEnabled();
+    expect(within(row).getByRole('button', { name: 'Open folder' })).toBeEnabled();
+    fireEvent.click(within(row).getByRole('button', { name: 'Documentation' }));
+    expect(openInBrowser).toHaveBeenLastCalledWith('https://doc.rust-lang.org/book/');
+  });
+
+  it('updates a detected system runtime from its tab alongside portable versions', async () => {
+    renderAddons();
+    fireEvent.click(screen.getByRole('tab', { name: 'Node.js' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Update system Node.js' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(screen.getByText(/^System Node\.js ·/)).toHaveTextContent('24.4.0'));
+    expect(await screen.findByRole('heading', { name: 'Node.js versions' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Go', 'System Go'],
+    ['Rust', 'System Rust'],
+  ])('selects and clears the system %s installation as the add-on default', async (tab, label) => {
+    renderAddons();
+    fireEvent.click(screen.getByRole('tab', { name: tab }));
+    const row = within(await screen.findByRole('group', { name: label }));
+    fireEvent.click(row.getByRole('button', { name: 'Set as default' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    expect(await row.findByRole('button', { name: 'Clear default version' })).toBeEnabled();
+    fireEvent.click(row.getByRole('button', { name: 'Clear default version' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    expect(await row.findByRole('button', { name: 'Set as default' })).toBeEnabled();
+  });
+
+  it('switches the default OSPanel project runtime between system Node.js and Herd at the same version', async () => {
+    const {
+      getGlobalProjectEngines,
+      getSystemRuntime: demoRuntimes,
+      updateSystemRuntime,
+    } = await import('../src/demo/adapter');
+    const [system] = await demoRuntimes('node');
+    await updateSystemRuntime('node', system.version);
+    renderAddons();
+    fireEvent.click(screen.getByRole('tab', { name: 'Node.js' }));
+    const systemRow = within(await screen.findByRole('group', { name: /^System Node\.js$/ }));
+    const herdRow = within(await screen.findByRole('group', { name: 'Node.js from Laravel Herd' }));
+    expect(systemRow.getByText('24.4.0')).toBeInTheDocument();
+    expect(herdRow.getByText('24.4.0')).toBeInTheDocument();
+    expect(herdRow.queryByRole('button', { name: 'Update system Node.js' })).toBeNull();
+    fireEvent.click(systemRow.getByRole('button', { name: 'Set as default' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    expect(await systemRow.findByRole('button', { name: 'Clear default version' })).toBeEnabled();
+    expect((await getGlobalProjectEngines()).nodeEngine).toBe('Node-system');
+    fireEvent.click(herdRow.getByRole('button', { name: 'Set as default' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    expect(await herdRow.findByRole('button', { name: 'Clear default version' })).toBeEnabled();
+    expect(systemRow.getByRole('button', { name: 'Set as default' })).toBeEnabled();
+    expect((await getGlobalProjectEngines()).nodeEngine).toBe('Node-system');
+    fireEvent.click(herdRow.getByRole('button', { name: 'Clear default version' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    await waitFor(async () => expect((await getGlobalProjectEngines()).nodeEngine).toBe(''));
+  });
+
+  it('shows the latest installed Herd release alongside the active and default releases', async () => {
+    vi.mocked(getSystemRuntime).mockResolvedValueOnce([
+      {
+        version: '24.24.0',
+        updater: null,
+        herd: true,
+        canMakePrimary: true,
+        primary: false,
+        herdActiveVersion: '24.22.3',
+        herdPrimaryVersion: '24.22.1',
+      },
+    ]);
+    renderAddons();
+    fireEvent.click(screen.getByRole('tab', { name: 'Node.js' }));
+    const herd = within(await screen.findByRole('group', { name: 'Node.js from Laravel Herd' }));
+    expect(herd.getByText('24.24.0')).toBeInTheDocument();
+    expect(herd.getByText('Active in NVM · 24.22.3')).toBeInTheDocument();
+    expect(herd.getByText('OSPanel default · 24.22.1')).toBeInTheDocument();
+    expect(herd.getByRole('button', { name: 'Set as default' })).toBeEnabled();
+    expect(herd.getByRole('button', { name: 'Clear default version' })).toBeEnabled();
+    expect(herd.queryByRole('button', { name: 'Update system Node.js' })).toBeNull();
   });
 
   it('installs an additional Go version, switches the default and removes the inactive version', async () => {

@@ -1196,8 +1196,81 @@ export type AddonsState = {
 
 export type NodeRelease = { branch: number; available: string; channel: 'lts' | 'current' | 'eol' };
 export type NodeVersionAction = 'install' | 'update' | 'primary' | 'clearPrimary' | 'remove';
-export type GoVersions = { installed: string[]; primary: string };
+export type GoVersions = { installed: string[]; primary: string; systemPrimary: boolean };
 export type GoVersionAction = 'install' | 'primary' | 'remove';
+export type SystemRuntimeId = 'go' | 'node';
+export type SystemRuntime = {
+  version: string;
+  updater: 'msi' | 'nvm' | null;
+  herd: boolean;
+  canMakePrimary: boolean;
+  primary: boolean;
+  herdActiveVersion?: string;
+  herdPrimaryVersion?: string;
+};
+export type SystemRuntimeUpdate = 'current' | 'updated' | 'restartRequired';
+
+export async function getSystemRuntime(runtime: SystemRuntimeId): Promise<SystemRuntime[]> {
+  if (!isTauri()) return [];
+  return invoke('get_system_runtime', { runtime, ...customPathArgs() });
+}
+
+export async function updateSystemRuntime(
+  runtime: SystemRuntimeId,
+  version: string,
+): Promise<SystemRuntimeUpdate> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  return invoke('update_system_runtime', { runtime, version, ...customPathArgs() });
+}
+
+export async function setSystemNodePrimary(enabled: boolean, version: string, herd: boolean): Promise<void> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  await invoke('set_system_node_primary', { enabled, version, herd, ...customPathArgs() });
+}
+
+export async function setSystemGoPrimary(enabled: boolean, version: string): Promise<void> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  await invoke('set_system_go_primary', { enabled, version, ...customPathArgs() });
+}
+export type RustAddon = {
+  ready: boolean;
+  installed: string[];
+  toolchainVersions: Record<string, string>;
+  primary: string | null;
+  buildTools: boolean;
+  system: { version: string; canUpdate: boolean; canMakePrimary: boolean } | null;
+  systemPrimary: boolean;
+};
+export type RustAction =
+  | 'bootstrap'
+  | 'install'
+  | 'primary'
+  | 'remove'
+  | 'update'
+  | 'updateSystem'
+  | 'primarySystem'
+  | 'clearSystemPrimary';
+export type RustReleases = Record<string, { version: string; update: boolean }>;
+
+export async function getRustAddon(): Promise<RustAddon> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  return invoke('get_rust_addon', customPathArgs());
+}
+
+export async function getRustReleases(): Promise<RustReleases> {
+  if (!isTauri()) return {};
+  return invoke('get_rust_releases', customPathArgs());
+}
+
+export async function changeRustAddon(action: RustAction, toolchain?: string): Promise<RustAddon> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  return invoke('change_rust_addon', { action, toolchain: toolchain ?? null, ...customPathArgs() });
+}
+
+export async function openRustAddon(terminal: boolean): Promise<void> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  await invoke('open_rust_addon', { terminal, ...customPathArgs() });
+}
 
 export async function getGoVersions(): Promise<GoVersions> {
   if (!isTauri()) throw new Error('err.goMissing');

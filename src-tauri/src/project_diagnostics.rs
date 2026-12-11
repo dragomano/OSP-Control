@@ -872,11 +872,12 @@ fn inspect(
     let mut web_unavailable = false;
     for module in required {
         if module.starts_with("Node-") {
-            let (severity, outcome) = if installed_node.iter().any(|name| name == module) {
-                ("ok", "ok")
+            let available = if module == crate::system_runtimes::SYSTEM_NODE_ENGINE {
+                crate::system_runtimes::project_node_dir(root).is_ok()
             } else {
-                ("error", "missing")
+                installed_node.iter().any(|name| name == module)
             };
+            let (severity, outcome) = if available { ("ok", "ok") } else { ("error", "missing") };
             let mut result = check(
                 &format!("module:{module}"),
                 "runtime",

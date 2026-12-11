@@ -35,10 +35,16 @@ import {
   type PhpComponent,
   type PhpComponents,
   type PhpComponentUpdateProgress,
+  type RustAction,
+  type RustAddon,
+  type RustReleases,
   readProjectWorkspace as readBrowserProjectWorkspace,
   readProjectFile,
   refreshService as refreshBrowserService,
   runStarterNodeAction as runBrowserStarterNodeAction,
+  type SystemRuntime,
+  type SystemRuntimeId,
+  type SystemRuntimeUpdate,
 } from '../ospanel';
 import { projectDomains } from '../projectWorkspace';
 import { demoText } from './localization';
@@ -46,6 +52,139 @@ import { demoNodeReleases, getDemoNodeVersions, updateDemoNodeVersions } from '.
 import { getDemoProjects } from './projects';
 
 const nodeEngine = (version: string) => `Node-${version}`;
+
+let demoRust: RustAddon = {
+  ready: false,
+  installed: [],
+  toolchainVersions: {},
+  primary: null,
+  buildTools: false,
+  system: { version: '1.94.0', canUpdate: true, canMakePrimary: true },
+  systemPrimary: false,
+};
+
+export async function getRustAddon(): Promise<RustAddon> {
+  return demoRust;
+}
+
+const demoTrackingVersions: Record<string, string> = {
+  stable: '1.96.0',
+  beta: '1.97.0-beta.1',
+  nightly: '1.98.0-nightly',
+};
+
+export async function getRustReleases(): Promise<RustReleases> {
+  const releases: RustReleases = {};
+  for (const name of demoRust.installed) {
+    const release = demoTrackingVersions[name.split('-')[0]];
+    if (release) releases[name] = { version: release, update: demoRust.toolchainVersions[name] !== release };
+  }
+  return releases;
+}
+
+export async function changeRustAddon(action: RustAction, toolchain = 'stable'): Promise<RustAddon> {
+  const native = (channel: string) => `${channel}-x86_64-pc-windows-msvc`;
+  switch (action) {
+    case 'bootstrap':
+      demoRust = {
+        ...demoRust,
+        ready: true,
+        installed: [native('stable')],
+        primary: native('stable'),
+        toolchainVersions: { [native('stable')]: '1.95.0' },
+      };
+      break;
+    case 'install':
+      demoRust = {
+        ...demoRust,
+        installed: [...new Set([...demoRust.installed, native(toolchain)])],
+        toolchainVersions: {
+          ...demoRust.toolchainVersions,
+          [native(toolchain)]: demoTrackingVersions[toolchain] ?? toolchain,
+        },
+      };
+      break;
+    case 'primary':
+      demoRust = { ...demoRust, primary: toolchain, systemPrimary: false };
+      break;
+    case 'remove':
+      demoRust = {
+        ...demoRust,
+        installed: demoRust.installed.filter((name) => name !== toolchain),
+        toolchainVersions: Object.fromEntries(
+          Object.entries(demoRust.toolchainVersions).filter(([name]) => name !== toolchain),
+        ),
+      };
+      break;
+    case 'update': {
+      const releases = await getRustReleases();
+      demoRust = {
+        ...demoRust,
+        toolchainVersions: {
+          ...demoRust.toolchainVersions,
+          ...Object.fromEntries(Object.entries(releases).map(([name, release]) => [name, release.version])),
+        },
+      };
+      break;
+    }
+    case 'updateSystem':
+      demoRust = { ...demoRust, system: { version: '1.95.0', canUpdate: true, canMakePrimary: true } };
+      break;
+    case 'primarySystem':
+      if (demoRust.system?.version !== toolchain) throw new Error('err.rustSystemUnavailable');
+      demoRust = { ...demoRust, systemPrimary: true };
+      break;
+    case 'clearSystemPrimary':
+      demoRust = { ...demoRust, systemPrimary: false };
+      break;
+  }
+  return demoRust;
+}
+
+export async function openRustAddon(_terminal: boolean): Promise<void> {}
+
+const demoSystem: Record<SystemRuntimeId, SystemRuntime> = {
+  go: { version: '1.26.1', updater: 'msi', herd: false, canMakePrimary: true, primary: false },
+  node: { version: '24.2.0', updater: 'nvm', herd: false, canMakePrimary: true, primary: false },
+};
+let demoHerd: SystemRuntime = {
+  version: '24.4.0',
+  updater: null,
+  herd: true,
+  canMakePrimary: true,
+  primary: false,
+  herdActiveVersion: '24.2.0',
+};
+
+export async function getSystemRuntime(runtime: SystemRuntimeId): Promise<SystemRuntime[]> {
+  return runtime === 'node' ? [demoSystem.node, demoHerd] : [demoSystem.go];
+}
+
+export async function updateSystemRuntime(
+  runtime: SystemRuntimeId,
+  installedVersion: string,
+): Promise<SystemRuntimeUpdate> {
+  const version = runtime === 'go' ? '1.26.2' : '24.4.0';
+  if (demoSystem[runtime].version !== installedVersion) throw new Error('err.systemRuntimeUnavailable');
+  if (demoSystem[runtime].version === version) return 'current';
+  demoSystem[runtime] = { ...demoSystem[runtime], version };
+  return 'updated';
+}
+
+export async function setSystemNodePrimary(enabled: boolean, version: string, herd: boolean): Promise<void> {
+  const selected = herd ? demoHerd : demoSystem.node;
+  if (selected.version !== version || (!enabled && !selected.primary))
+    throw new Error('err.systemRuntimeUnavailable');
+  demoSystem.node = { ...demoSystem.node, primary: enabled && !herd };
+  demoHerd = { ...demoHerd, primary: enabled && herd };
+  if (enabled) updateDemoNodeVersions((state) => ({ ...state, primaryBranch: null }));
+}
+
+export async function setSystemGoPrimary(enabled: boolean, version: string): Promise<void> {
+  if (enabled && demoSystem.go.version !== version) throw new Error('err.systemRuntimeUnavailable');
+  demoSystem.go = { ...demoSystem.go, primary: enabled };
+  demoGo = { ...demoGo, systemPrimary: enabled };
+}
 
 const demoComposePath = 'C:\\Projects\\example-site\\development.yaml';
 const demoNodeComposePath = 'C:\\Projects\\example-node\\development.yml';
@@ -225,7 +364,7 @@ export const runStarterNodeAction: typeof runBrowserStarterNodeAction = async (
 };
 
 const demoGoReleases = ['1.26.2', '1.25.9'];
-let demoGo: GoVersions = { primary: '1.25.5', installed: ['1.25.5'] };
+let demoGo: GoVersions = { primary: '1.25.5', installed: ['1.25.5'], systemPrimary: false };
 
 export async function getGoVersions(): Promise<GoVersions> {
   return demoGo;
@@ -239,7 +378,7 @@ export async function changeGoVersion(action: GoVersionAction, version: string, 
   const installed = demoGo.installed.includes(version);
   if (
     demoGo.primary !== primary ||
-    version === primary ||
+    (version === primary && !(action === 'primary' && demoGo.systemPrimary)) ||
     (action === 'install' ? installed || !demoGoReleases.includes(version) : !installed)
   )
     throw new Error('err.goChanged');
@@ -247,7 +386,8 @@ export async function changeGoVersion(action: GoVersionAction, version: string, 
   if (action === 'install') {
     demoGo = { ...demoGo, installed: [...demoGo.installed, version] };
   } else if (action === 'primary') {
-    demoGo = { ...demoGo, primary: version };
+    demoGo = { ...demoGo, primary: version, systemPrimary: false };
+    demoSystem.go = { ...demoSystem.go, primary: false };
   } else {
     demoGo = { ...demoGo, installed: demoGo.installed.filter((item) => item !== version) };
   }
@@ -270,6 +410,15 @@ export async function getAddons(): Promise<AddonsState> {
         docs: { english: 'https://addon.example/mongotools/', russian: null },
       },
       { name: 'NVM', version: '1.1.12', docs: { english: 'https://addon.example/nvm/', russian: null } },
+      ...(demoRust.ready
+        ? [
+            {
+              name: 'Rust',
+              version: demoRust.primary?.match(/^\d+\.\d+\.\d+/)?.[0] ?? '1.95.0',
+              docs: { english: 'https://doc.rust-lang.org/book/', russian: 'https://doc.rust-lang.ru/book/' },
+            },
+          ]
+        : []),
     ],
     nvmAvailable: true,
     installed: Object.values(installed).filter((version) => version !== undefined),
@@ -305,6 +454,10 @@ export async function changeNodeVersion(action: NodeVersionAction, version: stri
   )
     throw new Error('err.nodeChanged');
   if (action === 'install' || action === 'update') await wait(450);
+  if (action === 'primary') {
+    demoSystem.node = { ...demoSystem.node, primary: false };
+    demoHerd = { ...demoHerd, primary: false };
+  }
   updateDemoNodeVersions((state) =>
     action === 'primary'
       ? { ...state, primaryBranch: branch }
@@ -316,7 +469,11 @@ export async function getGlobalProjectEngines() {
   const engines = await getBrowserGlobalProjectEngines();
   const { installed, primaryBranch } = getDemoNodeVersions();
   const version = primaryBranch ? installed[primaryBranch] : undefined;
-  return { ...engines, nodeEngine: version ? nodeEngine(version) : '' };
+  return {
+    ...engines,
+    nodeEngine:
+      demoSystem.node.primary || demoHerd.primary ? 'Node-system' : version ? nodeEngine(version) : '',
+  };
 }
 
 export async function getProjectModuleOptions() {
