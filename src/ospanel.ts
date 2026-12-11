@@ -673,6 +673,25 @@ export async function openProjectConsole(domain: string): Promise<void> {
 
 export type ModuleOpenAction = 'console' | 'explorer' | 'browser' | 'shell';
 
+export type ConsolePhp = {
+  configured: boolean;
+  selected: string | null;
+  active: string | null;
+  conflict: { path: string; revision: string | null } | null;
+};
+
+export async function getConsolePhp(installationPath?: string): Promise<ConsolePhp> {
+  return invoke('get_console_php', { customPath: installationPath || customPathArgs().customPath });
+}
+
+export async function setConsolePhp(name: string | null): Promise<ConsolePhp> {
+  return invoke('set_console_php', { name, ...customPathArgs() });
+}
+
+export async function clearConsolePhpConflict(revision: string): Promise<ConsolePhp> {
+  return invoke('clear_console_php_conflict', { revision, ...customPathArgs() });
+}
+
 export async function openModule(name: string, action: ModuleOpenAction): Promise<void> {
   if (isTauri()) {
     await invoke('open_module', { name, action, ...customPathArgs() });

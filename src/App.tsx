@@ -1773,6 +1773,8 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
                     onSync={loadSnapshot}
                     onRestartAll={restartAllServices}
                     onProfiles={setProfileService}
+                    consolePhpEnabled={isDesktopApp() || import.meta.env.VITE_UI_WORKSHOP === '1'}
+                    installationPath={snapshot?.path ?? undefined}
                     onComponents={
                       isDesktopApp() || import.meta.env.VITE_UI_WORKSHOP === '1'
                         ? setComponentsModule

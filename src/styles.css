@@ -1031,6 +1031,10 @@ code {
   color: #a3927a;
   margin-top: 4px;
 }
+.service-console-php-notice > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .service-list {
   container: service-list / inline-size;
   border: 1px solid var(--line);
@@ -1155,7 +1159,8 @@ code {
   overflow-wrap: anywhere;
 }
 .service-state,
-.service-busy-badge {
+.service-busy-badge,
+.service-console-php-badge {
   max-width: 100%;
   height: auto;
   white-space: normal;
@@ -1177,6 +1182,11 @@ code {
   padding: 1px 6px;
   border-radius: 10px;
   border: 1px solid var(--k-4d3b26);
+}
+.service-console-php-badge {
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 10px;
 }
 .service-card-busy {
   font-size: 9px;

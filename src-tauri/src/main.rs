@@ -8,6 +8,7 @@ mod app_updates;
 mod backups;
 mod code_fonts;
 mod composer_installer;
+mod console_php;
 mod database_update;
 mod db;
 mod db_profile_backup;
@@ -364,6 +365,9 @@ fn main() {
             mail::read_mail,
             module_actions::open_module,
             module_actions::open_project_console,
+            console_php::get_console_php,
+            console_php::set_console_php,
+            console_php::clear_console_php_conflict,
             module_profiles::list_module_profiles,
             php_components::list_php_components,
             php_components::check_php_component_update,

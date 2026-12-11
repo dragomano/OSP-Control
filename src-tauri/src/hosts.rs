@@ -20,6 +20,8 @@ const END: &str = "# OPEN SERVER PANEL: END OF THE LIST";
 
 #[path = "hosts_elevation.rs"]
 mod elevation;
+#[cfg(windows)]
+pub(crate) use elevation::clear_os_panel_php_from_machine_path;
 pub(crate) use elevation::early_mode;
 
 #[derive(Debug, Deserialize, Serialize)]

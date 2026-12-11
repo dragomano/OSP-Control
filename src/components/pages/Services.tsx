@@ -7,12 +7,20 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Terminal,
   Trash2,
 } from 'lucide-react';
-import { useLayoutEffect, useState } from 'react';
-import { useI18n } from '../../i18n';
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { errorText, useI18n } from '../../i18n';
 import { ModuleUpdateAction, ModuleUpdateToolbar, useModuleUpdates } from '../../moduleUpdates';
-import type { RemovedModule } from '../../ospanel';
+import {
+  askConfirm,
+  type ConsolePhp,
+  clearConsolePhpConflict,
+  getConsolePhp,
+  type RemovedModule,
+  setConsolePhp,
+} from '../../ospanel';
 import { ModuleConnectionAction } from '../dialogs/ModuleConnectionDialog';
 import {
   type Notify,
@@ -48,6 +56,8 @@ export function Services({
   pendingServices,
   onProfiles,
   onComponents,
+  consolePhpEnabled = false,
+  installationPath,
   onOpenMail,
   panelOnline = true,
 }: {
@@ -68,6 +78,8 @@ export function Services({
   pendingServices?: ReadonlySet<string>;
   onProfiles?: (service: Service) => void;
   onComponents?: (name: string) => void;
+  consolePhpEnabled?: boolean;
+  installationPath?: string;
   onOpenMail?: () => void;
   // When the panel is stopped, module start/stop is disabled.
   panelOnline?: boolean;
@@ -78,6 +90,51 @@ export function Services({
   const [syncing, setSyncing] = useState(false);
   const [restartingAll, setRestartingAll] = useState(false);
   const [collapsed, setCollapsed] = useState<Partial<Record<ServiceGroupId, boolean>>>({});
+  const [consolePhp, setConsolePhpState] = useState<ConsolePhp>();
+  const [consolePhpBusy, setConsolePhpBusy] = useState(false);
+  const phpModules = services.filter(({ name }) => /^PHP-\d+\.\d+$/.test(name)).map(({ name }) => name);
+  useEffect(() => {
+    if (!consolePhpEnabled || consolePhpBusy) return;
+    let current = true;
+    const refresh = () => {
+      void getConsolePhp(installationPath).then(
+        (state) => {
+          if (current) setConsolePhpState(state);
+        },
+        () => {},
+      );
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      current = false;
+      window.removeEventListener('focus', refresh);
+    };
+  }, [consolePhpEnabled, consolePhpBusy, installationPath]);
+
+  const updateConsolePhp = async (change: () => Promise<ConsolePhp>) => {
+    setConsolePhpBusy(true);
+    try {
+      const state = await change();
+      setConsolePhpState(state);
+      notify(t(state.conflict ? 'consolePhp.conflictTitle' : 'consolePhp.reopen'));
+    } catch (error) {
+      notify(errorText(t, error, 'err.consolePhpPath'));
+    } finally {
+      setConsolePhpBusy(false);
+    }
+  };
+
+  const resolveConsolePhpConflict = async (revision: string) => {
+    if (await askConfirm(t('consolePhp.clearConflictConfirm'), t('consolePhp.conflictTitle'))) {
+      await updateConsolePhp(() => clearConsolePhpConflict(revision));
+    }
+  };
+
+  const consolePhpConflict = consolePhp?.conflict;
+  const conflictRevision = consolePhpConflict?.revision;
+  const staleConsolePhp =
+    consolePhp?.configured && (!consolePhp.selected || !phpModules.includes(consolePhp.selected));
   // A service is busy either because its own command is running or because the panel restarts.
   const isBusy = (name: string) =>
     panelRestarting || Boolean(updates.active[name]) || Boolean(pendingServices?.has(name));
@@ -154,10 +211,10 @@ export function Services({
           <span>{t('services.syncedNote')}</span>
         </div>
         <Button
-          variant="ghost"
           type="button"
-          className="text-button"
+          className="secondary-button"
           disabled={syncing}
+          aria-busy={syncing}
           onClick={() => {
             setSyncing(true);
             void onSync()
@@ -167,9 +224,48 @@ export function Services({
               .finally(() => setSyncing(false));
           }}
         >
+          <RefreshCw size={14} className={syncing ? 'spin' : undefined} aria-hidden="true" />
           {t('services.checkAgain')}
         </Button>
       </Notice>
+      {consolePhpEnabled && (consolePhpConflict || staleConsolePhp) && (
+        <Notice className="notice service-console-php-notice" role="status">
+          <Terminal size={18} />
+          <div>
+            <b>{t(consolePhpConflict ? 'consolePhp.conflictTitle' : 'consolePhp.title')}</b>
+            <span>
+              {consolePhpConflict
+                ? t(conflictRevision ? 'consolePhp.osPanelConflict' : 'consolePhp.externalConflict', {
+                    path: consolePhpConflict.path,
+                  })
+                : t('consolePhp.unavailable')}
+            </span>
+          </div>
+          {conflictRevision && !staleConsolePhp ? (
+            <Button
+              variant="ghost"
+              className="text-button"
+              type="button"
+              disabled={consolePhpBusy || changingModule || updates.busy}
+              onClick={() => void resolveConsolePhpConflict(conflictRevision)}
+            >
+              {t('consolePhp.clearConflict')}
+            </Button>
+          ) : (
+            staleConsolePhp && (
+              <Button
+                variant="ghost"
+                className="text-button"
+                type="button"
+                disabled={consolePhpBusy || changingModule || updates.busy}
+                onClick={() => void updateConsolePhp(() => setConsolePhp(null))}
+              >
+                {t('consolePhp.clear')}
+              </Button>
+            )
+          )}
+        </Notice>
+      )}
       {removedModules.length > 0 && onRestoreModule && (
         <section className="service-group">
           <h2 className="service-archive-heading">{t('services.removedTitle')}</h2>
@@ -263,6 +359,8 @@ export function Services({
                     const mustStop = panelOnline && service.status !== 'stopped';
                     const profileName = service.profile || t('common.unknown');
                     const profilesLabel = t('profiles.open', { name: service.name, profile: profileName });
+                    const phpModule = phpModules.includes(service.name);
+                    const selectedPhp = consolePhp?.selected === service.name;
                     const entries = serviceMenuEntries(
                       service,
                       onAction,
@@ -270,14 +368,29 @@ export function Services({
                       notify,
                       busy || changingModule || updates.busy,
                       controlsDisabled,
-                      onComponents && /^PHP-\d+\.\d+$/.test(service.name)
-                        ? {
-                            label: t('phpComponents.menu'),
-                            icon: Puzzle,
-                            disabled: busy || changingModule || updates.busy,
-                            onSelect: () => onComponents(service.name),
-                          }
-                        : undefined,
+                      {
+                        settings:
+                          onComponents && phpModule
+                            ? {
+                                label: t('phpComponents.menu'),
+                                icon: Puzzle,
+                                disabled: busy || changingModule || updates.busy,
+                                onSelect: () => onComponents(service.name),
+                              }
+                            : undefined,
+                        consoleDefault:
+                          consolePhpEnabled && phpModule
+                            ? {
+                                label: t(selectedPhp ? 'consolePhp.clear' : 'consolePhp.select'),
+                                icon: Terminal,
+                                disabled: consolePhpBusy || busy || changingModule || updates.busy,
+                                onSelect: () =>
+                                  void updateConsolePhp(() =>
+                                    setConsolePhp(selectedPhp ? null : service.name),
+                                  ),
+                              }
+                            : undefined,
+                      },
                     );
                     if (onRemoveModule) {
                       entries.push({
@@ -344,6 +457,9 @@ export function Services({
                             </StatusBadge>
                             {commandProgress && (
                               <Badge className="service-busy-badge">{commandProgress}</Badge>
+                            )}
+                            {consolePhpEnabled && consolePhp?.active === service.name && (
+                              <Badge className="service-console-php-badge">{t('consolePhp.title')}</Badge>
                             )}
                           </div>
                           <Actions className="row-actions">

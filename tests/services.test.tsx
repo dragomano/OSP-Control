@@ -2,15 +2,23 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { Activity } from 'lucide-react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PhpComponentsDialog } from '../src/components/dialogs/PhpComponentsDialog';
-import { Services } from '../src/components/pages/Services';
+import { Services, serviceRowId } from '../src/components/pages/Services';
 import type { Service } from '../src/components/shared';
 import { embeddedDict, I18nContext, makeTranslator } from '../src/i18n';
-import { checkPhpComponentUpdate, listPhpComponents, updatePhpComponent } from '../src/ospanel';
+import {
+  checkPhpComponentUpdate,
+  getConsolePhp,
+  listPhpComponents,
+  setConsolePhp,
+  updatePhpComponent,
+} from '../src/ospanel';
 
 vi.mock('../src/ospanel', async (original) => ({
   ...(await original<typeof import('../src/ospanel')>()),
   checkPhpComponentUpdate: vi.fn(),
+  getConsolePhp: vi.fn(),
   listPhpComponents: vi.fn(),
+  setConsolePhp: vi.fn(),
   updatePhpComponent: vi.fn(),
 }));
 
@@ -117,6 +125,41 @@ describe('Services async actions', () => {
     expect(restart.nextElementSibling?.nextElementSibling).toBe(components);
     fireEvent.click(components);
     expect(onComponents).toHaveBeenCalledWith('PHP-8.5');
+  });
+
+  it('sets and clears console PHP from its module menu with OSPanel stopped', async () => {
+    const php: Service = { ...service, name: 'PHP-8.5', kind: 'runtime', status: 'stopped' };
+    const clear = { configured: false, selected: null, active: null, conflict: null };
+    const selected = { configured: true, selected: php.name, active: php.name, conflict: null };
+    vi.mocked(getConsolePhp)
+      .mockResolvedValueOnce(clear)
+      .mockResolvedValueOnce(selected)
+      .mockResolvedValue(clear);
+    vi.mocked(setConsolePhp).mockResolvedValueOnce(selected).mockResolvedValueOnce(clear);
+    renderServices({ services: [service, php], consolePhpEnabled: true, panelOnline: false });
+    const rowMenu = (name: string) =>
+      within(document.getElementById(serviceRowId(name)) as HTMLElement).getByRole('button', {
+        name: t('common.actions'),
+      });
+
+    fireEvent.click(rowMenu(service.name));
+    expect(screen.queryByRole('menuitem', { name: t('consolePhp.select') })).not.toBeInTheDocument();
+    fireEvent.click(rowMenu(php.name));
+    const choose = screen.getByRole('menuitem', { name: t('consolePhp.select') });
+    expect(choose.previousElementSibling).toHaveClass('row-menu-separator');
+    expect(choose.nextElementSibling).toHaveClass('row-menu-separator');
+    expect(choose.nextElementSibling?.nextElementSibling).toBe(
+      within(choose.closest('[role="menu"]') as HTMLElement).getByRole('menuitem', {
+        name: t('services.open.console'),
+      }),
+    );
+    fireEvent.click(choose);
+    expect(setConsolePhp).toHaveBeenLastCalledWith(php.name);
+    expect(await screen.findByText(t('consolePhp.title'))).toBeVisible();
+    fireEvent.click(rowMenu(php.name));
+    fireEvent.click(screen.getByRole('menuitem', { name: t('consolePhp.clear') }));
+    expect(setConsolePhp).toHaveBeenLastCalledWith(null);
+    await waitFor(() => expect(screen.queryByText(t('consolePhp.title'))).not.toBeInTheDocument());
   });
 
   it('opens profiles from the active name and refreshes the label with the module snapshot', () => {

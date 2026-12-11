@@ -230,7 +230,7 @@ export const serviceMenuEntries = (
   // Disables only the start/stop/restart entries (e.g. when the panel is stopped),
   // leaving the open/console/explorer actions usable.
   startBlocked = false,
-  moduleSettings?: MenuEntry,
+  extra?: { settings?: MenuEntry; consoleDefault?: MenuEntry },
 ): MenuEntry[] => {
   const toggle = stopStartAction(service, t);
   const actions: MenuEntry[] = [];
@@ -254,8 +254,8 @@ export const serviceMenuEntries = (
       },
     });
   }
-  if (moduleSettings) {
-    actions.push({ ...moduleSettings, separatorBefore: actions.length > 0 });
+  if (extra?.settings) {
+    actions.push({ ...extra.settings, separatorBefore: actions.length > 0 });
   }
 
   const openEntry = (action: ModuleOpenAction, icon: typeof Activity): MenuEntry => ({
@@ -273,8 +273,12 @@ export const serviceMenuEntries = (
   const opening: MenuEntry[] = [];
   if (service.moduleActions?.browser) opening.push(openEntry('browser', Globe2));
   if (service.moduleActions?.shell) opening.push(openEntry('shell', Code2));
-  opening.push(openEntry('console', Terminal), openEntry('explorer', FolderOpen));
-  opening[0].separatorBefore = actions.length > 0;
+  if (extra?.consoleDefault) opening.push({ ...extra.consoleDefault, separatorBefore: true });
+  opening.push(
+    { ...openEntry('console', Terminal), separatorBefore: Boolean(extra?.consoleDefault) },
+    openEntry('explorer', FolderOpen),
+  );
+  opening[0].separatorBefore ||= actions.length > 0;
 
   const entries: MenuEntry[] = [
     ...actions,

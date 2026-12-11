@@ -13,14 +13,25 @@ static ELEVATION_LOCK: Mutex<()> = Mutex::new(());
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
-    Save { content: String, expected_revision: String },
+    Save {
+        content: String,
+        expected_revision: String,
+    },
     FlushDns {},
+    #[cfg(windows)]
+    ClearOsPanelPhp {
+        modules: String,
+        expected_revision: String,
+        entries: Vec<String>,
+    },
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 enum Reply {
     Saved(HostsSaveResult),
     DnsFlushed,
+    #[cfg(windows)]
+    ClearedOsPanelPhp,
 }
 
 fn failed() -> CommandError {
@@ -61,7 +72,7 @@ fn validate_request(request: &Request) -> Result<(), CommandError> {
     Ok(())
 }
 
-// The elevated side accepts exactly two operations, both with fixed system targets.
+// Each elevated operation has a fixed system target and validates its own payload.
 fn execute(request: Request) -> Result<Reply, CommandError> {
     validate_request(&request)?;
     match request {
@@ -73,6 +84,11 @@ fn execute(request: Request) -> Result<Reply, CommandError> {
         Request::FlushDns {} => {
             super::flush_dns()?;
             Ok(Reply::DnsFlushed)
+        }
+        #[cfg(windows)]
+        Request::ClearOsPanelPhp { modules, expected_revision, entries } => {
+            crate::console_php::clear_machine_path(&modules, &expected_revision, &entries)?;
+            Ok(Reply::ClearedOsPanelPhp)
         }
     }
 }
@@ -114,6 +130,26 @@ pub(super) fn flush() -> Result<(), CommandError> {
         Reply::DnsFlushed => Ok(()),
         _ => Err(failed()),
     }
+}
+
+#[cfg(windows)]
+pub(crate) fn clear_os_panel_php_from_machine_path(
+    modules: String,
+    expected_revision: String,
+    entries: Vec<String>,
+) -> Result<(), CommandError> {
+    let result = (|| {
+        let _guard = ELEVATION_LOCK.try_lock().map_err(|_| failed())?;
+        match send(Request::ClearOsPanelPhp { modules, expected_revision, entries })? {
+            Reply::ClearedOsPanelPhp => Ok(()),
+            _ => Err(failed()),
+        }
+    })();
+    result.map_err(|error| match error.code.as_str() {
+        "err.hostsElevationCancelled" => CommandError::new("err.consolePhpCancelled"),
+        "err.hostsElevation" | "err.hostsBusy" => CommandError::new("err.consolePhpPath"),
+        _ => error,
+    })
 }
 
 pub(crate) fn early_mode() -> bool {

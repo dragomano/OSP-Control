@@ -10,6 +10,7 @@ import {
   type AppUpdate,
   type BackupEntry,
   type BackupKind,
+  type ConsolePhp,
   createProject,
   type DockerImportPreview,
   type DockerImportProgress,
@@ -52,6 +53,17 @@ import { demoNodeReleases, getDemoNodeVersions, updateDemoNodeVersions } from '.
 import { getDemoProjects } from './projects';
 
 const nodeEngine = (version: string) => `Node-${version}`;
+
+let demoConsolePhp: ConsolePhp = { configured: false, selected: null, active: null, conflict: null };
+
+export async function getConsolePhp(): Promise<ConsolePhp> {
+  return demoConsolePhp;
+}
+
+export async function setConsolePhp(name: string | null): Promise<ConsolePhp> {
+  demoConsolePhp = { configured: name !== null, selected: name, active: name, conflict: null };
+  return demoConsolePhp;
+}
 
 let demoRust: RustAddon = {
   ready: false,
