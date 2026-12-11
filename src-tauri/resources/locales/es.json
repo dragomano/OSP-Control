@@ -1,4 +1,9 @@
 {
+  "_meta": {
+    "code": "es",
+    "dir": "ltr",
+    "name": "Español"
+  },
   "accent.blue": "Azul",
   "accent.green": "Verde",
   "accent.orange": "Naranja",
@@ -704,8 +709,6 @@
   "label.log": "Registro",
   "label.path": "Ruta",
   "label.serviceName": "Nombre del módulo",
-  "lang.code": "es",
-  "lang.name": "Español",
   "logs.allLogs": "Todos los registros de OSPanel",
   "logs.autorefresh": "Actualización automática",
   "logs.chooseSource": "Elegir un registro",

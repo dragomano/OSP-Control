@@ -11,7 +11,7 @@ import {
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { AppUpdateSettings } from '../../appUpdates';
 import { COLOR_THEMES, colorThemeIsLight, colorThemeSwatches } from '../../colorThemes';
-import { errorText, type LocaleInfo, useI18n } from '../../i18n';
+import { errorText, horizontalKeyStep, type LocaleInfo, useI18n } from '../../i18n';
 import { useModuleUpdates } from '../../moduleUpdates';
 import {
   autostartEnabled,
@@ -96,7 +96,7 @@ export function Settings({
   onLangChange: (code: string) => void;
   locales: LocaleInfo[];
 }) {
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
   const activeMode = themeMode;
   const systemLight = useSystemPrefersLight();
   const swatches = colorThemeSwatches(colorTheme, colorThemeIsLight(colorTheme, themeMode, systemLight));
@@ -643,17 +643,12 @@ export function Settings({
                           onScaleChange(value);
                         }}
                         onKeyDown={(event) => {
-                          if (
-                            (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') ||
-                            event.altKey ||
-                            event.ctrlKey ||
-                            event.metaKey
-                          )
-                            return;
+                          const step = horizontalKeyStep(event.key, dir);
+                          if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
 
                           event.preventDefault();
                           const next =
-                            event.key === 'ArrowLeft'
+                            step < 0
                               ? event.currentTarget.previousElementSibling
                               : event.currentTarget.nextElementSibling;
                           if (next instanceof HTMLButtonElement) next.click();

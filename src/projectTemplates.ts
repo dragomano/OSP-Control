@@ -292,7 +292,7 @@ export function compatibleStarterNodeEngines(template: ProjectTemplate, engines:
   });
 }
 
-export const STARTER_LANGUAGES = ['en', 'ru', 'be', 'es', 'uk'];
+export const STARTER_LANGUAGES = ['en', 'ru', 'be', 'es', 'uk', 'ar'];
 export function starterLanguage(language: string): string {
   const base = language.toLowerCase().split(/[-_]/)[0];
   return STARTER_LANGUAGES.includes(base) ? base : 'en';

@@ -8,6 +8,7 @@ import {
   PROJECT_TEMPLATES,
   preferredTemplateEngine,
   projectTemplate,
+  STARTER_LANGUAGES,
   starterFilePaths,
   starterText,
 } from '../src/projectTemplates';
@@ -57,6 +58,7 @@ describe('project template catalog', () => {
     expect(starterFilePaths(template, 'en')).not.toContain('docs/en/index.md');
     expect(starterFilePaths(template, 'ru-RU')).toContain('docs/ru/index.md');
     expect(starterFilePaths(template, 'es')).not.toContain('docs/ru/index.md');
+    expect(starterFilePaths(template, 'ar-SA')).toContain('docs/ar/index.md');
   });
 
   it.each(['static', 'php', 'node', 'laravel', 'wordpress', 'flarum', 'yii3', 'vitepress'])(
@@ -67,7 +69,7 @@ describe('project template catalog', () => {
       expect(source).toBeTruthy();
       const tokens = (text: string, pattern: RegExp) =>
         [...text.matchAll(pattern)].map((match) => match[0]).sort();
-      for (const language of ['ru', 'uk', 'be', 'es']) {
+      for (const language of STARTER_LANGUAGES.filter((code) => code !== 'en')) {
         const translated = assets[`docs/${language}.md`];
         expect(translated).toBeTruthy();
         expect(tokens(translated, /__[A-Z_]+__/g)).toEqual(tokens(source, /__[A-Z_]+__/g));
@@ -77,7 +79,7 @@ describe('project template catalog', () => {
     },
   );
 
-  it.each(['en', 'ru', 'uk', 'be', 'es'])(
+  it.each(STARTER_LANGUAGES)(
     'generates syntactically valid Node.js in %s without installing dependencies',
     (language) => {
       const starter = projectTemplate('node').starter;
@@ -98,6 +100,21 @@ describe('project template catalog', () => {
       ).not.toThrow();
     },
   );
+
+  it('translates every localized field in the bundled starter manifests into Arabic', () => {
+    const inspect = (value: unknown, path: string) => {
+      if (!value || typeof value !== 'object') return;
+      const fields = Object.entries(value);
+      if (fields.some(([key, text]) => key === 'en' && typeof text === 'string')) {
+        expect(fields.find(([key]) => key === 'ar')?.[1], path).toMatch(/\S/);
+        return;
+      }
+      for (const [key, child] of fields) inspect(child, `${path}.${key}`);
+    };
+    for (const { manifest } of [...BUILTIN_STARTERS, ...DEFAULT_STARTERS]) {
+      inspect(manifest, manifest.id);
+    }
+  });
 
   it('ships Symfony, Yii 3 and Bitrix starters with all three web server configurations', () => {
     for (const id of ['symfony', 'yii3', 'bitrix']) {

@@ -306,7 +306,7 @@ export function HostsEditor({ onClose, notify }: { onClose: () => void; notify: 
               {view === 'text' ? (
                 <div className="hosts-file-label">
                   <Field htmlFor={inputId}>{t('hosts.fullFile')}</Field>
-                  <div className="hosts-file-editor">
+                  <div className="hosts-file-editor" dir="ltr">
                     <pre
                       ref={highlightRef}
                       className="hosts-file-highlight hljs"

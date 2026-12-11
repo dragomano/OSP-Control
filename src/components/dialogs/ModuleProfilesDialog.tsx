@@ -425,7 +425,7 @@ export function ModuleProfilesDialog({
                   <EmptyState className="empty-note">{t('common.loading')}</EmptyState>
                 ) : (
                   original !== null && (
-                    <div className="profiles-code editor-preview">
+                    <div className="profiles-code editor-preview" dir="ltr">
                       <pre aria-hidden="true" ref={codeRef}>
                         <code
                           // biome-ignore lint/security/noDangerouslySetInnerHtml: highlightConfig escapes all source text

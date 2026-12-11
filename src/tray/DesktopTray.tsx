@@ -5,13 +5,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SavedMainView } from '../App';
 import { applyColorTheme, colorThemeId, colorThemeIsLight } from '../colorThemes';
 import {
+  applyDocumentLocale,
   BASE_LANG,
-  type Dict,
   EMBEDDED_LANGS,
   embeddedDict,
+  embeddedLocale,
   errorText,
   loadLocaleDict,
-  localeTag,
   makeTranslator,
   preferredLang,
 } from '../i18n';
@@ -103,24 +103,22 @@ export function DesktopTray() {
   const [session, setSession] = useState(0);
   const [menu, setMenu] = useState<OsPanelMenuDocument>();
   const [menuFailure, setMenuFailure] = useState<unknown>();
-  const [locale, setLocale] = useState<{ lang: string; dict: Dict }>();
+  const [locale, setLocale] = useState<ReturnType<typeof embeddedLocale> & { lang: string }>();
   const [running, setRunning] = useState(false);
   const actionInFlight = useRef(false);
   const context = useRef<TrayContext | null>(null);
   const requests = useRef(new Map<string, (result: TrayResult) => void>());
   const { appearance, installation } = state;
-  const t = makeTranslator(
-    locale?.lang === appearance.lang ? locale.dict : embeddedDict(appearance.lang),
-    embeddedDict(BASE_LANG),
-  );
+  const { dict, dir } = locale?.lang === appearance.lang ? locale : embeddedLocale(appearance.lang);
+  const t = makeTranslator(dict, embeddedDict(BASE_LANG));
   useWindowIdle(true, () => (actionInFlight.current ? undefined : null));
 
   useLayoutEffect(() => {
     applyAccentTheme(appearance.accent);
     applyColorTheme(appearance.colorTheme, appearance.light, appearance.accent);
     applyFont(appearance.font);
-    document.documentElement.lang = localeTag(appearance.lang);
   }, [appearance]);
+  useLayoutEffect(() => applyDocumentLocale(appearance.lang, dir), [appearance.lang, dir]);
 
   useEffect(() => {
     const webview = getCurrentWebviewWindow();
@@ -203,8 +201,8 @@ export function DesktopTray() {
     let active = true;
     const lang = appearance.lang;
     void loadLocaleDict(lang)
-      .then(({ dict }) => {
-        if (active) setLocale({ lang, dict });
+      .then(({ dict, dir }) => {
+        if (active) setLocale({ lang, dict, dir });
       })
       .catch(() => {});
     return () => {

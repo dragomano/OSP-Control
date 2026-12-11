@@ -5,6 +5,7 @@
   "name": "Yii 3",
   "description": {
     "en": "Official Yii 3 web application template installed with Composer. Requires PHP 8.2–8.5.",
+    "ar": "قالب تطبيق ويب Yii 3 الرسمي، ويُثبّت باستخدام Composer. يتطلب PHP 8.2–8.5.",
     "ru": "Официальный шаблон веб-приложения Yii 3 с установкой через Composer. Требуется PHP 8.2–8.5.",
     "uk": "Офіційний шаблон вебзастосунку Yii 3 зі встановленням через Composer. Потрібен PHP 8.2–8.5.",
     "be": "Афіцыйны шаблон вэб-праграмы Yii 3 з усталяваннем праз Composer. Патрабуецца PHP 8.2–8.5.",
@@ -12,6 +13,7 @@
   },
   "nextStep": {
     "en": "Open the project overview and click Install Yii 3.",
+    "ar": "افتح نظرة المشروع العامة واختر «تثبيت Yii 3».",
     "ru": "Откройте обзор проекта и нажмите «Установить Yii 3».",
     "uk": "Відкрийте огляд проєкту й натисніть «Встановити Yii 3».",
     "be": "Адкрыйце агляд праекта і націсніце «Усталяваць Yii 3».",
@@ -19,6 +21,7 @@
   },
   "createdMessage": {
     "en": "Scaffold for {domain} created. Install Yii 3 from the project overview.",
+    "ar": "أُنشئ الهيكل الأولي لـ {domain}. ثبّت Yii 3 من نظرة المشروع العامة.",
     "ru": "Заготовка для {domain} создана. Установите Yii 3 из обзора проекта.",
     "uk": "Заготовку для {domain} створено. Встановіть Yii 3 з огляду проєкту.",
     "be": "Нарыхтоўка для {domain} створана. Усталюйце Yii 3 з агляду праекта.",
@@ -27,6 +30,7 @@
   "messages": {
     "TITLE_HTML": {
       "en": "Yii 3 project setup",
+      "ar": "إعداد مشروع Yii 3",
       "ru": "Подготовка проекта Yii 3",
       "uk": "Підготовка проєкту Yii 3",
       "be": "Падрыхтоўка праекта Yii 3",
@@ -34,6 +38,7 @@
     },
     "INSTRUCTIONS_HTML": {
       "en": "Open the project overview in OSP Control and click Install Yii 3.",
+      "ar": "افتح نظرة المشروع العامة في OSP Control واختر «تثبيت Yii 3».",
       "ru": "Откройте обзор проекта в OSP Control и нажмите «Установить Yii 3».",
       "uk": "Відкрийте огляд проєкту в OSP Control і натисніть «Встановити Yii 3».",
       "be": "Адкрыйце агляд праекта ў OSP Control і націсніце «Усталяваць Yii 3».",
@@ -41,6 +46,7 @@
     },
     "INSTALL_BUTTON": {
       "en": "Install Yii 3",
+      "ar": "تثبيت Yii 3",
       "ru": "Установить Yii 3",
       "uk": "Встановити Yii 3",
       "be": "Усталяваць Yii 3",
@@ -66,6 +72,7 @@
   "install": {
     "title": {
       "en": "Yii 3 installation",
+      "ar": "تثبيت Yii 3",
       "ru": "Установка Yii 3",
       "uk": "Встановлення Yii 3",
       "be": "Усталяванне Yii 3",
@@ -73,6 +80,7 @@
     },
     "pending": {
       "en": "The scaffold is ready to install Yii 3.",
+      "ar": "الهيكل الأولي جاهز لتثبيت Yii 3.",
       "ru": "Заготовка готова к установке Yii 3.",
       "uk": "Заготовка готова до встановлення Yii 3.",
       "be": "Нарыхтоўка гатовая да ўсталявання Yii 3.",
@@ -80,6 +88,7 @@
     },
     "button": {
       "en": "Install Yii 3",
+      "ar": "تثبيت Yii 3",
       "ru": "Установить Yii 3",
       "uk": "Встановити Yii 3",
       "be": "Усталяваць Yii 3",
@@ -87,6 +96,7 @@
     },
     "hint": {
       "en": "Composer installs yiisoft/app with the project's selected PHP 8.2–8.5 module. OSP Control copies .env.example to .env before publishing the project.",
+      "ar": "يثبّت Composer الحزمة yiisoft/app باستخدام وحدة PHP 8.2–8.5 المحدّدة للمشروع. ينسخ OSP Control الملف .env.example إلى .env قبل نشر المشروع.",
       "ru": "Composer установит yiisoft/app выбранным модулем PHP 8.2–8.5. Перед переносом проекта OSP Control скопирует .env.example в .env.",
       "uk": "Composer встановить yiisoft/app за допомогою вибраного модуля PHP 8.2–8.5. Перед перенесенням проєкту OSP Control скопіює .env.example у .env.",
       "be": "Composer усталюе yiisoft/app з дапамогай выбранага модуля PHP 8.2–8.5. Перад пераносам праекта OSP Control скапіруе .env.example у .env.",
@@ -94,6 +104,7 @@
     },
     "unsaved": {
       "en": "Save or discard your project changes before installing Yii 3.",
+      "ar": "احفظ تغييرات المشروع أو تجاهلها قبل تثبيت Yii 3.",
       "ru": "Перед установкой Yii 3 сохраните или отмените изменения проекта.",
       "uk": "Перед встановленням Yii 3 збережіть або скасуйте зміни проєкту.",
       "be": "Перад усталяваннем Yii 3 захавайце або адмяніце змены праекта.",
@@ -101,6 +112,7 @@
     },
     "done": {
       "en": "Yii 3 is installed. Restart OSPanel and open the project site.",
+      "ar": "ثُبّت Yii 3. أعد تشغيل OSPanel وافتح موقع المشروع.",
       "ru": "Yii 3 установлен. Перезапустите OSPanel и откройте сайт проекта.",
       "uk": "Yii 3 встановлено. Перезапустіть OSPanel і відкрийте сайт проєкту.",
       "be": "Yii 3 усталяваны. Перазапусціце OSPanel і адкрыйце сайт праекта.",
@@ -108,6 +120,7 @@
     },
     "log": {
       "en": "Composer output",
+      "ar": "مخرجات Composer",
       "ru": "Вывод Composer",
       "uk": "Вивід Composer",
       "be": "Вывад Composer",
@@ -115,6 +128,7 @@
     },
     "backup": {
       "en": "Project backup before installation: {path}",
+      "ar": "النسخة الاحتياطية للمشروع قبل التثبيت: {path}",
       "ru": "Резервная копия проекта до установки: {path}",
       "uk": "Резервна копія проєкту до встановлення: {path}",
       "be": "Рэзервовая копія праекта да ўсталявання: {path}",

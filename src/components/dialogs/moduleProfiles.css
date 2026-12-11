@@ -21,7 +21,7 @@
   overflow: auto;
 }
 .profiles-sidebar {
-  border-right: 1px solid var(--line);
+  border-inline-end: 1px solid var(--line);
   padding: 16px 10px;
 }
 .profiles-list-label {
@@ -38,7 +38,7 @@
   width: 100%;
   padding: 11px 10px;
   margin-bottom: 5px;
-  text-align: left;
+  text-align: start;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -93,7 +93,7 @@
   overflow-wrap: anywhere;
 }
 .profiles-editor-heading > :last-child {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .profiles-badge {
   font-size: 9px;
@@ -192,8 +192,8 @@ fieldset.profiles-files {
   font-size: 11px;
   line-height: 1.5;
   color: var(--text);
-  border-left: 2px solid var(--accent);
-  padding-left: 9px;
+  border-inline-start: 2px solid var(--accent);
+  padding-inline-start: 9px;
 }
 .profiles-form {
   display: grid;
@@ -246,7 +246,7 @@ fieldset.profiles-files {
     display: flex;
     flex-wrap: wrap;
     gap: 5px;
-    border-right: 0;
+    border-inline-end: 0;
     border-bottom: 1px solid var(--line);
     padding: 10px;
   }

@@ -17,12 +17,16 @@ pub(crate) struct LocaleInfo {
     name: String,
 }
 
-// Extracts the language name from the dictionary content (the lang.name key).
 fn locale_name_from_content(raw: &str) -> Option<String> {
     let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
     let value = serde_json::from_str::<serde_json::Value>(raw).ok()?;
-    let name = value.get("lang.name")?.as_str()?.trim();
-    if name.is_empty() { None } else { Some(name.to_string()) }
+    // Older custom dictionaries still store the native name in a flat key.
+    [value.get("_meta").and_then(|meta| meta.get("name")), value.get("lang.name")]
+        .into_iter()
+        .flatten()
+        .filter_map(|name| name.as_str().map(str::trim))
+        .find(|name| !name.is_empty())
+        .map(str::to_string)
 }
 
 // The locales folder next to the exe — the place the user edits dictionaries in.
@@ -154,7 +158,11 @@ mod tests {
     #[test]
     fn list_locales_scans_the_folder_and_skips_unusable_files() {
         let dir = temp_locales_dir("list");
-        fs::write(dir.join("de.json"), "{\"lang.name\":\"Deutsch\",\"hi\":\"Hallo\"}").unwrap();
+        fs::write(
+            dir.join("de.json"),
+            r#"{"_meta":{"code":"de","dir":"ltr","name":"Deutsch"},"lang.name":"Legacy","hi":"Hallo"}"#,
+        )
+        .unwrap();
         fs::write(dir.join("en.json"), "{\"lang.name\":\"English (custom)\"}").unwrap();
         fs::write(dir.join("ru.json"), "{\"lang.name\":\"Русский\"}").unwrap();
         fs::write(dir.join("broken.json"), "{oops").unwrap();

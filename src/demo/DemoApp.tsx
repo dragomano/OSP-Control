@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { applyColorTheme, COLOR_THEMES, colorThemeId, colorThemeIsLight } from '../colorThemes';
 import type { Page } from '../components/shared';
 import { Button, ButtonLink, Field, Select } from '../components/ui';
-import { embeddedDict, langDisplayName, makeTranslator } from '../i18n';
+import { applyDocumentLocale, embeddedDict, embeddedLocale, langDisplayName, makeTranslator } from '../i18n';
 import { applyAccentTheme, useSystemPrefersLight } from '../theme';
 import en from './locales/en.json';
 import { demoDicts, demoLang, demoLanguages, demoTitle } from './localization';
@@ -92,7 +92,7 @@ export default function DemoApp() {
   useEffect(() => {
     applyAccentTheme('blue');
     applyColorTheme(palette, nativeMode === 'light');
-    document.documentElement.lang = lang;
+    applyDocumentLocale(lang, embeddedLocale(lang).dir);
     document.title = demoTitle(lang);
     window.history.replaceState(
       null,

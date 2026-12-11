@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App, { documentationUrlFor } from '../src/App';
 import { APP_NAME } from '../src/brand';
-import { embeddedDict } from '../src/i18n';
+import { EMBEDDED_LANGS, embeddedDict, langDisplayName } from '../src/i18n';
 import type { OsPanelSnapshot } from '../src/ospanel';
 import * as ospanel from '../src/ospanel';
 import { CODE_FONT_KEY, GITHUB_STAR_DISMISSED_KEY } from '../src/settingsStorage';
@@ -350,10 +350,8 @@ describe('App (browser mode: adapter serves mocks)', () => {
     const header = within(screen.getByRole('banner'));
     const control = header.getByRole('combobox', { name: 'Язык интерфейса' });
     expect(control).toHaveValue('ru');
-    for (const code of ['en', 'ru', 'be', 'es', 'uk']) {
-      expect(
-        within(control).getByRole('option', { name: embeddedDict(code)['lang.name'] }),
-      ).toBeInTheDocument();
+    for (const code of EMBEDDED_LANGS) {
+      expect(within(control).getByRole('option', { name: langDisplayName(code) })).toBeInTheDocument();
     }
     selectOption(control, 'English');
     expect(await screen.findByRole('heading', { name: 'Modules', level: 1 })).toBeInTheDocument();
@@ -363,6 +361,19 @@ describe('App (browser mode: adapter serves mocks)', () => {
       'href',
       'https://github.com/OSPanel/OpenServerPanel/wiki',
     );
+  });
+
+  it('switches the interface to Arabic RTL and restores LTR when returning to English', async () => {
+    render(<App />);
+    selectOption(screen.getByRole('combobox', { name: 'Язык интерфейса' }), 'العربية');
+    expect(await screen.findByRole('button', { name: 'الإعدادات' })).toBeVisible();
+    expect(document.documentElement).toHaveAttribute('lang', 'ar');
+    expect(document.documentElement).toHaveAttribute('dir', 'rtl');
+
+    selectOption(screen.getByRole('combobox', { name: 'لغة الواجهة' }), 'English');
+    expect(await screen.findByRole('button', { name: 'Settings' })).toBeVisible();
+    expect(document.documentElement).toHaveAttribute('lang', 'en');
+    expect(document.documentElement).toHaveAttribute('dir', 'ltr');
   });
 
   it('keeps the topbar language synchronized with interface settings in both directions', async () => {

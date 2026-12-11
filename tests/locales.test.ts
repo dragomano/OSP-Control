@@ -2,7 +2,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { BASE_LANG, EMBEDDED_LANGS, LANG_NAMES, type RawDict, requiredPluralSuffixes } from '../src/i18n';
+import {
+  BASE_LANG,
+  EMBEDDED_LANGS,
+  langDisplayName,
+  type RawDict,
+  requiredPluralSuffixes,
+} from '../src/i18n';
 
 // Every check below runs over all *.json files discovered in resources/locales at
 // run time: a newly added locale joins the parity gate automatically, with no test
@@ -32,6 +38,7 @@ const CLDR_FORMS = ['zero', 'one', 'two', 'few', 'many', 'other'];
 
 // Raw file texts back the duplicate-key scan; dicts holds the parsed dictionaries.
 const dictTexts: Record<string, string> = {};
+const headers: Record<string, { firstKey: string; meta: unknown }> = {};
 const dicts: Record<string, RawDict> = {};
 for (const name of dictFiles) {
   const text = readFileSync(join(LOCALES_DIR, name), 'utf8');
@@ -45,7 +52,9 @@ for (const name of dictFiles) {
   }
   const code = name.slice(0, -'.json'.length);
   dictTexts[code] = json;
-  dicts[code] = parsed as RawDict;
+  const { _meta, ...translations } = parsed as RawDict;
+  headers[code] = { firstKey: Object.keys(parsed as RawDict)[0], meta: _meta };
+  dicts[code] = translations;
 }
 
 // en is the parity base: every other dictionary is checked against it.
@@ -303,19 +312,15 @@ describe('dictionary parity across all locale files', () => {
     }
   });
 
-  // Every dictionary defines its own code (lang.code) and native name (lang.name).
-  // No other keys in the lang.* namespace are allowed.
-  it('every dictionary declares valid lang.code and lang.name', () => {
-    for (const [name, dict] of Object.entries(dicts)) {
-      expect(dict['lang.code'], `${name}: lang.code`).toBe(name);
-      expect(typeof dict['lang.name'], `${name}: lang.name type`).toBe('string');
-      expect(String(dict['lang.name'] ?? '').trim().length, `${name}: lang.name not empty`).toBeGreaterThan(
-        0,
-      );
-      const otherLangKeys = Object.keys(dict).filter(
-        (key) => key.startsWith('lang.') && key !== 'lang.code' && key !== 'lang.name',
-      );
-      expect(otherLangKeys, `${name}: unexpected lang.* keys`).toEqual([]);
+  it('every dictionary begins with valid locale metadata', () => {
+    for (const [code, { firstKey, meta }] of Object.entries(headers)) {
+      expect(firstKey, `${code}: metadata must come first`).toBe('_meta');
+      expect(meta, `${code}: metadata`).toEqual({
+        code,
+        dir: code === 'ar' ? 'rtl' : 'ltr',
+        name: expect.stringMatching(/\S/),
+      });
+      expect(Object.keys(dicts[code]).filter((key) => key.startsWith('lang.'))).toEqual([]);
     }
   });
 
@@ -328,11 +333,8 @@ describe('dictionary parity across all locale files', () => {
     );
   });
 
-  it('LANG_NAMES covers every locale with unique native names', () => {
-    for (const code of Object.keys(dicts)) {
-      expect(LANG_NAMES[code], `name of ${code}`).toBeTruthy();
-    }
-    const names = Object.values(LANG_NAMES);
+  it('every embedded locale has a unique native name', () => {
+    const names = EMBEDDED_LANGS.map(langDisplayName);
     expect(new Set(names).size).toBe(names.length);
   });
 });

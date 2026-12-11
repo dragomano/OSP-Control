@@ -21,7 +21,7 @@ import {
   Terminal,
 } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { errorText, useI18n } from '../../i18n';
+import { errorText, horizontalKeyStep, useI18n } from '../../i18n';
 import { type NodePackageManager, nodePackageManagerScript } from '../../nodePackageManagers';
 import {
   askConfirm,
@@ -136,7 +136,7 @@ export function ProjectWorkspace({
   onRestartPanel: () => void;
   onStateChange?: (state: { dirty: boolean; busy: boolean }) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t, lang, dir } = useI18n();
   const id = useId();
   const [tab, setTab] = useState<Tab>('overview');
   const [doc, setDoc] = useState<WorkspaceDocument | null>(null);
@@ -753,7 +753,7 @@ export function ProjectWorkspace({
             }}
             onKeyDown={(event) => {
               if (installingApplication) return;
-              const offset = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+              const offset = horizontalKeyStep(event.key, dir);
               const target =
                 event.key === 'Home'
                   ? 0

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { applyColorTheme, colorThemeId, colorThemeIsLight } from '../colorThemes';
-import { BASE_LANG, embeddedDict, localeTag, makeTranslator } from '../i18n';
+import { applyDocumentLocale, BASE_LANG, embeddedDict, embeddedLocale, makeTranslator } from '../i18n';
 import { discoverOsPanel, isDesktopApp } from '../ospanel';
 import { applyAccentTheme, applyFont } from '../theme';
 import type { TrayAppState } from './bridge';
@@ -37,12 +37,13 @@ function TrayDemo() {
     },
   });
   const { appearance } = state;
+  const { dict, dir } = embeddedLocale(appearance.lang);
   useLayoutEffect(() => {
     applyAccentTheme(appearance.accent);
     applyColorTheme(appearance.colorTheme, appearance.light, appearance.accent);
     applyFont(appearance.font);
-    document.documentElement.lang = localeTag(appearance.lang);
-  }, [appearance]);
+    applyDocumentLocale(appearance.lang, dir);
+  }, [appearance, dir]);
   useEffect(() => {
     void discoverOsPanel().then((snapshot) => {
       setState((current) => ({
@@ -59,7 +60,7 @@ function TrayDemo() {
       <TrayPanel
         state={state}
         programs={demoPrograms}
-        t={makeTranslator(embeddedDict(appearance.lang), embeddedDict(BASE_LANG))}
+        t={makeTranslator(dict, embeddedDict(BASE_LANG))}
         run={async (action) => {
           if (action.type === 'module')
             setState((current) => ({

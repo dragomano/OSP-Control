@@ -4,6 +4,7 @@
   "order": 45,
   "name": {
     "en": "Flarum — preparation",
+    "ar": "تجهيز Flarum",
     "ru": "Flarum — подготовка",
     "uk": "Flarum — підготовка",
     "be": "Flarum — падрыхтоўка",
@@ -11,6 +12,7 @@
   },
   "description": {
     "en": "Flarum 2.0.2 forum from an official ZIP. Requires PHP 8.3, 8.4 or 8.5.",
+    "ar": "منتدى Flarum 2.0.2 من ملف ZIP الرسمي. يتطلب PHP 8.3 أو 8.4 أو 8.5.",
     "ru": "Форум Flarum 2.0.2 из официального ZIP-архива. Требуется PHP 8.3, 8.4 или 8.5.",
     "uk": "Форум Flarum 2.0.2 з офіційного ZIP-архіву. Потрібен PHP 8.3, 8.4 або 8.5.",
     "be": "Форум Flarum 2.0.2 з афіцыйнага ZIP-архіва. Патрэбны PHP 8.3, 8.4 або 8.5.",
@@ -18,6 +20,7 @@
   },
   "nextStep": {
     "en": "Install Flarum from the project overview. If you choose to configure the database later, finish setup in your browser.",
+    "ar": "ثبّت Flarum من نظرة المشروع العامة. إذا اخترت إعداد قاعدة البيانات لاحقًا، فأكمل الإعداد في المتصفح.",
     "ru": "Установите Flarum на вкладке «Обзор» проекта. Если выберете «Настроить позже», завершите настройку в браузере.",
     "uk": "Встановіть Flarum на вкладці «Огляд» проєкту. Якщо виберете «Налаштувати пізніше», завершіть налаштування в браузері.",
     "be": "Усталюйце Flarum на ўкладцы «Агляд» праекта. Калі выбераце «Наладзіць пазней», завяршыце наладжванне ў браўзеры.",
@@ -25,6 +28,7 @@
   },
   "createdMessage": {
     "en": "Scaffold for {domain} created. Install Flarum from the project overview.",
+    "ar": "أُنشئ الهيكل الأولي لـ {domain}. ثبّت Flarum من نظرة المشروع العامة.",
     "ru": "Заготовка {domain} создана. Установите Flarum со страницы проекта.",
     "uk": "Заготовку {domain} створено. Встановіть Flarum зі сторінки проєкту.",
     "be": "Загатоўка {domain} створана. Усталюйце Flarum са старонкі праекта.",
@@ -45,6 +49,7 @@
     "defaultEngine": "sqlite",
     "sqliteHint": {
       "en": "OSP Control uses storage/{name}.sqlite when installing Flarum.",
+      "ar": "يستخدم OSP Control الملف storage/{name}.sqlite عند تثبيت Flarum.",
       "ru": "При установке Flarum OSP Control использует файл storage/{name}.sqlite.",
       "uk": "Під час встановлення Flarum OSP Control використовує файл storage/{name}.sqlite.",
       "be": "Падчас усталявання Flarum OSP Control выкарыстоўвае файл storage/{name}.sqlite.",
@@ -66,6 +71,7 @@
   "messages": {
     "FLARUM_TITLE": {
       "en": "Flarum project preparation",
+      "ar": "تجهيز مشروع Flarum",
       "ru": "Заготовка проекта Flarum",
       "uk": "Заготовка проєкту Flarum",
       "be": "Загатоўка праекта Flarum",
@@ -73,6 +79,7 @@
     },
     "FLARUM_HEADING": {
       "en": "Flarum is ready to install",
+      "ar": "‏Flarum جاهز للتثبيت",
       "ru": "Заготовка Flarum готова к установке",
       "uk": "Заготовка Flarum готова до встановлення",
       "be": "Загатоўка Flarum гатовая да ўсталявання",
@@ -80,6 +87,7 @@
     },
     "FLARUM_INSTRUCTIONS": {
       "en": "Open the project overview in OSP Control and click Install Flarum to download the forum.",
+      "ar": "افتح نظرة المشروع العامة في OSP Control واختر «تثبيت Flarum» لتنزيل المنتدى.",
       "ru": "Откройте обзор проекта в OSP Control и нажмите «Установить Flarum», чтобы загрузить форум.",
       "uk": "Відкрийте огляд проєкту в OSP Control і натисніть «Встановити Flarum», щоб завантажити форум.",
       "be": "Адкрыйце агляд праекта ў OSP Control і націсніце «Усталяваць Flarum», каб спампаваць форум.",
@@ -87,6 +95,7 @@
     },
     "INSTALL_BUTTON": {
       "en": "Install Flarum",
+      "ar": "تثبيت Flarum",
       "ru": "Установить Flarum",
       "uk": "Встановити Flarum",
       "be": "Усталяваць Flarum",
@@ -96,6 +105,7 @@
   "install": {
     "title": {
       "en": "Flarum installation",
+      "ar": "تثبيت Flarum",
       "ru": "Установка Flarum",
       "uk": "Встановлення Flarum",
       "be": "Усталяванне Flarum",
@@ -103,6 +113,7 @@
     },
     "pending": {
       "en": "The project is ready for the Flarum download.",
+      "ar": "المشروع جاهز لتنزيل Flarum.",
       "ru": "Проект готов к загрузке Flarum.",
       "uk": "Проєкт готовий до завантаження Flarum.",
       "be": "Праект гатовы да спампоўвання Flarum.",
@@ -110,6 +121,7 @@
     },
     "button": {
       "en": "Install Flarum",
+      "ar": "تثبيت Flarum",
       "ru": "Установить Flarum",
       "uk": "Встановити Flarum",
       "be": "Усталяваць Flarum",
@@ -117,6 +129,7 @@
     },
     "hint": {
       "en": "OSP Control downloads and verifies the official ZIP and extracts the forum. Restart OSPanel and open the site to complete the Flarum wizard.",
+      "ar": "ينزّل OSP Control ملف ZIP الرسمي ويتحقق منه ويستخرج ملفات المنتدى. أعد تشغيل OSPanel وافتح الموقع لإكمال خطوات معالج Flarum.",
       "ru": "OSP Control загрузит и проверит официальный ZIP и распакует форум. Перезапустите OSPanel и откройте сайт, чтобы завершить установку в мастере Flarum.",
       "uk": "OSP Control завантажить і перевірить офіційний ZIP та розпакує форум. Перезапустіть OSPanel і відкрийте сайт, щоб завершити встановлення в майстрі Flarum.",
       "be": "OSP Control спампуе і праверыць афіцыйны ZIP і распакуе форум. Перазапусціце OSPanel і адкрыйце сайт, каб скончыць усталяванне ў майстры Flarum.",
@@ -124,6 +137,7 @@
     },
     "unsaved": {
       "en": "Save or discard your project changes before installing Flarum.",
+      "ar": "احفظ تغييرات المشروع أو تجاهلها قبل تثبيت Flarum.",
       "ru": "Перед установкой Flarum сохраните или отмените изменения проекта.",
       "uk": "Перед встановленням Flarum збережіть або скасуйте зміни проєкту.",
       "be": "Перад усталяваннем Flarum захавайце або скасуйце змены праекта.",
@@ -131,6 +145,7 @@
     },
     "done": {
       "en": "Flarum files installed. Restart OSPanel and open the site to configure the database and administrator.",
+      "ar": "ثُبّتت ملفات Flarum. أعد تشغيل OSPanel وافتح الموقع لإعداد قاعدة البيانات وحساب المسؤول.",
       "ru": "Файлы Flarum установлены. Перезапустите OSPanel и откройте сайт, чтобы настроить базу данных и администратора.",
       "uk": "Файли Flarum встановлено. Перезапустіть OSPanel і відкрийте сайт, щоб налаштувати базу даних та адміністратора.",
       "be": "Файлы Flarum усталяваны. Перазапусціце OSPanel і адкрыйце сайт, каб наладзіць базу даных і адміністратара.",
@@ -138,6 +153,7 @@
     },
     "log": {
       "en": "Installation output",
+      "ar": "مخرجات التثبيت",
       "ru": "Журнал установки",
       "uk": "Журнал встановлення",
       "be": "Журнал усталявання",
@@ -145,6 +161,7 @@
     },
     "backup": {
       "en": "Project backup before installation: {path}",
+      "ar": "النسخة الاحتياطية للمشروع قبل التثبيت: {path}",
       "ru": "Резервная копия проекта до установки: {path}",
       "uk": "Резервна копія проєкту до встановлення: {path}",
       "be": "Рэзервовая копія праекта да ўсталявання: {path}",
@@ -153,6 +170,7 @@
     "phases": {
       "preparing": {
         "en": "Checking the Flarum scaffold…",
+        "ar": "جارٍ التحقق من هيكل Flarum الأولي…",
         "ru": "Проверяем заготовку Flarum…",
         "uk": "Перевіряємо заготовку Flarum…",
         "be": "Правяраем загатоўку Flarum…",
@@ -160,6 +178,7 @@
       },
       "downloading": {
         "en": "Downloading Flarum…",
+        "ar": "جارٍ تنزيل Flarum…",
         "ru": "Загружаем Flarum…",
         "uk": "Завантажуємо Flarum…",
         "be": "Спампоўваем Flarum…",
@@ -167,6 +186,7 @@
       },
       "extracting": {
         "en": "Extracting the verified archive…",
+        "ar": "جارٍ استخراج الأرشيف بعد التحقق منه…",
         "ru": "Распаковываем проверенный архив…",
         "uk": "Розпаковуємо перевірений архів…",
         "be": "Распакоўваем правераны архіў…",
@@ -174,6 +194,7 @@
       },
       "database": {
         "en": "Preparing the selected database…",
+        "ar": "جارٍ تجهيز قاعدة البيانات المحدّدة…",
         "ru": "Подготавливаем выбранную базу данных…",
         "uk": "Готуємо вибрану базу даних…",
         "be": "Рыхтуем выбраную базу даных…",
@@ -181,6 +202,7 @@
       },
       "configuring": {
         "en": "Setting up the forum and administrator…",
+        "ar": "جارٍ إعداد المنتدى وحساب المسؤول…",
         "ru": "Настраиваем форум и учётную запись администратора…",
         "uk": "Налаштовуємо форум і обліковий запис адміністратора…",
         "be": "Наладжваем форум і ўліковы запіс адміністратара…",
@@ -188,6 +210,7 @@
       },
       "publishing": {
         "en": "Publishing the Flarum files…",
+        "ar": "جارٍ نشر ملفات Flarum…",
         "ru": "Переносим файлы Flarum в проект…",
         "uk": "Переносимо файли Flarum у проєкт…",
         "be": "Пераносім файлы Flarum у праект…",
@@ -223,6 +246,7 @@
     "setup": {
       "databaseHint": {
         "en": "Saved database: {engine} · {name}",
+        "ar": "قاعدة البيانات المحفوظة: {engine} · {name}",
         "ru": "Выбранная база: {engine} · {name}",
         "uk": "Вибрана база: {engine} · {name}",
         "be": "Выбраная база: {engine} · {name}",
@@ -230,6 +254,7 @@
       },
       "done": {
         "en": "Flarum is installed. Restart OSPanel and open the forum.",
+        "ar": "ثُبّت Flarum. أعد تشغيل OSPanel وافتح المنتدى.",
         "ru": "Flarum установлен. Перезапустите OSPanel и откройте форум.",
         "uk": "Flarum встановлено. Перезапустіть OSPanel і відкрийте форум.",
         "be": "Flarum усталяваны. Перазапусціце OSPanel і адкрыйце форум.",
@@ -237,6 +262,7 @@
       },
       "invalidInput": {
         "en": "Enter a forum title, a username with letters, numbers, underscores or hyphens, a valid email and a password with at least 8 characters and at most 72 bytes.",
+        "ar": "أدخل عنوانًا للمنتدى واسم مستخدم يحتوي على أحرف أو أرقام أو شرطات أو شرطات سفلية، وبريدًا إلكترونيًا صالحًا وكلمة مرور بطول 8 محارف على الأقل و72 بايت على الأكثر.",
         "ru": "Укажите название форума, имя пользователя из латинских букв, цифр, подчёркиваний или дефисов, действующий email и пароль от 8 символов до 72 байт.",
         "uk": "Вкажіть назву форуму, ім’я користувача з латинських літер, цифр, підкреслень або дефісів, дійсну електронну адресу та пароль від 8 символів до 72 байтів.",
         "be": "Пазначце назву форума, імя карыстальніка з лацінскіх літар, лічбаў, падкрэсліванняў або злучкоў, сапраўдны адрас электроннай пошты і пароль ад 8 сімвалаў да 72 байтаў.",
@@ -248,6 +274,7 @@
           "kind": "text",
           "label": {
             "en": "Forum title",
+            "ar": "عنوان المنتدى",
             "ru": "Название форума",
             "uk": "Назва форуму",
             "be": "Назва форума",
@@ -261,6 +288,7 @@
           "kind": "identifier",
           "label": {
             "en": "Administrator username",
+            "ar": "اسم مستخدم المسؤول",
             "ru": "Имя администратора",
             "uk": "Ім’я адміністратора",
             "be": "Імя адміністратара",
@@ -274,6 +302,7 @@
           "kind": "email",
           "label": {
             "en": "Administrator email",
+            "ar": "بريد المسؤول الإلكتروني",
             "ru": "Электронная почта администратора",
             "uk": "Електронна пошта адміністратора",
             "be": "Электронная пошта адміністратара",
@@ -288,6 +317,7 @@
           "kind": "password",
           "label": {
             "en": "Administrator password",
+            "ar": "كلمة مرور المسؤول",
             "ru": "Пароль администратора",
             "uk": "Пароль адміністратора",
             "be": "Пароль адміністратара",

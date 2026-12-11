@@ -1,9 +1,9 @@
 .brand-update {
-  margin-left: auto;
+  margin-inline-start: auto;
   flex-shrink: 0;
 }
 .sidebar.collapsed .brand-update {
-  margin-left: 0;
+  margin-inline-start: 0;
 }
 
 .app-update-dialog {
@@ -71,7 +71,7 @@
   margin-bottom: 0;
 }
 .app-update-notes :is(ul, ol) {
-  padding-left: 22px;
+  padding-inline-start: 22px;
 }
 .app-update-notes li + li {
   margin-top: 4px;
@@ -86,8 +86,8 @@
   outline-offset: 2px;
 }
 .app-update-notes blockquote {
-  border-left: 3px solid var(--line);
-  padding-left: 12px;
+  border-inline-start: 3px solid var(--line);
+  padding-inline-start: 12px;
   color: var(--muted);
 }
 .app-update-notes code {
@@ -118,7 +118,7 @@
 .app-update-notes :is(th, td) {
   padding: 6px 10px;
   border: 1px solid var(--line);
-  text-align: left;
+  text-align: start;
 }
 .app-update-notes hr {
   border: 0;

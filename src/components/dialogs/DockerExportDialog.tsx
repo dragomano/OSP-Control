@@ -39,7 +39,7 @@ function DockerExportFileEditor({
   const highlighted = useMemo(() => highlightConfig(filename, text), [filename, text]);
 
   return (
-    <div className="docker-export-editor">
+    <div className="docker-export-editor" dir="ltr">
       <pre className="hljs" aria-hidden="true">
         <code
           ref={codeRef}

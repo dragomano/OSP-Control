@@ -4,6 +4,7 @@
   "order": 30,
   "name": {
     "en": "WordPress — preparation",
+    "ar": "تجهيز WordPress",
     "ru": "WordPress — подготовка",
     "uk": "WordPress — підготовка",
     "be": "WordPress — падрыхтоўка",
@@ -11,6 +12,7 @@
   },
   "description": {
     "en": "OSPanel settings, routing rules and a public/ placeholder. WordPress can be downloaded from the project overview.",
+    "ar": "إعدادات OSPanel وقواعد التوجيه وصفحة مؤقتة في public/. يمكنك تنزيل WordPress من نظرة المشروع العامة.",
     "ru": "Настройки OSPanel, правила маршрутизации и заглушка в public/. WordPress можно загрузить со страницы проекта.",
     "uk": "Налаштування OSPanel, правила маршрутизації та заглушка в public/. WordPress можна завантажити зі сторінки проєкту.",
     "be": "Налады OSPanel, правілы маршрутызацыі і заглушка ў public/. WordPress можна спампаваць са старонкі праекта.",
@@ -18,6 +20,7 @@
   },
   "nextStep": {
     "en": "After creating the scaffold, click Install WordPress in the project overview. Finish the site and administrator setup in your browser.",
+    "ar": "بعد إنشاء الهيكل الأولي، اختر «تثبيت WordPress» من نظرة المشروع العامة. أكمل إعداد الموقع وحساب المسؤول في المتصفح.",
     "ru": "После создания нажмите «Установить WordPress» на странице проекта. Название сайта и администратора настройте в браузере.",
     "uk": "Після створення натисніть «Встановити WordPress» на старінці проєкту. Назву сайту й адміністратора налаштуйте в браузері.",
     "be": "Пасля стварэння націсніце «Усталяваць WordPress» на старонцы праекта. Назву сайта і адміністратара наладзьце ў браўзеры.",
@@ -25,6 +28,7 @@
   },
   "createdMessage": {
     "en": "Scaffold for {domain} created. Install WordPress from the project overview.",
+    "ar": "أُنشئ الهيكل الأولي لـ {domain}. ثبّت WordPress من نظرة المشروع العامة.",
     "ru": "Заготовка {domain} создана. Установите WordPress со страницы проекта.",
     "uk": "Заготовку {domain} створено. Встановіть WordPress зі сторінки проєкту.",
     "be": "Загатоўка {domain} створана. Усталюйце WordPress са старонкі праекта.",
@@ -33,6 +37,7 @@
   "messages": {
     "WORDPRESS_TITLE": {
       "en": "WordPress project preparation",
+      "ar": "تجهيز مشروع WordPress",
       "ru": "Заготовка проекта WordPress",
       "uk": "Заготовка проєкту WordPress",
       "be": "Загатоўка праекта WordPress",
@@ -40,6 +45,7 @@
     },
     "WORDPRESS_HEADING": {
       "en": "WordPress is not installed yet",
+      "ar": "لم يُثبّت WordPress بعد",
       "ru": "WordPress пока не установлен",
       "uk": "WordPress ще не встановлено",
       "be": "WordPress яшчэ не ўсталяваны",
@@ -47,6 +53,7 @@
     },
     "WORDPRESS_INSTRUCTIONS": {
       "en": "The project's public directory is ready. Open this project's overview in OSP Control and use the {install} button to install the application.",
+      "ar": "المجلد العام للمشروع جاهز. افتح نظرة هذا المشروع العامة في OSP Control واستخدم الزر «{install}» لتثبيت التطبيق.",
       "ru": "Публичный каталог проекта готов. Откройте обзор этого проекта в OSP Control и нажмите «{install}», чтобы установить приложение.",
       "uk": "Публічний каталог проєкту готовий. Відкрийте огляд цього проєкту в OSP Control і натисніть «{install}», щоб установити застосунок.",
       "be": "Публічны каталог праекта гатовы. Адкрыйце агляд гэтага праекта ў OSP Control і націсніце «{install}», каб усталяваць праграму.",
@@ -54,6 +61,7 @@
     },
     "WORDPRESS_DETAILS": {
       "en": "Installation preserves .osp and replaces this placeholder. Instructions are in .osp/wordpress-readme.md.",
+      "ar": "يحتفظ التثبيت بمجلد .osp ويستبدل هذه الصفحة المؤقتة. التعليمات في .osp/wordpress-readme.md.",
       "ru": "При установке .osp сохранится, а эта заглушка будет заменена. Инструкции находятся в .osp/wordpress-readme.md.",
       "uk": "Під час встановлення .osp збережеться, а цю заглушку буде замінено. Інструкції розташовані в .osp/wordpress-readme.md.",
       "be": "Пры ўсталяванні .osp захаваецца, а гэтая заглушка будзе заменена. Інструкцыі знаходзяцца ў .osp/wordpress-readme.md.",
@@ -61,6 +69,7 @@
     },
     "INSTALL_BUTTON": {
       "en": "Install WordPress",
+      "ar": "تثبيت WordPress",
       "ru": "Установить WordPress",
       "uk": "Встановити WordPress",
       "be": "Усталяваць WordPress",
@@ -70,6 +79,7 @@
   "install": {
     "title": {
       "en": "WordPress installation",
+      "ar": "تثبيت WordPress",
       "ru": "Установка WordPress",
       "uk": "Встановлення WordPress",
       "be": "Усталяванне WordPress",
@@ -77,6 +87,7 @@
     },
     "pending": {
       "en": "The public directory and placeholder are ready. WordPress has not been installed yet.",
+      "ar": "المجلد العام والصفحة المؤقتة جاهزان. يمكنك تثبيت WordPress الآن.",
       "ru": "Каталог public и заглушка готовы. WordPress пока не установлен.",
       "uk": "Каталог public і заглушка готові. WordPress ще не встановлено.",
       "be": "Каталог public і заглушка гатовыя. WordPress яшчэ не ўсталяваны.",
@@ -84,6 +95,7 @@
     },
     "button": {
       "en": "Install WordPress",
+      "ar": "تثبيت WordPress",
       "ru": "Установить WordPress",
       "uk": "Встановити WordPress",
       "be": "Усталяваць WordPress",
@@ -91,6 +103,7 @@
     },
     "hint": {
       "en": "Download the official WordPress archive, verify its checksum and extract into public/. OSPanel settings in .osp are preserved. After restarting OSPanel, open the site to finish the WordPress setup wizard.",
+      "ar": "نزّل أرشيف WordPress الرسمي وتحقّق من بصمته واستخرجه إلى public/. تبقى إعدادات OSPanel في .osp محفوظة. بعد إعادة تشغيل OSPanel، افتح الموقع لإكمال معالج إعداد WordPress.",
       "ru": "Официальный архив WordPress будет загружен, проверен по контрольной сумме и распакован в public/. Настройки OSPanel в .osp сохранятся. После перезапуска OSPanel откройте сайт и завершите мастер установки WordPress.",
       "uk": "Офіційний архів WordPress буде завантажено, перевірено за контрольною сумою й розпаковано в public/. Налаштування OSPanel у .osp збережуться. Після перезапуску OSPanel відкрийте сайт і завершіть майстер встановлення WordPress.",
       "be": "Афіцыйны архіў WordPress будзе спампаваны, правераны паводле кантрольнай сумы і распакаваны ў public/. Налады OSPanel у .osp захаваюцца. Пасля перазапуску OSPanel адкрыйце сайт і завяршыце майстар усталявання WordPress.",
@@ -98,6 +111,7 @@
     },
     "unsaved": {
       "en": "Save or discard your project changes before installing WordPress.",
+      "ar": "احفظ تغييرات المشروع أو تجاهلها قبل تثبيت WordPress.",
       "ru": "Перед установкой WordPress сохраните или отмените изменения проекта.",
       "uk": "Перед встановленням WordPress збережіть або скасуйте зміни проєкту.",
       "be": "Перад усталяваннем WordPress захавайце або скасуйце змены праекта.",
@@ -105,6 +119,7 @@
     },
     "done": {
       "en": "WordPress files installed. Restart OSPanel and open the site to finish setup.",
+      "ar": "ثُبّتت ملفات WordPress. أعد تشغيل OSPanel وافتح الموقع لإكمال الإعداد.",
       "ru": "Файлы WordPress установлены. Перезапустите OSPanel и откройте сайт, чтобы завершить настройку.",
       "uk": "Файли WordPress встановлено. Перезапустіть OSPanel і відкрийте сайт, щоб завершити налаштування.",
       "be": "Файлы WordPress усталяваны. Перазапусціце OSPanel і адкрыйце сайт, каб завяршыць наладжванне.",
@@ -112,6 +127,7 @@
     },
     "log": {
       "en": "Installation output",
+      "ar": "مخرجات التثبيت",
       "ru": "Журнал установки",
       "uk": "Журнал встановлення",
       "be": "Журнал усталявання",
@@ -119,6 +135,7 @@
     },
     "backup": {
       "en": "Project backup before installation: {path}",
+      "ar": "النسخة الاحتياطية للمشروع قبل التثبيت: {path}",
       "ru": "Резервная копия проекта до установки: {path}",
       "uk": "Резервна копія проєкту до встановлення: {path}",
       "be": "Рэзервовая копія праекта да ўсталявання: {path}",
@@ -127,6 +144,7 @@
     "phases": {
       "preparing": {
         "en": "Checking the WordPress scaffold…",
+        "ar": "جارٍ التحقق من هيكل WordPress الأولي…",
         "ru": "Проверяем заготовку WordPress…",
         "uk": "Перевіряємо заготовку WordPress…",
         "be": "Правяраем загатоўку WordPress…",
@@ -134,6 +152,7 @@
       },
       "downloading": {
         "en": "Downloading WordPress…",
+        "ar": "جارٍ تنزيل WordPress…",
         "ru": "Загружаем WordPress…",
         "uk": "Завантажуємо WordPress…",
         "be": "Спампоўваем WordPress…",
@@ -141,6 +160,7 @@
       },
       "extracting": {
         "en": "Checking and extracting the archive…",
+        "ar": "جارٍ التحقق من الأرشيف واستخراجه…",
         "ru": "Проверяем и распаковываем архив…",
         "uk": "Перевіряємо й розпаковуємо архів…",
         "be": "Правяраем і распакоўваем архіў…",
@@ -148,6 +168,7 @@
       },
       "database": {
         "en": "Preparing the selected database…",
+        "ar": "جارٍ تجهيز قاعدة البيانات المحدّدة…",
         "ru": "Подготавливаем выбранную базу данных…",
         "uk": "Готуємо вибрану базу даних…",
         "be": "Рыхтуем выбраную базу даных…",
@@ -155,6 +176,7 @@
       },
       "configuring": {
         "en": "Writing the WordPress configuration…",
+        "ar": "جارٍ كتابة إعدادات WordPress…",
         "ru": "Записываем конфигурацию WordPress…",
         "uk": "Записуємо конфігурацію WordPress…",
         "be": "Запісваем канфігурацыю WordPress…",
@@ -162,6 +184,7 @@
       },
       "installing": {
         "en": "Installing WordPress…",
+        "ar": "جارٍ تثبيت WordPress…",
         "ru": "Устанавливаем WordPress…",
         "uk": "Встановлюємо WordPress…",
         "be": "Усталёўваем WordPress…",
@@ -169,6 +192,7 @@
       },
       "publishing": {
         "en": "Transferring WordPress into public/…",
+        "ar": "جارٍ نقل WordPress إلى public/…",
         "ru": "Переносим WordPress в public/…",
         "uk": "Переносимо WordPress у public/…",
         "be": "Пераносім WordPress у public/…",
@@ -233,6 +257,7 @@
     "defaultEngine": "mysql",
     "missing": {
       "en": "Install a MySQL or MariaDB module to prepare a database automatically. You can also configure the connection in the WordPress setup wizard later.",
+      "ar": "ثبّت وحدة MySQL أو MariaDB لتجهيز قاعدة بيانات تلقائيًا. ويمكنك أيضًا ضبط الاتصال لاحقًا في معالج إعداد WordPress.",
       "ru": "Для автоматического создания базы установите модуль MySQL или MariaDB. Подключение также можно настроить позже в мастере WordPress.",
       "uk": "Для автоматичного створення бази встановіть модуль MySQL або MariaDB. Підключення також можна налаштувати пізніше в майстрі WordPress.",
       "be": "Для аўтаматычнага стварэння базы ўсталюйце модуль MySQL або MariaDB. Падключэнне таксама можна наладзіць пазней у майстры WordPress.",

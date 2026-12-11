@@ -14,12 +14,11 @@ export function RowMenu({
   entries: MenuEntry[];
   trigger?: MenuTrigger;
   onOpen?: () => void;
-  // Horizontal anchor of the popover: "end" right-aligns it to the button (toolbar
-  // menus), "start" opens it from the left edge (full-width form field triggers).
+  // Inline edge of the trigger to which the popover is aligned.
   align?: 'start' | 'end';
   topLayer?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [pos, setPos] = useState<{
@@ -64,13 +63,12 @@ export function RowMenu({
       const height = Math.min(pop.scrollHeight + pop.offsetHeight - pop.clientHeight, maxHeight) * zoom;
       const below = rect.bottom + 6;
       const top = below + height <= window.innerHeight - 8 ? below : rect.top - height - 6;
+      const alignLeft = (align === 'start') !== (dir === 'rtl');
       setPos({
         top: Math.max(8, Math.min(top, window.innerHeight - height - 8)) / zoom,
         left:
-          Math.max(
-            8,
-            Math.min(align === 'start' ? rect.left : rect.right - width, window.innerWidth - width - 8),
-          ) / zoom,
+          Math.max(8, Math.min(alignLeft ? rect.left : rect.right - width, window.innerWidth - width - 8)) /
+          zoom,
         minWidth,
         maxWidth,
         maxHeight,
@@ -86,7 +84,7 @@ export function RowMenu({
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', onScroll, true);
     };
-  }, [open, expanded, entries, align, topLayer]);
+  }, [open, expanded, entries, align, topLayer, dir]);
 
   useDismiss(ref, closeMenu, open);
   const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {

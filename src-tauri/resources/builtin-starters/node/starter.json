@@ -4,6 +4,7 @@
   "order": 60,
   "name": {
     "en": "Node.js application",
+    "ar": "تطبيق Node.js",
     "ru": "Node.js-приложение",
     "uk": "Node.js-застосунок",
     "be": "Node.js-праграма",
@@ -11,6 +12,7 @@
   },
   "description": {
     "en": "A server using Node.js built-ins, HTTP proxy settings and a disabled one-time startup task. No npm dependencies.",
+    "ar": "خادم يعتمد على مكوّنات Node.js المضمّنة، مع إعدادات وكيل HTTP ومهمة بدء تشغيل معطّلة تُنفّذ مرة واحدة. لا يتطلب اعتماديات npm.",
     "ru": "Сервер на встроенных модулях Node.js, настройки HTTP-прокси и отключённое задание однократного запуска. Без npm-зависимостей.",
     "uk": "Сервер на вбудованих модулях Node.js, налаштування HTTP-проксі та вимкнене завдання одноразового запуску. Без npm-залежностей.",
     "be": "Сервер на ўбудаваных модулях Node.js, налады HTTP-проксі і выключанае заданне аднаразовага запуску. Без npm-залежнасцей.",
@@ -18,6 +20,7 @@
   },
   "nextStep": {
     "en": "Choose a free port. After restarting OSPanel, start the app with osp project <domain> start. Instructions are in README.md.",
+    "ar": "اختر منفذًا متاحًا. بعد إعادة تشغيل OSPanel، شغّل التطبيق بالأمر osp project <domain> start. التعليمات في README.md.",
     "ru": "Выберите свободный порт. После перезапуска OSPanel запустите приложение командой osp project <domain> start. Инструкция — в README.md.",
     "uk": "Виберіть вільний порт. Після перезапуску OSPanel запустіть застосунок командою osp project <domain> start. Інструкція — у README.md.",
     "be": "Выберыце свабодны порт. Пасля перазапуску OSPanel запусціце праграму камандай osp project <domain> start. Інструкцыя — у README.md.",
@@ -26,6 +29,7 @@
   "messages": {
     "NODE_READY_JSON": {
       "en": "Local Node.js application is running.",
+      "ar": "تطبيق Node.js المحلي قيد التشغيل.",
       "ru": "Локальное Node.js-приложение работает.",
       "uk": "Локальний Node.js-застосунок працює.",
       "be": "Лакальная Node.js-праграма працуе.",
@@ -33,6 +37,7 @@
     },
     "NODE_LISTENING_JSON": {
       "en": "Listening on {url}",
+      "ar": "يستمع على {url}",
       "ru": "Сервер доступен по адресу {url}",
       "uk": "Сервер доступний за адресою {url}",
       "be": "Сервер даступны па адрасе {url}",
@@ -40,6 +45,7 @@
     },
     "NODE_TASK": {
       "en": "Start application",
+      "ar": "تشغيل التطبيق",
       "ru": "Запуск приложения",
       "uk": "Запуск застосунку",
       "be": "Запуск праграмы",

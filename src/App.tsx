@@ -60,10 +60,11 @@ import { CornerNotice } from './components/widgets/CornerNotice';
 import { SettingsStorageError } from './components/widgets/SettingsStorageError';
 import { Toast, type ToastNotification } from './components/widgets/Toast';
 import {
+  applyDocumentLocale,
   BASE_LANG,
-  type Dict,
   EMBEDDED_LANGS,
   embeddedDict,
+  embeddedLocale,
   errorText,
   I18nContext,
   LOCALES_UPDATED_EVENT,
@@ -72,7 +73,6 @@ import {
   loadLocaleDict,
   loadLocaleList,
   localeIssues,
-  localeTag,
   makePlural,
   makeTranslator,
   preferredLang,
@@ -285,7 +285,7 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
   // current selection without crossing callback dependencies.
   const langRef = useRef(lang);
 
-  const [dict, setDict] = useState<Dict>(() => embeddedDict(initialLang()));
+  const [{ dict, dir }, setLocale] = useState(() => embeddedLocale(lang));
   const [locales, setLocales] = useState<LocaleInfo[]>(() =>
     EMBEDDED_LANGS.map((code) => ({ code, name: langDisplayName(code) })),
   );
@@ -401,7 +401,7 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
   // Pluralization: picks the <key>.one/.few/.many/.other form by language and count.
   // The dictionary is passed as the third argument — forms come from it, not from the base language.
   const plural = useMemo(() => makePlural(t, lang, dict), [t, lang, dict]);
-  const i18n = useMemo(() => ({ lang, t, plural }), [lang, t, plural]);
+  const i18n = useMemo(() => ({ lang, dir, t, plural }), [lang, dir, t, plural]);
   // Name from the system; while it is not loaded or empty — a localized fallback.
   const userNameDisplay = userName || t('nav.userFallback');
   // Tail of the panel log for "Recent activity" on the overview page.
@@ -843,10 +843,10 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
       const request = ++localeDictRequestRef.current;
 
       try {
-        const { dict: next, fileUsed, broken } = await loadLocaleDict(lang);
+        const { dict: next, dir, fileUsed, broken } = await loadLocaleDict(lang);
 
         if (request !== localeDictRequestRef.current) return;
-        setDict(next);
+        setLocale({ dict: next, dir });
         if (broken) {
           notify(makeTranslator(next, embeddedDict(BASE_LANG))('settings.toastLocaleBroken'));
         } else if (fileUsed) {
@@ -868,9 +868,9 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
         const request = ++localeDictRequestRef.current;
 
         try {
-          const { dict: next } = await loadLocaleDict(lang);
+          const { dict: next, dir } = await loadLocaleDict(lang);
           if (request !== localeDictRequestRef.current) return;
-          setDict({ ...next });
+          setLocale({ dict: { ...next }, dir });
         } catch {
           /* the dictionary stays as is */
         }
@@ -888,12 +888,7 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
     };
   }, [lang, refreshLocales]);
 
-  // The UI language drives <html lang> (screen readers, spellcheck, CSS :lang()).
-  // index.html ships a static placeholder, so the tag is applied on mount and on every
-  // language change, in BCP-47 form — including user locales whose codes use "_".
-  useEffect(() => {
-    document.documentElement.lang = localeTag(lang);
-  }, [lang]);
+  useLayoutEffect(() => applyDocumentLocale(lang, dir), [lang, dir]);
 
   const changeTheme = useCallback((mode: ThemeMode) => {
     setThemeMode(mode);

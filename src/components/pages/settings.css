@@ -105,7 +105,7 @@
 @container (max-width: 600px) {
   .settings-scale > .settings-scale-options {
     flex-basis: 100%;
-    margin-left: 0;
+    margin-inline-start: 0;
   }
 }
 .module-sources {

@@ -118,7 +118,7 @@ function ResourceTimeChart({
       </header>
       {selected ? (
         <>
-          <div className="overview-ram-grid">
+          <div className="overview-ram-grid" dir="ltr">
             <div className="overview-ram-y" aria-hidden="true">
               {scale.map((value) => (
                 <span key={value}>{format(value)}</span>
@@ -187,6 +187,7 @@ function ResourceTimeChart({
               <Input
                 id={`${id}-sample`}
                 type="range"
+                dir="ltr"
                 min={0}
                 max={readings.length - 1}
                 value={sliderIndex}

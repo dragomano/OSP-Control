@@ -17,7 +17,7 @@ export function LogSourcePicker({
   disabled?: boolean;
   onChange: (source: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -79,9 +79,10 @@ export function LogSourcePicker({
       const upwards = below < Math.min(popup.scrollHeight * zoom, 240) && above > below;
       const maxHeight = Math.max(0, Math.min(440, (upwards ? above : below) / zoom));
       const height = Math.min(popup.scrollHeight, maxHeight) * zoom;
+      const left = dir === 'rtl' ? rect.left : rect.right - width * zoom;
       setPosition({
         top: (upwards ? rect.top - 6 - height : rect.bottom + 6) / zoom,
-        left: Math.max(8, Math.min(rect.right - width * zoom, window.innerWidth - width * zoom - 8)) / zoom,
+        left: Math.max(8, Math.min(left, window.innerWidth - width * zoom - 8)) / zoom,
         maxHeight,
         width,
       });
@@ -97,7 +98,7 @@ export function LogSourcePicker({
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', onScroll, true);
     };
-  }, [open, disabled, filtered]);
+  }, [open, disabled, filtered, dir]);
   useEffect(() => {
     if (open && positioned && filtered[activeIndex]) {
       document.getElementById(`${id}-option-${activeIndex}`)?.scrollIntoView?.({ block: 'nearest' });

@@ -5,7 +5,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
 
-pub(crate) const LANGUAGES: [&str; 5] = ["en", "ru", "uk", "be", "es"];
+pub(crate) const LANGUAGES: [&str; 6] = ["en", "ru", "uk", "be", "es", "ar"];
 
 fn invalid() -> CommandError {
     CommandError::new("err.projectTemplateInvalid")

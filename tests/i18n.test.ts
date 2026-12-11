@@ -6,7 +6,6 @@ import {
   embeddedDict,
   errorText,
   flattenDict,
-  LANG_NAMES,
   langDisplayName,
   loadLocaleDict,
   loadLocaleList,
@@ -498,8 +497,9 @@ describe('loadLocaleDict / loadLocaleList without Tauri', () => {
   });
 
   it('loadLocaleDict returns the embedded dictionary', async () => {
-    const { dict, fileUsed } = await loadLocaleDict('ru');
+    const { dict, dir, fileUsed } = await loadLocaleDict('ru');
     expect(fileUsed).toBe(false);
+    expect(dir).toBe('ltr');
     expect(dict['nav.overview']).toBe('Обзор');
   });
 
@@ -507,7 +507,7 @@ describe('loadLocaleDict / loadLocaleList without Tauri', () => {
     const list = await loadLocaleList();
     expect(list.map((item) => item.code).sort()).toEqual([...EMBEDDED_LANGS].sort());
     for (const item of list) {
-      expect(item.name).toBe(LANG_NAMES[item.code]);
+      expect(item.name).toBe(langDisplayName(item.code));
     }
   });
 
@@ -533,9 +533,10 @@ describe('loadLocaleDict in Tauri', () => {
         'settings.sourcesCount': { one: '{count} address', other: '{count} addresses' },
       }),
     );
-    const { dict, fileUsed } = await loadLocaleDict('de');
+    const { dict, dir, fileUsed } = await loadLocaleDict('de');
     expect(invokeMock).toHaveBeenCalledWith('read_locale', { lang: 'de' });
     expect(fileUsed).toBe(true);
+    expect(dir).toBe('ltr');
     expect(dict).toEqual({
       'a.key': 'ok',
       'settings.sourcesCount.one': '{count} address',
@@ -543,18 +544,35 @@ describe('loadLocaleDict in Tauri', () => {
     });
   });
 
+  it('loads the direction from metadata and excludes metadata from translations', async () => {
+    (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
+    invokeMock.mockResolvedValueOnce(
+      JSON.stringify({
+        _meta: { code: 'ar', dir: 'rtl', name: 'العربية' },
+        'lang.code': 'ar',
+        'lang.name': 'العربية',
+        'nav.overview': 'نظرة عامة',
+      }),
+    );
+    await expect(loadLocaleDict('ar')).resolves.toEqual({
+      dict: { 'nav.overview': 'نظرة عامة' },
+      dir: 'rtl',
+      fileUsed: true,
+    });
+  });
+
   it('falls back to English without a warning when a locale file is missing', async () => {
     (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
     invokeMock.mockResolvedValueOnce(null);
     const result = await loadLocaleDict('ru');
-    expect(result).toEqual({ dict: embeddedDict(BASE_LANG), fileUsed: false });
+    expect(result).toEqual({ dict: embeddedDict(BASE_LANG), dir: 'ltr', fileUsed: false });
   });
 
   it('falls back to English and flags a malformed locale file', async () => {
     (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
     invokeMock.mockResolvedValueOnce('{oops');
     const result = await loadLocaleDict('ru');
-    expect(result).toEqual({ dict: embeddedDict(BASE_LANG), fileUsed: false, broken: true });
+    expect(result).toEqual({ dict: embeddedDict(BASE_LANG), dir: 'ltr', fileUsed: false, broken: true });
   });
 });
 

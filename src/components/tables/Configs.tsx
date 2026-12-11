@@ -188,7 +188,7 @@ export function Configs({ notify }: { notify: Notify }) {
                   </Button>
                 </div>
               </div>
-              <pre>
+              <pre dir="ltr">
                 <code
                   className="hljs"
                   // biome-ignore lint/security/noDangerouslySetInnerHtml: content is escaped in highlightConfig (escapeHtml / hljs.highlight); only local text is inserted

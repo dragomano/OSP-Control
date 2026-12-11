@@ -64,9 +64,16 @@ button {
   color: inherit;
   cursor: pointer;
 }
+html[dir="rtl"] :is(.lucide-arrow-left, .lucide-arrow-right, .lucide-chevron-left, .lucide-chevron-right) {
+  scale: -1 1;
+}
+code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
 .module-update-action > button {
   flex-shrink: 0;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .app-shell {
   --bg: #16191e;
@@ -187,7 +194,7 @@ button {
 }
 .sidebar {
   width: 248px;
-  border-right: 1px solid var(--line);
+  border-inline-end: 1px solid var(--line);
   padding: 25px 16px 15px;
   display: flex;
   flex-direction: column;
@@ -320,7 +327,7 @@ button {
   gap: 11px;
   background: transparent;
   border: 0;
-  text-align: left;
+  text-align: start;
   color: #8f96a2;
   padding: 10px 11px;
   border-radius: 7px;
@@ -621,7 +628,7 @@ button {
 }
 .hero-orb {
   position: absolute;
-  right: 7.5%;
+  inset-inline-end: 7.5%;
   top: 50%;
   transform: translateY(-50%);
   height: 181px;
@@ -967,7 +974,7 @@ button {
   border-radius: 50%;
   background: var(--k-d9973f1a);
   filter: blur(30px);
-  right: -40px;
+  inset-inline-end: -40px;
   top: -55px;
 }
 .tip-icon {
@@ -995,7 +1002,7 @@ button {
   flex-wrap: wrap;
 }
 .tip-actions > .join {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .notice {
   display: flex;
@@ -1174,7 +1181,7 @@ button {
 .service-card-busy {
   font-size: 9px;
   color: var(--k-eeb26a);
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .service-row.busy,
 .service-card.busy {
@@ -1291,7 +1298,7 @@ button {
   border: 0;
   background: transparent;
   color: var(--muted);
-  text-align: left;
+  text-align: start;
   transition: 0.15s;
 }
 .service-group-head:hover {
@@ -1318,7 +1325,7 @@ button {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  text-align: right;
+  text-align: end;
   font-size: 9px;
   color: var(--dim);
 }
@@ -1447,7 +1454,7 @@ button {
   color: inherit;
   font: inherit;
   padding: 0;
-  text-align: left;
+  text-align: start;
 }
 .project-settings-link:hover {
   color: var(--accent);
@@ -1550,7 +1557,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .project-avatar {
   height: 32px;
@@ -1695,7 +1702,7 @@ button {
   width: 7px;
   border-radius: 50%;
   background: #9c84dd;
-  margin-right: 8px;
+  margin-inline-end: 8px;
 }
 .unsaved {
   color: var(--k-e0a558);
@@ -1748,13 +1755,13 @@ button {
 }
 .logs-header-actions {
   justify-content: flex-end;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .logs-header-actions .secondary-button {
   padding: 10px 13px;
 }
 .log-tab-actions {
-  margin-left: auto;
+  margin-inline-start: auto;
   padding: 5px 0;
 }
 .app-shell .log-tab-actions .secondary-button.log-clear-current {
@@ -1837,14 +1844,14 @@ button {
   border-radius: 4px;
   background: #2a2e35;
   padding: 2px 5px;
-  margin-left: 4px;
+  margin-inline-start: 4px;
   font-size: 8px;
 }
 .log-tabs em.orange {
   color: #edbc69;
 }
 .log-tabs .icon-button {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .log-content {
   padding: 10px 0;
@@ -1902,7 +1909,7 @@ button {
   flex: 1 1 240px;
 }
 .setting-block > *:last-child {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .setting-block h3 {
   font-size: 11px;
@@ -1956,10 +1963,10 @@ button {
   border: 0;
   background: transparent;
   color: var(--k-a38a5f);
-  margin-left: 7px;
+  margin-inline-start: 7px;
 }
 .toast .toast-action {
-  margin-left: 3px;
+  margin-inline-start: 3px;
   padding: 5px 10px;
   border: 1px solid var(--k-4a3a22);
   border-radius: 6px;
@@ -1983,7 +1990,7 @@ button {
     padding: 0 25px;
   }
   .hero-orb {
-    right: 3%;
+    inset-inline-end: 3%;
   }
   .metrics-grid {
     gap: 9px;
@@ -2037,7 +2044,7 @@ button {
     line-height: 1.5;
   }
   .hero-orb {
-    right: -47px;
+    inset-inline-end: -47px;
     opacity: 0.45;
   }
   .hero-copy {
@@ -2135,7 +2142,7 @@ button {
   padding: 8px 9px;
   font-size: 10px;
   color: #c5c9d0;
-  text-align: left;
+  text-align: start;
 }
 .menu-item:hover {
   background: #242830;
@@ -2166,15 +2173,18 @@ button {
 }
 /* Nested items of an expandable section (e.g. "Open in"). */
 .menu-item.submenu-item {
-  padding-left: 31px;
+  padding-inline-start: 31px;
 }
 .menu-item .menu-chevron {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: grid;
   transition: transform 0.15s;
 }
 .menu-item .menu-chevron.open {
   transform: rotate(90deg);
+}
+html[dir="rtl"] .menu-item .menu-chevron.open {
+  transform: rotate(-90deg);
 }
 .icon-button.active {
   background: #1b1f26;
@@ -2315,7 +2325,7 @@ button {
 /* Bulk delete stays at the far right of the type filter row; it uses the same
    destructive ink as "Clear all logs". */
 .backup-filter .backup-delete-all {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .app-shell .backup-filter .secondary-button.backup-delete-all {
   color: var(--danger-ink);
@@ -2504,7 +2514,7 @@ button {
 .range-field b {
   font-size: 10px;
   min-width: 42px;
-  text-align: right;
+  text-align: end;
   color: var(--text);
 }
 .config-card {
@@ -2521,7 +2531,7 @@ button {
   display: flex;
   flex-shrink: 0;
   gap: 6px;
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .editor-preview pre {
   max-height: 420px;
@@ -2574,7 +2584,7 @@ button {
   border: 0;
   border-radius: 7px;
   padding: 8px 9px;
-  text-align: left;
+  text-align: start;
   color: var(--text);
   flex-shrink: 0;
 }
@@ -3310,7 +3320,7 @@ button {
   background: none;
   color: var(--text);
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 .quick-search-item.active {
@@ -3381,8 +3391,8 @@ button {
 }
 .sidebar.collapsed .nav-item {
   justify-content: center;
-  padding-left: 0;
-  padding-right: 0;
+  padding-inline-start: 0;
+  padding-inline-end: 0;
 }
 .sidebar.collapsed .nav-settings {
   margin-top: 30px;

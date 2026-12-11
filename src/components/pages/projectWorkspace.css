@@ -100,7 +100,7 @@
 .workspace-card dd {
   margin: 0;
   font-size: 12px;
-  text-align: right;
+  text-align: end;
   overflow-wrap: anywhere;
 }
 .workspace-spaced {
@@ -114,7 +114,7 @@
   align-items: center;
   background: transparent;
   color: var(--text);
-  text-align: left;
+  text-align: start;
   border: 0;
   border-bottom: 1px solid var(--line);
 }

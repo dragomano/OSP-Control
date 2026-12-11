@@ -16,7 +16,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { localeTag, useI18n } from '../../i18n';
+import { horizontalKeyStep, localeTag, useI18n } from '../../i18n';
 import type { RamHistory } from '../../moduleRam';
 import type { DocumentationTopic, OsPanelProject, OverviewMetrics } from '../../ospanel';
 import { copyText, formatRam, type Notify, type Page, type Service, type SettingsTab } from '../shared';
@@ -153,7 +153,7 @@ export function Overview({
   onOpenDocumentation: (topic?: DocumentationTopic) => void;
   panelOnline?: boolean;
 }) {
-  const { lang, t } = useI18n();
+  const { lang, dir, t } = useI18n();
   const activity = useMemo(
     () => buildActivityRows(activityLines ?? [], logAliasesFromTranslator(t)),
     [activityLines, t],
@@ -436,14 +436,15 @@ export function Overview({
           // interact with the tip navigation.
           onKeyDown={(event) => {
             if (!tipKeyboard) return;
-            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            const step = horizontalKeyStep(event.key, dir);
+            if (!step) return;
             if (event.altKey || event.ctrlKey || event.metaKey) return;
             event.preventDefault();
-            const arrow = event.key === 'ArrowLeft' ? prevTipRef.current : nextTipRef.current;
+            const arrow = step < 0 ? prevTipRef.current : nextTipRef.current;
             // The outline follows the direction so keyboard switching shows its effect
             // on the arrow the user would have clicked.
             arrow?.focus({ preventScroll: true });
-            stepTip(event.key === 'ArrowLeft' ? -1 : 1);
+            stepTip(step);
           }}
         >
           <div className="tip-glow" />

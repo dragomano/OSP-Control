@@ -1,6 +1,6 @@
 import { Copy, Eraser, RefreshCw, Trash2 } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
-import { useI18n } from '../../i18n';
+import { horizontalKeyStep, useI18n } from '../../i18n';
 import type { LogSource } from '../../ospanel';
 import { ClearLogsDialog } from '../dialogs/ClearLogsDialog';
 import { type ActivityEntry, copyText, type Notify } from '../shared';
@@ -174,7 +174,7 @@ export function Logs({
   blocked: boolean;
   onClear: (source: string | null) => Promise<string | null>;
 }) {
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
   const aliases = useMemo(() => logAliasesFromTranslator(t), [t]);
   const [query, setQuery] = useState('');
   const [level, setLevel] = useState<'all' | 'error' | 'warning'>('all');
@@ -226,14 +226,14 @@ export function Logs({
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: log tail lines repeat — the position in the window is the only stable and unique key
             <div className={`log-line ${lineLevel}`} key={index}>
-              <span>{match ? match[1] : ''}</span>
+              <span dir="ltr">{match ? match[1] : ''}</span>
               <code>{match ? line.slice(match[0].length) : line}</code>
             </div>
           );
         })
       : levelVisible.map((event) => (
           <div className={`log-line ${event.level}`} key={event.key}>
-            <span>{event.time}</span>
+            <span dir="ltr">{event.time}</span>
             <code>{event.text}</code>
           </div>
         ));
@@ -286,7 +286,7 @@ export function Logs({
             aria-label={t('nav.logs')}
             onKeyDown={(event) => {
               const levels = ['all', 'error', 'warning'] as const;
-              const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+              const step = horizontalKeyStep(event.key, dir);
               if (!step && event.key !== 'Home' && event.key !== 'End') return;
               event.preventDefault();
               const next =

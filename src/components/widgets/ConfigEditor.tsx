@@ -19,7 +19,7 @@ export function ConfigEditor({
   const code = useRef<HTMLPreElement>(null);
   const highlighted = useMemo(() => highlightConfig(file, value), [file, value]);
   return (
-    <div className="project-code-editor">
+    <div className="project-code-editor" dir="ltr">
       <pre ref={code} aria-hidden="true">
         <code
           className="hljs"

@@ -4,6 +4,7 @@
   "order": 70,
   "name": {
     "en": "VitePress site",
+    "ar": "موقع VitePress",
     "ru": "Сайт VitePress",
     "uk": "Сайт VitePress",
     "be": "Сайт VitePress",
@@ -11,6 +12,7 @@
   },
   "description": {
     "en": "A Markdown site with a live preview and a static build in public/.",
+    "ar": "موقع Markdown بمعاينة مباشرة وبناء ثابت في public/.",
     "ru": "Сайт на Markdown с живым предпросмотром и сборкой в public/.",
     "uk": "Сайт на Markdown із живим попереднім переглядом і збіркою в public/.",
     "be": "Сайт на Markdown з жывым папярэднім праглядам і зборкай у public/.",
@@ -18,6 +20,7 @@
   },
   "nextStep": {
     "en": "Use Node.js 22.12 or later. Open the project overview to preview or build the site.",
+    "ar": "استخدم Node.js 22.12 أو أحدث. افتح نظرة المشروع العامة لمعاينة الموقع أو بنائه.",
     "ru": "Выберите Node.js 22.12 или новее. Предпросмотр и сборка доступны на вкладке «Обзор» проекта.",
     "uk": "Виберіть Node.js 22.12 або новішу версію. Попередній перегляд і збірка доступні на вкладці «Огляд» проєкту.",
     "be": "Выберыце Node.js 22.12 або навейшую версію. Папярэдні прагляд і зборка даступныя на ўкладцы «Агляд» праекта.",
@@ -25,6 +28,7 @@
   },
   "createdMessage": {
     "en": "VitePress site {domain} is ready to preview or build.",
+    "ar": "موقع VitePress للنطاق {domain} جاهز للمعاينة أو البناء.",
     "ru": "Заготовка VitePress для {domain} создана. Предпросмотр и сборка доступны в обзоре проекта.",
     "uk": "Заготовку VitePress для {domain} створено. Попередній перегляд і збірка доступні в огляді проєкту.",
     "be": "Загатоўка VitePress для {domain} створана. Папярэдні прагляд і зборка даступныя ў аглядзе праекта.",
@@ -33,6 +37,7 @@
   "messages": {
     "VITEPRESS_LOCALE": {
       "en": "",
+      "ar": "\n    ar: { label: 'العربية', lang: 'ar' },",
       "ru": "\n    ru: { label: 'Русский', lang: 'ru' },",
       "uk": "\n    uk: { label: 'Українська', lang: 'uk' },",
       "be": "\n    be: { label: 'Беларуская', lang: 'be' },",
@@ -40,6 +45,7 @@
     },
     "VITEPRESS_HOME": {
       "en": "# Welcome\n\nEdit `docs/index.md` to update your site.",
+      "ar": "# أهلًا بك\n\nعدّل ملف الصفحة العربية في مجلد docs/ar لتحديث موقعك.",
       "ru": "# Добро пожаловать\n\nИзмените `docs/ru/index.md`, чтобы обновить русскую версию сайта.",
       "uk": "# Ласкаво просимо\n\nЗмініть `docs/uk/index.md`, щоб оновити українську версію сайту.",
       "be": "# Вітаем\n\nЗмяніце `docs/be/index.md`, каб абнавіць беларускую версію сайта.",
@@ -47,6 +53,7 @@
     },
     "VITEPRESS_PREVIEW": {
       "en": "Preview",
+      "ar": "معاينة",
       "ru": "Предпросмотр",
       "uk": "Попередній перегляд",
       "be": "Папярэдні прагляд",
@@ -54,6 +61,7 @@
     },
     "VITEPRESS_BUILD": {
       "en": "Build",
+      "ar": "بناء",
       "ru": "Сборка",
       "uk": "Збірка",
       "be": "Зборка",
@@ -91,6 +99,7 @@
     ],
     "portLabel": {
       "en": "Preview port",
+      "ar": "منفذ المعاينة",
       "ru": "Порт предпросмотра",
       "uk": "Порт попереднього перегляду",
       "be": "Порт папярэдняга прагляду",
@@ -98,6 +107,7 @@
     },
     "runtimeHint": {
       "en": "Select Node.js 22.12 or later with npm in the project settings.",
+      "ar": "اختر Node.js 22.12 أو أحدث مع npm من إعدادات المشروع.",
       "ru": "Выберите в настройках проекта Node.js 22.12 или новее с npm.",
       "uk": "Виберіть у налаштуваннях проєкту Node.js 22.12 або новішу версію з npm.",
       "be": "Выберыце ў наладах праекта Node.js 22.12 або навейшую версію з npm.",

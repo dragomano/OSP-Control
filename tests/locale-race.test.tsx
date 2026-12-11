@@ -1,13 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
-import { LOCALES_UPDATED_EVENT, loadLocaleList } from '../src/i18n';
+import { LOCALES_UPDATED_EVENT, type LocaleDirection, loadLocaleList } from '../src/i18n';
 import { selectOption } from './selectOption';
 
-const pending = new Map<
-  string,
-  Array<(value: { dict: Record<string, string>; fileUsed: boolean }) => void>
->();
+type LocaleResult = { dict: Record<string, string>; dir: LocaleDirection; fileUsed: boolean };
+const pending = new Map<string, Array<(value: LocaleResult) => void>>();
 
 vi.mock('../src/i18n', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/i18n')>();
@@ -19,7 +17,7 @@ vi.mock('../src/i18n', async (importOriginal) => {
     ]),
     loadLocaleDict: vi.fn(
       (lang: string) =>
-        new Promise<{ dict: Record<string, string>; fileUsed: boolean }>((resolve) => {
+        new Promise<LocaleResult>((resolve) => {
           const queue = pending.get(lang) ?? [];
           queue.push(resolve);
           pending.set(lang, queue);
@@ -28,11 +26,11 @@ vi.mock('../src/i18n', async (importOriginal) => {
   };
 });
 
-const resolveLocale = async (lang: string, dict: Record<string, string>) => {
+const resolveLocale = async (lang: string, dict: Record<string, string>, dir: LocaleDirection = 'ltr') => {
   const queue = pending.get(lang) ?? [];
   const resolve = queue.shift();
   if (!resolve) throw new Error(`no pending locale request for ${lang}`);
-  await act(async () => resolve({ dict, fileUsed: true }));
+  await act(async () => resolve({ dict, dir, fileUsed: true }));
 };
 
 describe('locale loading request ordering', () => {
@@ -51,10 +49,11 @@ describe('locale loading request ordering', () => {
     await waitFor(() => expect(pending.get('en')).toHaveLength(1));
     expect(localStorage.getItem('ospanel.lang')).toBe('en');
     await resolveLocale('en', { 'nav.settings': 'Settings after deletion' });
-    await resolveLocale('ru', { 'nav.settings': 'Stale locale' });
+    await resolveLocale('ru', { 'nav.settings': 'Stale locale' }, 'rtl');
 
     expect(screen.getByRole('button', { name: 'Settings after deletion' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Stale locale' })).not.toBeInTheDocument();
+    expect(document.documentElement.dir).toBe('ltr');
   });
 
   it('refreshes a mounted translator when the same dictionary object changes', async () => {
@@ -64,8 +63,9 @@ describe('locale loading request ordering', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings before update' }));
     dict['nav.settings'] = 'Settings after update';
     fireEvent(window, new Event(LOCALES_UPDATED_EVENT));
-    await resolveLocale('ru', dict);
+    await resolveLocale('ru', dict, 'rtl');
     expect(screen.getByRole('button', { name: 'Settings after update' })).toBeInTheDocument();
+    expect(document.documentElement.dir).toBe('rtl');
     expect(screen.queryByRole('button', { name: 'Settings before update' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'General' })).toBeInTheDocument();
   });

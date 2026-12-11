@@ -52,7 +52,7 @@
   border-radius: 9px;
   background: linear-gradient(135deg, var(--panel2), var(--panel));
   color: var(--text);
-  text-align: left;
+  text-align: start;
   font: inherit;
 }
 
@@ -273,7 +273,7 @@ button.starter-card:hover:not(:disabled) {
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
-  text-align: left;
+  text-align: start;
 }
 
 .starter-token-table td {
@@ -284,7 +284,7 @@ button.starter-card:hover:not(:disabled) {
 
 .starter-token-table td:first-child {
   width: 220px;
-  padding-right: 16px;
+  padding-inline-end: 16px;
   white-space: nowrap;
 }
 
@@ -346,7 +346,7 @@ button.starter-card:hover:not(:disabled) {
 
 .starter-variant-table :is(th, td):last-child {
   width: 1%;
-  text-align: right;
+  text-align: end;
 }
 
 .starter-variant-table th[scope="row"] {

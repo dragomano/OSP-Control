@@ -200,19 +200,23 @@ fn download(update: &AppUpdate, path: &Path, ch: &Channel<Progress>) -> Result<(
     Ok(())
 }
 
-// The shipped dictionaries must contain only what the runtime's flattenDict() can read:
-// flat string keys and one nested object of CLDR plural forms per key, every leaf a
-// non-empty string. The former all-values-are-strings check rejected those nested
-// families, which is why the built-in updater of every release before this fix reported
-// "err.appUpdateArchive" when installing archives shipped since the format change.
+// The locale header comes in either the metadata object or the legacy flat keys.
+// Translation entries are flat strings and one-level plural families.
 fn valid_dict(value: &serde_json::Value, lang: &str) -> bool {
     let leaf = |v: &serde_json::Value| v.as_str().is_some_and(|s| !s.trim().is_empty());
     let family =
         |v: &serde_json::Value| v.as_object().is_some_and(|m| !m.is_empty() && m.values().all(|v| leaf(v)));
+    let code_matches = |v: Option<&serde_json::Value>| v.and_then(|v| v.as_str()) == Some(lang);
     value.as_object().is_some_and(|object| {
-        object.get("lang.code").and_then(|v| v.as_str()) == Some(lang)
-            && object.get("lang.name").and_then(|v| v.as_str()).is_some_and(|s| !s.trim().is_empty())
-            && object.values().all(|v| leaf(v) || family(v))
+        let header_valid = match object.get("_meta") {
+            Some(meta) => {
+                code_matches(meta.get("code"))
+                    && meta.get("name").is_some_and(leaf)
+                    && matches!(meta.get("dir").and_then(|v| v.as_str()), Some("ltr" | "rtl"))
+            }
+            None => code_matches(object.get("lang.code")) && object.get("lang.name").is_some_and(leaf),
+        };
+        header_valid && object.iter().all(|(key, value)| key == "_meta" || leaf(value) || family(value))
     })
 }
 
@@ -442,12 +446,11 @@ mod tests {
         fs::write(root.join("docs/ru/unexpected.exe"), b"no").unwrap();
         assert!(payload(&root, "0.3.0").is_err());
         fs::remove_file(root.join("docs/ru/unexpected.exe")).unwrap();
-        // The shipped shape since the plural-format change: flat keys beside nested families.
+        // Bundled locale metadata and nested plural families both pass archive validation.
         fs::write(
             root.join("locales/ru.json"),
             serde_json::to_vec(&serde_json::json!({
-                "lang.code": "ru",
-                "lang.name": "Russian",
+                "_meta": {"code": "ru", "dir": "ltr", "name": "Русский"},
                 "settings.sourcesCount": {
                     "one": "{count} адрес", "few": "{count} адреса", "many": "{count} адресов", "other": "{count} адреса"
                 }
@@ -498,6 +501,16 @@ mod tests {
         assert!(!valid_dict(&serde_json::json!({"lang.code": "en", "lang.name": " "}), "en"));
         assert!(!valid_dict(&serde_json::json!("string"), "en"));
         assert!(!valid_dict(&serde_json::Value::Null, "en"));
+    }
+
+    #[test]
+    fn dictionaries_accept_metadata_with_a_matching_code_and_direction() {
+        let dict = |code, dir, name| serde_json::json!({"_meta": {"code": code, "dir": dir, "name": name}});
+        assert!(valid_dict(&dict("en", "ltr", "English"), "en"));
+        assert!(valid_dict(&dict("ar", "rtl", "العربية"), "ar"));
+        assert!(!valid_dict(&dict("en", "rtl", "English"), "ar"));
+        assert!(!valid_dict(&dict("ar", "rtr", "العربية"), "ar"));
+        assert!(!valid_dict(&dict("en", "ltr", " "), "en"));
     }
 
     #[test]

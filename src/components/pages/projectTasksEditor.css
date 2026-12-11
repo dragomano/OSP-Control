@@ -14,7 +14,7 @@
 .tasks-toolbar .search-field {
   max-width: 390px;
   min-width: 180px;
-  margin-right: auto;
+  margin-inline-end: auto;
 }
 .tasks-editor .secondary-button,
 .tasks-panel-head strong {
@@ -63,7 +63,7 @@
   border: 1px solid transparent;
   border-radius: 7px;
   color: var(--text);
-  text-align: left;
+  text-align: start;
 }
 .tasks-list-item:hover {
   background: var(--panel2);

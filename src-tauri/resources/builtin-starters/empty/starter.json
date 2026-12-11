@@ -4,6 +4,7 @@
   "order": 0,
   "name": {
     "en": "Empty project",
+    "ar": "مشروع فارغ",
     "ru": "Пустой проект",
     "uk": "Порожній проєкт",
     "be": "Пусты праект",
@@ -11,6 +12,7 @@
   },
   "description": {
     "en": "Only .osp/project.ini is created. Add your application files and configure the directories yourself.",
+    "ar": "يُنشأ ملف .osp/project.ini فقط. أضف ملفات التطبيق واضبط المجلدات بنفسك.",
     "ru": "Будет создан только .osp/project.ini. Добавьте файлы приложения и настройте каталоги самостоятельно.",
     "uk": "Буде створено лише .osp/project.ini. Додайте файли застосунку й налаштуйте каталоги самостійно.",
     "be": "Будзе створаны толькі .osp/project.ini. Дадайце файлы праграмы і наладзьце каталогі самастойна.",

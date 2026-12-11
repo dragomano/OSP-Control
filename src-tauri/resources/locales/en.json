@@ -1,4 +1,9 @@
 {
+  "_meta": {
+    "code": "en",
+    "dir": "ltr",
+    "name": "English"
+  },
   "accent.blue": "Blue",
   "accent.green": "Green",
   "accent.orange": "Orange",
@@ -703,8 +708,6 @@
   "label.log": "Log",
   "label.path": "Path",
   "label.serviceName": "Module name",
-  "lang.code": "en",
-  "lang.name": "English",
   "logs.allLogs": "All OSPanel logs",
   "logs.autorefresh": "Auto-refresh",
   "logs.chooseSource": "Choose a log",

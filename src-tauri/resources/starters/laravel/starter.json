@@ -4,6 +4,7 @@
   "order": 20,
   "name": {
     "en": "Laravel — preparation",
+    "ar": "تجهيز Laravel",
     "ru": "Laravel — подготовка",
     "uk": "Laravel — підготовка",
     "be": "Laravel — падрыхтоўка",
@@ -11,6 +12,7 @@
   },
   "description": {
     "en": "OSPanel settings, routing rules, a public/ placeholder and a disabled scheduler task. Laravel will be installed in the project root.",
+    "ar": "إعدادات OSPanel وقواعد التوجيه وصفحة مؤقتة في public/ ومهمة مجدولة معطّلة. يُثبّت Laravel في جذر المشروع.",
     "ru": "Настройки OSPanel, правила маршрутизации, заглушка в public/ и отключённое задание планировщика. Laravel будет установлен в корень проекта.",
     "uk": "Налаштування OSPanel, правила маршрутизації, заглушка в public/ та вимкнене завдання планувальника. Laravel буде встановлено в корінь проєкту.",
     "be": "Налады OSPanel, правілы маршрутызацыі, заглушка ў public/ і выключанае заданне планавальніка. Laravel будзе ўсталяваны ў корань праекта.",
@@ -18,6 +20,7 @@
   },
   "nextStep": {
     "en": "After creating the scaffold, click Install Laravel in the project overview. Until installation the site displays a placeholder.",
+    "ar": "بعد إنشاء الهيكل الأولي، اختر «تثبيت Laravel» من نظرة المشروع العامة. يعرض الموقع صفحة مؤقتة حتى اكتمال التثبيت.",
     "ru": "После создания заготовки нажмите «Установить Laravel» в обзоре проекта. До установки сайт показывает заглушку.",
     "uk": "Після створення заготовки натисніть «Установити Laravel» в огляді проєкту. До встановлення сайт показує заглушку.",
     "be": "Пасля стварэння нарыхтоўкі націсніце «Усталяваць Laravel» у аглядзе праекта. Да ўсталявання сайт паказвае заглушку.",
@@ -25,6 +28,7 @@
   },
   "createdMessage": {
     "en": "Scaffold for {domain} created. Install Laravel from the project overview.",
+    "ar": "أُنشئ الهيكل الأولي لـ {domain}. ثبّت Laravel من نظرة المشروع العامة.",
     "ru": "Заготовка для {domain} создана. Установите Laravel из обзора проекта.",
     "uk": "Заготовку для {domain} створено. Установіть Laravel з огляду проєкту.",
     "be": "Нарыхтоўка для {domain} створана. Усталюйце Laravel з агляду праекта.",
@@ -33,6 +37,7 @@
   "messages": {
     "LARAVEL_TITLE": {
       "en": "Laravel project preparation",
+      "ar": "تجهيز مشروع Laravel",
       "ru": "Заготовка проекта Laravel",
       "uk": "Заготовка проєкту Laravel",
       "be": "Загатоўка праекта Laravel",
@@ -40,6 +45,7 @@
     },
     "LARAVEL_HEADING": {
       "en": "Laravel is not installed yet",
+      "ar": "لم يُثبّت Laravel بعد",
       "ru": "Laravel пока не установлен",
       "uk": "Laravel ще не встановлено",
       "be": "Laravel яшчэ не ўсталяваны",
@@ -47,6 +53,7 @@
     },
     "LARAVEL_INSTRUCTIONS": {
       "en": "The project's public directory is ready. Open this project's overview in OSP Control and use the Install Laravel button to install the application.",
+      "ar": "المجلد العام للمشروع جاهز. افتح نظرة هذا المشروع العامة في OSP Control واضغط «تثبيت Laravel» لتثبيت التطبيق.",
       "ru": "Публичный каталог проекта готов. Откройте обзор этого проекта в OSP Control и нажмите «Установить Laravel», чтобы установить приложение.",
       "uk": "Публічний каталог проєкту готовий. Відкрийте огляд цього проєкту в OSP Control і натисніть «Установити Laravel», щоб установити застосунок.",
       "be": "Публічны каталог праекта гатовы. Адкрыйце агляд гэтага праекта ў OSP Control і націсніце «Усталяваць Laravel», каб усталяваць праграму.",
@@ -54,6 +61,7 @@
     },
     "LARAVEL_DETAILS": {
       "en": "Installation preserves .osp and replaces this placeholder. Instructions are in .osp/laravel-readme.md.",
+      "ar": "يحتفظ التثبيت بمجلد .osp ويستبدل هذه الصفحة المؤقتة. التعليمات في .osp/laravel-readme.md.",
       "ru": "При установке .osp сохранится, а эта заглушка будет заменена. Инструкции находятся в .osp/laravel-readme.md.",
       "uk": "Під час встановлення .osp збережеться, а цю заглушку буде замінено. Інструкції розташовані в .osp/laravel-readme.md.",
       "be": "Пры ўсталяванні .osp захаваецца, а гэтая заглушка будзе заменена. Інструкцыі знаходзяцца ў .osp/laravel-readme.md.",
@@ -61,6 +69,7 @@
     },
     "LARAVEL_TASK": {
       "en": "Laravel scheduler",
+      "ar": "مُجدول Laravel",
       "ru": "Планировщик Laravel",
       "uk": "Планувальник Laravel",
       "be": "Планавальнік Laravel",
@@ -68,6 +77,7 @@
     },
     "INSTALL_BUTTON": {
       "en": "Install Laravel",
+      "ar": "تثبيت Laravel",
       "ru": "Установить Laravel",
       "uk": "Установити Laravel",
       "be": "Усталяваць Laravel",
@@ -90,6 +100,7 @@
     "defaultEngine": "sqlite",
     "sqliteHint": {
       "en": "The file {path} will be created and migrated when Laravel is installed. No database server is required.",
+      "ar": "سيُنشأ الملف {path} وتُنفّذ عليه عمليات الترحيل عند تثبيت Laravel. لا يلزم خادم قاعدة بيانات.",
       "ru": "При установке Laravel будет создан файл {path} и выполнены миграции. Отдельный сервер БД не нужен.",
       "uk": "Під час встановлення Laravel буде створено файл {path} і виконано міграції. Окремий сервер БД не потрібен.",
       "be": "Пры ўсталяванні Laravel будзе створаны файл {path} і выкананы міграцыі. Асобны сервер БД не патрэбен.",
@@ -99,6 +110,7 @@
   "install": {
     "title": {
       "en": "Laravel installation",
+      "ar": "تثبيت Laravel",
       "ru": "Установка Laravel",
       "uk": "Встановлення Laravel",
       "be": "Усталяванне Laravel",
@@ -106,6 +118,7 @@
     },
     "pending": {
       "en": "The public directory and placeholder are ready. Laravel has not been installed yet.",
+      "ar": "المجلد العام والصفحة المؤقتة جاهزان. يمكنك تثبيت Laravel الآن.",
       "ru": "Публичный каталог и заглушка готовы. Laravel пока не установлен.",
       "uk": "Публічний каталог і заглушка готові. Laravel ще не встановлено.",
       "be": "Публічны каталог і заглушка гатовыя. Laravel яшчэ не ўсталяваны.",
@@ -113,6 +126,7 @@
     },
     "button": {
       "en": "Install Laravel",
+      "ar": "تثبيت Laravel",
       "ru": "Установить Laravel",
       "uk": "Установити Laravel",
       "be": "Усталяваць Laravel",
@@ -120,6 +134,7 @@
     },
     "hint": {
       "en": "Composer will download Laravel and its dependencies using the selected PHP module. The selected database is prepared before migrations run. Installation uses a temporary directory and preserves .osp. With a package manager selected, OSP Control installs frontend dependencies and runs the build script when available.",
+      "ar": "ينزّل Composer إطار Laravel واعتمادياته باستخدام وحدة PHP المحدّدة. تُجهّز قاعدة البيانات المحدّدة قبل تنفيذ الترحيل. يستخدم التثبيت مجلدًا مؤقتًا ويحافظ على .osp. عند اختيار مدير حزم، يثبّت OSP Control اعتماديات الواجهة ويشغّل برنامج البناء عند توفره.",
       "ru": "Composer загрузит Laravel и зависимости с помощью выбранного PHP. Перед миграциями будет подготовлена выбранная база данных. Установка выполняется во временном каталоге с сохранением .osp. Если выбран пакетный менеджер, OSP Control установит зависимости фронтенда и запустит скрипт сборки, если он предусмотрен набором.",
       "uk": "Composer завантажить Laravel і залежності за допомогою вибраного PHP. Перед міграціями буде підготовлено вибрану базу даних. Встановлення виконується в тимчасовому каталозі зі збереженням .osp. Якщо вибрано менеджер пакунків, OSP Control встановить залежності фронтенду й запустить скрипт збирання, якщо він є в наборі.",
       "be": "Composer спампуе Laravel і залежнасці з дапамогай выбранага PHP. Перад міграцыямі будзе падрыхтавана выбраная база даных. Усталяванне выконваецца ў часовым каталогу са захаваннем .osp. Калі выбраны менеджар пакетаў, OSP Control усталюе залежнасці фронтэнду і запусціць скрыпт зборкі, калі ён ёсць у камплекце.",
@@ -127,6 +142,7 @@
     },
     "unsaved": {
       "en": "Save or discard your project changes before installing Laravel.",
+      "ar": "احفظ تغييرات المشروع أو تجاهلها قبل تثبيت Laravel.",
       "ru": "Перед установкой Laravel сохраните или отмените изменения проекта.",
       "uk": "Перед встановленням Laravel збережіть або скасуйте зміни проєкту.",
       "be": "Перад усталяваннем Laravel захавайце або адмяніце змены праекта.",
@@ -134,6 +150,7 @@
     },
     "done": {
       "en": "Laravel installed in the project root. Restart OSPanel to apply the changes.",
+      "ar": "ثُبّت Laravel في جذر المشروع. أعد تشغيل OSPanel لتطبيق التغييرات.",
       "ru": "Laravel установлен в корень проекта. Перезапустите OSPanel для применения изменений.",
       "uk": "Laravel встановлено в корінь проєкту. Перезапустіть OSPanel для застосування змін.",
       "be": "Laravel усталяваны ў корань праекта. Перазапусціце OSPanel для ўжывання змен.",
@@ -141,6 +158,7 @@
     },
     "log": {
       "en": "Installation output",
+      "ar": "مخرجات التثبيت",
       "ru": "Журнал установки",
       "uk": "Журнал встановлення",
       "be": "Журнал усталявання",
@@ -148,6 +166,7 @@
     },
     "backup": {
       "en": "Project backup before installation: {path}",
+      "ar": "النسخة الاحتياطية للمشروع قبل التثبيت: {path}",
       "ru": "Резервная копия проекта до установки: {path}",
       "uk": "Резервна копія проєкту до встановлення: {path}",
       "be": "Рэзервовая копія праекта да ўсталявання: {path}",
@@ -156,6 +175,7 @@
     "phases": {
       "preparing": {
         "en": "Checking the scaffold and PHP environment…",
+        "ar": "جارٍ التحقق من الهيكل الأولي وبيئة PHP…",
         "ru": "Проверка заготовки и окружения PHP…",
         "uk": "Перевірка заготовки та середовища PHP…",
         "be": "Праверка загатоўкі і асяроддзя PHP…",
@@ -163,6 +183,7 @@
       },
       "installing": {
         "en": "Installing Laravel with Composer…",
+        "ar": "جارٍ تثبيت Laravel باستخدام Composer…",
         "ru": "Установка Laravel через Composer…",
         "uk": "Встановлення Laravel через Composer…",
         "be": "Усталяванне Laravel праз Composer…",
@@ -170,6 +191,7 @@
       },
       "publishing": {
         "en": "Checking files and transferring Laravel to the project root…",
+        "ar": "جارٍ التحقق من الملفات ونقل Laravel إلى جذر المشروع…",
         "ru": "Проверка файлов и перенос Laravel в корень проекта…",
         "uk": "Перевірка файлів і перенесення Laravel до кореня проєкту…",
         "be": "Праверка файлаў і перанос Laravel у корань праекта…",
@@ -177,6 +199,7 @@
       },
       "database": {
         "en": "Preparing the selected database…",
+        "ar": "جارٍ تجهيز قاعدة البيانات المحدّدة…",
         "ru": "Подготовка выбранной базы данных…",
         "uk": "Підготовка вибраної бази даних…",
         "be": "Падрыхтоўка выбранай базы даных…",
@@ -184,6 +207,7 @@
       },
       "configuring": {
         "en": "Generating the application key and running migrations…",
+        "ar": "جارٍ إنشاء مفتاح التطبيق وتنفيذ عمليات الترحيل…",
         "ru": "Генерация ключа приложения и запуск миграций…",
         "uk": "Генерація ключа застосунку та запуск міграцій…",
         "be": "Генерацыя ключа праграмы і запуск міграцый…",
@@ -195,6 +219,7 @@
     "projectVariants": {
       "label": {
         "en": "Laravel starter kit",
+        "ar": "حزمة البداية لـ Laravel",
         "ru": "Стартовый набор Laravel",
         "uk": "Стартовий набір Laravel",
         "be": "Стартавы камплект Laravel",
@@ -202,6 +227,7 @@
       },
       "baseLabel": {
         "en": "No starter kit",
+        "ar": "دون حزمة بداية",
         "ru": "Без стартового набора",
         "uk": "Без стартового набору",
         "be": "Без стартавага камплекта",
@@ -249,6 +275,7 @@
           "repository": "https://github.com/thedevdojo/wave",
           "hint": {
             "en": "With the database configured, run php artisan db:seed.",
+            "ar": "بعد ضبط قاعدة البيانات، شغّل php artisan db:seed.",
             "ru": "После настройки базы данных выполните php artisan db:seed.",
             "uk": "Після налаштування бази даних виконайте php artisan db:seed.",
             "be": "Пасля наладжвання базы даных выканайце php artisan db:seed.",
@@ -267,7 +294,10 @@
         },
         {
           "package": "tnylea/livewire-starter",
-          "label": "Livewire Starter",
+          "label": {
+            "en": "Livewire Starter",
+            "ar": "قالب بداية Livewire"
+          },
           "repository": "https://github.com/tnylea/livewire-starter"
         },
         {
@@ -282,42 +312,66 @@
         },
         {
           "package": "mortenebak/tallstarter",
-          "label": "TALL starter",
+          "label": {
+            "en": "TALL starter",
+            "ar": "قالب بداية TALL"
+          },
           "repository": "https://github.com/mortenebak/tallstarter"
         },
         {
           "package": "lara-zeus/zeus",
-          "label": "Filament Zeus starters",
+          "label": {
+            "en": "Filament Zeus starters",
+            "ar": "قوالب بداية Filament Zeus"
+          },
           "repository": "https://github.com/lara-zeus/zeus"
         },
         {
           "package": "shipfastlabs/modern-livewire-starter-kit",
-          "label": "Modern Livewire Starter Kit",
+          "label": {
+            "en": "Modern Livewire Starter Kit",
+            "ar": "حزمة بداية حديثة لـ Livewire"
+          },
           "repository": "https://github.com/shipfastlabs/modern-livewire-starter-kit"
         },
         {
           "package": "shipfastlabs/modern-vue-starter-kit",
-          "label": "Modern Vue Starter Kit",
+          "label": {
+            "en": "Modern Vue Starter Kit",
+            "ar": "حزمة بداية حديثة لـ Vue"
+          },
           "repository": "https://github.com/shipfastlabs/modern-vue-starter-kit"
         },
         {
           "package": "shipfastlabs/modern-react-starter-kit",
-          "label": "Modern React Starter Kit",
+          "label": {
+            "en": "Modern React Starter Kit",
+            "ar": "حزمة بداية حديثة لـ React"
+          },
           "repository": "https://github.com/shipfastlabs/modern-react-starter-kit"
         },
         {
           "package": "yazidkhaldi/react-jsx-starter-kit",
-          "label": "React JSX Starter Kit",
+          "label": {
+            "en": "React JSX Starter Kit",
+            "ar": "حزمة بداية React مع JSX"
+          },
           "repository": "https://github.com/YazidKHALDI/react-jsx-starter-kit"
         },
         {
           "package": "javdome/unstyled-blade-starter-kit",
-          "label": "Unstyled Blade Starter Kit",
+          "label": {
+            "en": "Unstyled Blade Starter Kit",
+            "ar": "حزمة بداية Blade دون أنماط"
+          },
           "repository": "https://github.com/javdome/unstyled-blade-starter-kit"
         },
         {
           "package": "takielias/tablar-starter-kit",
-          "label": "Tablar Starter Kit",
+          "label": {
+            "en": "Tablar Starter Kit",
+            "ar": "حزمة بداية Tablar"
+          },
           "repository": "https://github.com/takielias/tablar-starter-kit"
         },
         {
@@ -327,27 +381,42 @@
         },
         {
           "package": "tnylea/react-starter",
-          "label": "New Laravel React App",
+          "label": {
+            "en": "New Laravel React App",
+            "ar": "تطبيق Laravel جديد مع React"
+          },
           "repository": "https://github.com/tnylea/react-starter"
         },
         {
           "package": "tnylea/react-inertia-starter",
-          "label": "New Laravel Inertia+React App",
+          "label": {
+            "en": "New Laravel Inertia+React App",
+            "ar": "تطبيق Laravel جديد مع Inertia وReact"
+          },
           "repository": "https://github.com/tnylea/react-inertia-starter"
         },
         {
           "package": "hostmoz/laravel-bootstrap-starter-kit",
-          "label": "Bootstrap Starter Kit",
+          "label": {
+            "en": "Bootstrap Starter Kit",
+            "ar": "حزمة بداية Bootstrap"
+          },
           "repository": "https://github.com/hostmoz/laravel-bootstrap-starter-kit"
         },
         {
           "package": "imacrayon/blade-starter-kit",
-          "label": "Blade Starter Kit (with FluxUI)",
+          "label": {
+            "en": "Blade Starter Kit (with FluxUI)",
+            "ar": "حزمة بداية Blade مع FluxUI"
+          },
           "repository": "https://github.com/imacrayon/blade-starter-kit"
         },
         {
           "package": "adrum/laravel-react-mantine-starter-kit",
-          "label": "React (Mantine) Starter Kit",
+          "label": {
+            "en": "React (Mantine) Starter Kit",
+            "ar": "حزمة بداية React مع Mantine"
+          },
           "repository": "https://github.com/adrum/laravel-react-mantine-starter-kit"
         },
         {
@@ -357,32 +426,50 @@
         },
         {
           "package": "luis-developer-08/breeze-react-jsx-starter-kit",
-          "label": "Laravel Breeze React Starter Kit",
+          "label": {
+            "en": "Laravel Breeze React Starter Kit",
+            "ar": "حزمة بداية Laravel Breeze مع React"
+          },
           "repository": "https://github.com/luis-developer-08/breeze-react-jsx-starter-kit"
         },
         {
           "package": "justd/laravel",
-          "label": "Justd Starter Kit",
+          "label": {
+            "en": "Justd Starter Kit",
+            "ar": "حزمة بداية Justd"
+          },
           "repository": "https://github.com/justdlabs/laravel"
         },
         {
           "package": "kastsecho/coreui-vue-starter-kit",
-          "label": "CoreUI Vue Starter Kit",
+          "label": {
+            "en": "CoreUI Vue Starter Kit",
+            "ar": "حزمة بداية CoreUI مع Vue"
+          },
           "repository": "https://github.com/kastsecho/coreui-vue-starter-kit"
         },
         {
           "package": "santosvilanculos/cuirass",
-          "label": "Tabler based Laravel starter kit",
+          "label": {
+            "en": "Tabler based Laravel starter kit",
+            "ar": "حزمة بداية Laravel المبنية على Tabler"
+          },
           "repository": "https://github.com/santosvilanculos/cuirass"
         },
         {
           "package": "hotwired-laravel/hotwire-starter-kit",
-          "label": "Hotwire Starter Kit",
+          "label": {
+            "en": "Hotwire Starter Kit",
+            "ar": "حزمة بداية Hotwire"
+          },
           "repository": "https://github.com/hotwired-laravel/hotwire-starter-kit"
         },
         {
           "package": "stursby/nuxt-ui-starter",
-          "label": "Nuxt UI Starter",
+          "label": {
+            "en": "Nuxt UI Starter",
+            "ar": "قالب بداية Nuxt UI"
+          },
           "repository": "https://github.com/stursby/nuxt-ui-starter"
         },
         {
@@ -391,6 +478,7 @@
           "repository": "https://github.com/nunomaduro/laravel-starter-kit",
           "hint": {
             "en": "This starter kit uses Bun. Select Bun to install and build its frontend.",
+            "ar": "تستخدم حزمة البداية هذه Bun. اختر Bun لتثبيت الواجهة وبنائها.",
             "ru": "Этот стартовый набор использует Bun. Выберите Bun для установки зависимостей и сборки.",
             "uk": "Цей стартовий набір використовує Bun. Виберіть Bun для встановлення залежностей і збирання.",
             "be": "У гэтым стартавым камплекце выкарыстоўваецца Bun. Выберыце Bun для ўсталявання залежнасцей і зборкі.",
@@ -403,6 +491,7 @@
           "repository": "https://github.com/nunomaduro/laravel-starter-kit-inertia-react",
           "hint": {
             "en": "This starter kit uses Bun. Select Bun to install and build its frontend.",
+            "ar": "تستخدم حزمة البداية هذه Bun. اختر Bun لتثبيت الواجهة وبنائها.",
             "ru": "Этот стартовый набор использует Bun. Выберите Bun для установки зависимостей и сборки.",
             "uk": "Цей стартовий набір використовує Bun. Виберіть Bun для встановлення залежностей і збирання.",
             "be": "У гэтым стартавым камплекце выкарыстоўваецца Bun. Выберыце Bun для ўсталявання залежнасцей і зборкі.",
@@ -415,6 +504,7 @@
           "repository": "https://github.com/nunomaduro/laravel-starter-kit-inertia-vue",
           "hint": {
             "en": "This starter kit uses Bun. Select Bun to install and build its frontend.",
+            "ar": "تستخدم حزمة البداية هذه Bun. اختر Bun لتثبيت الواجهة وبنائها.",
             "ru": "Этот стартовый набор использует Bun. Выберите Bun для установки зависимостей и сборки.",
             "uk": "Цей стартовий набір використовує Bun. Виберіть Bun для встановлення залежностей і збирання.",
             "be": "У гэтым стартавым камплекце выкарыстоўваецца Bun. Выберыце Bun для ўсталявання залежнасцей і зборкі.",

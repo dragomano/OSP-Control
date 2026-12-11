@@ -1,6 +1,6 @@
 .corner-notices {
   position: fixed;
-  right: 24px;
+  inset-inline-end: 24px;
   bottom: 24px;
   z-index: 5;
   width: min(540px, calc(100vw - 48px));

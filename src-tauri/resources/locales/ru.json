@@ -1,4 +1,9 @@
 {
+  "_meta": {
+    "code": "ru",
+    "dir": "ltr",
+    "name": "Русский"
+  },
   "accent.blue": "Синяя",
   "accent.green": "Зелёная",
   "accent.orange": "Оранжевая",
@@ -705,8 +710,6 @@
   "label.log": "Журнал",
   "label.path": "Путь",
   "label.serviceName": "Имя модуля",
-  "lang.code": "ru",
-  "lang.name": "Русский",
   "logs.allLogs": "Все журналы OSPanel",
   "logs.autorefresh": "Автообновление",
   "logs.chooseSource": "Выбор журнала",

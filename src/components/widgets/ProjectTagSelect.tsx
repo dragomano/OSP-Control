@@ -54,7 +54,7 @@ export function ProjectTagSelect({
   onColorSelect?: (tag: string) => void;
   inlineMenu?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
   const id = useId();
   const catalog = new Map([...available, ...value].map((tag) => [projectTagKey(tag), tag]));
   const option = (tag: string): TagOption => ({ value: tag, label: tag });
@@ -66,6 +66,7 @@ export function ProjectTagSelect({
       classNamePrefix="tag-select"
       unstyled
       isMulti
+      isRtl={dir === 'rtl'}
       isClearable={false}
       closeMenuOnSelect={false}
       blurInputOnSelect={false}

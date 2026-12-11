@@ -1,6 +1,6 @@
 import { FolderOpen, Package, Puzzle, RefreshCw, Settings2 } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
-import { errorText, useI18n } from '../../i18n';
+import { errorText, horizontalKeyStep, useI18n } from '../../i18n';
 import { type AddonsState, getAddons, openAddonFolder } from '../../ospanel';
 import { PROJECT_ENGINES_UPDATED_EVENT } from '../../projectWorkspace';
 import { useWindowIdleBlock } from '../../windowIdle';
@@ -159,16 +159,15 @@ export function Addons({
             className={view === key ? 'selected' : undefined}
             onClick={() => onViewChange(key)}
             onKeyDown={(event) => {
+              const step = horizontalKeyStep(event.key, i18n.dir);
               const target =
                 event.key === 'Home'
                   ? 0
                   : event.key === 'End'
                     ? views.length - 1
-                    : event.key === 'ArrowLeft'
-                      ? (index + views.length - 1) % views.length
-                      : event.key === 'ArrowRight'
-                        ? (index + 1) % views.length
-                        : -1;
+                    : step
+                      ? (index + views.length + step) % views.length
+                      : -1;
               if (target < 0) return;
               event.preventDefault();
               onViewChange(views[target]);

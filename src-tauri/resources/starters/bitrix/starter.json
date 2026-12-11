@@ -4,6 +4,7 @@
   "order": 50,
   "name": {
     "en": "1C-Bitrix",
+    "ar": "‏1C-Bitrix",
     "ru": "1С-Битрикс",
     "uk": "1С-Бітрікс",
     "be": "1С-Бітрыкс",
@@ -11,6 +12,7 @@
   },
   "description": {
     "en": "Web root in public/, recommended PHP limits in .user.ini, URL rewrite rules for Nginx/Apache/Caddy and MySQL/MariaDB setup.",
+    "ar": "جذر الويب في public/ وحدود PHP الموصى بها في .user.ini وقواعد إعادة كتابة الروابط لخوادم Nginx وApache وCaddy وإعداد MySQL أو MariaDB.",
     "ru": "Публичный каталог public/, рекомендуемые лимиты PHP в .user.ini, правила ЧПУ для Nginx/Apache/Caddy и настройка MySQL/MariaDB.",
     "uk": "Публічний каталог public/, рекомендовані ліміти PHP у .user.ini, правила ЧПУ для Nginx/Apache/Caddy та налаштування MySQL/MariaDB.",
     "be": "Публічны каталог public/, рэкамендаваныя ліміты PHP у .user.ini, правілы ЧПУ для Nginx/Apache/Caddy і наладка MySQL/MariaDB.",
@@ -18,6 +20,7 @@
   },
   "nextStep": {
     "en": "Place bitrixsetup.php or restore.php into public/, restart OSPanel and open the site in your browser.",
+    "ar": "ضع bitrixsetup.php أو restore.php في public/، ثم أعد تشغيل OSPanel وافتح الموقع في المتصفح.",
     "ru": "Поместите bitrixsetup.php или restore.php в public/, перезапустите OSPanel и откройте сайт в браузере.",
     "uk": "Помістіть bitrixsetup.php або restore.php у public/, перезапустіть OSPanel і відкрийте сайт у браузері.",
     "be": "Змясціце bitrixsetup.php або restore.php у public/, перазапусціце OSPanel і адкрыйце сайт у браўзеры.",
@@ -26,6 +29,7 @@
   "messages": {
     "BITRIX_TITLE": {
       "en": "1C-Bitrix project preparation",
+      "ar": "تجهيز مشروع 1C-Bitrix",
       "ru": "Заготовка проекта 1С-Битрикс",
       "uk": "Заготовка проєкту 1С-Бітрікс",
       "be": "Загатоўка праекта 1С-Бітрыкс",
@@ -33,6 +37,7 @@
     },
     "BITRIX_HEADING": {
       "en": "1C-Bitrix is not installed yet",
+      "ar": "لم يُثبّت 1C-Bitrix بعد",
       "ru": "1С-Битрикс пока не установлен",
       "uk": "1С-Бітрікс ще не встановлено",
       "be": "1С-Бітрыкс яшчэ не ўсталяваны",
@@ -40,6 +45,7 @@
     },
     "BITRIX_INSTRUCTIONS": {
       "en": "Download bitrixsetup.php from the official 1C-Bitrix site into public/, then open it in the browser and follow the installation wizard.",
+      "ar": "نزّل bitrixsetup.php من موقع 1C-Bitrix الرسمي إلى public/، ثم افتحه في المتصفح واتبع خطوات معالج التثبيت.",
       "ru": "Скачайте bitrixsetup.php с официального сайта 1С-Битрикс в public/, затем откройте его в браузере и следуйте мастеру установки.",
       "uk": "Завантажте bitrixsetup.php з офіційного сайту 1С-Бітрікс до public/, потім відкрийте його в браузері та дотримуйтеся майстра встановлення.",
       "be": "Спампуйце bitrixsetup.php з афіцыйнага сайта 1С-Бітрыкс у public/, затым адкрыйце яго ў браўзеры і ідзіце за майстрам усталявання.",
@@ -47,6 +53,7 @@
     },
     "BITRIX_DETAILS": {
       "en": "PHP limits are set in public/.user.ini; enter the database settings during installation.",
+      "ar": "حُدّدت حدود PHP في public/.user.ini. أدخل إعدادات قاعدة البيانات أثناء التثبيت.",
       "ru": "Лимиты PHP заданы в public/.user.ini; параметры базы данных укажите при установке.",
       "uk": "Ліміти PHP задано в public/.user.ini; параметри бази даних укажіть під час встановлення.",
       "be": "Ліміты PHP зададзеныя ў public/.user.ini; параметры базы даных укажыце пры ўсталяванні.",
@@ -67,6 +74,7 @@
     "defaultEngine": "mysql",
     "missing": {
       "en": "Install a MySQL or MariaDB module to prepare a database automatically; 1C-Bitrix requires one of them. The connection can also be configured during the installation wizard.",
+      "ar": "ثبّت وحدة MySQL أو MariaDB لتجهيز قاعدة البيانات تلقائيًا. يتطلب 1C-Bitrix أحد هذين المحرّكين. يمكنك أيضًا ضبط الاتصال في معالج التثبيت.",
       "ru": "Для автоматического создания базы установите модуль MySQL или MariaDB; для 1С-Битрикс один из них обязателен. Подключение также можно указать в мастере установки.",
       "uk": "Для автоматичного створення бази встановіть модуль MySQL або MariaDB; для 1С-Бітрікс один із них обовʼязковий. Підключення також можна вказати в майстрі встановлення.",
       "be": "Для аўтаматычнага стварэння базы ўсталюйце модуль MySQL або MariaDB; для 1С-Бітрыкс адзін з іх абавязковы. Падключэнне таксама можна ўказаць у майстры ўсталявання.",

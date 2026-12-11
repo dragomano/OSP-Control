@@ -4,10 +4,11 @@ import { isDesktopApp } from './ospanel';
 import { displayProjectDomain } from './projectDomain';
 
 export type Dict = Record<string, string>;
-// A dictionary file: plain keys with a string value and plural families with an
-// object of CLDR forms.
+// A dictionary file contains _meta, plain strings and objects of CLDR forms.
 export type RawDict = Record<string, string | Record<string, string>>;
 export type LocaleInfo = { code: string; name: string };
+export type LocaleDirection = 'ltr' | 'rtl';
+type Locale = { dict: Dict; dir: LocaleDirection };
 export type Translator = (key: string, vars?: Record<string, string | number>) => string;
 
 // Plural forms live in a dictionary file as a nested object under the family key:
@@ -25,6 +26,7 @@ export function flattenDict(raw: unknown): Dict {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return dict;
 
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key === '_meta' || key === 'lang.code' || key === 'lang.name') continue;
     if (typeof value === 'string') {
       dict[key] = value;
       continue;
@@ -40,6 +42,19 @@ export function flattenDict(raw: unknown): Dict {
   return dict;
 }
 
+function readLocale(raw: Record<string, unknown>): Locale & { name?: string } {
+  const metadata = raw._meta;
+  const meta = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>) : null;
+  const name = [meta?.name, raw['lang.name']].find(
+    (value): value is string => typeof value === 'string' && value.trim().length > 0,
+  );
+  return {
+    dict: flattenDict(raw),
+    dir: meta?.dir === 'rtl' ? 'rtl' : 'ltr',
+    name: name?.trim(),
+  };
+}
+
 // English is the desktop fallback. Browser demos have their own dictionaries.
 const demoLocales =
   import.meta.env.DEV || import.meta.env.VITE_UI_WORKSHOP === '1'
@@ -48,20 +63,19 @@ const demoLocales =
         { eager: true, import: 'default' },
       )
     : {};
-const EMBEDDED: Record<string, Dict> = {
-  en: flattenDict(enJson),
-  ...Object.fromEntries(
-    Object.entries(demoLocales).map(([path, raw]) => [
-      path.slice(path.lastIndexOf('/') + 1, -'.json'.length),
-      flattenDict(raw),
-    ]),
-  ),
-};
-
 export const BASE_LANG = 'en';
-export const embeddedDict = (lang: string): Dict => EMBEDDED[lang] ?? EMBEDDED[BASE_LANG];
+const initialBaseLocale = readLocale(enJson);
+const EMBEDDED = new Map([
+  [BASE_LANG, initialBaseLocale],
+  ...Object.entries(demoLocales).map(
+    ([path, raw]) => [path.slice(path.lastIndexOf('/') + 1, -'.json'.length), readLocale(raw)] as const,
+  ),
+]);
+export const embeddedLocale = (lang: string): Locale =>
+  EMBEDDED.get(lang) ?? EMBEDDED.get(BASE_LANG) ?? initialBaseLocale;
+export const embeddedDict = (lang: string): Dict => embeddedLocale(lang).dict;
 // Dictionaries known before files are loaded from the locales folder — the basis of the startup language choice.
-export const EMBEDDED_LANGS = Object.keys(EMBEDDED);
+export const EMBEDDED_LANGS = [...EMBEDDED.keys()];
 export const LOCALES_UPDATED_EVENT = 'osp-locales-updated';
 
 if (import.meta.hot) {
@@ -69,64 +83,64 @@ if (import.meta.hot) {
   import.meta.hot.accept(
     [
       '../src-tauri/resources/locales/en.json',
+      '../src-tauri/resources/locales/ar.json',
       '../src-tauri/resources/locales/ru.json',
       '../src-tauri/resources/locales/be.json',
       '../src-tauri/resources/locales/es.json',
       '../src-tauri/resources/locales/uk.json',
     ],
     (modules) => {
-      const languages = ['en', 'ru', 'be', 'es', 'uk'];
+      const languages = ['en', 'ar', 'ru', 'be', 'es', 'uk'];
       modules.forEach((module, index) => {
         if (!module) return;
         const lang = languages[index];
-        EMBEDDED[lang] = flattenDict(module.default);
-        LANG_NAMES[lang] = EMBEDDED[lang]['lang.name'] ?? lang.toUpperCase();
+        EMBEDDED.set(lang, readLocale(module.default));
       });
       window.dispatchEvent(new Event(LOCALES_UPDATED_EVENT));
     },
   );
 }
 
-function parseDict(raw: string): Dict {
-  const parsed: unknown = JSON.parse(raw);
-
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid locale file');
-
-  return flattenDict(parsed);
-}
-
 // A missing file is normal, including en.json when using the built-in fallback.
 export async function loadLocaleDict(
   lang: string,
-): Promise<{ dict: Dict; fileUsed: boolean; broken?: boolean }> {
-  if (!isDesktopApp()) return { dict: embeddedDict(lang), fileUsed: false };
+): Promise<Locale & { fileUsed: boolean; broken?: boolean }> {
+  if (!isDesktopApp()) {
+    const { dict, dir } = embeddedLocale(lang);
+    return { dict, dir, fileUsed: false };
+  }
 
   const { invoke } = await import('@tauri-apps/api/core');
   const raw = await invoke<string | null>('read_locale', { lang });
-  if (raw === null) return { dict: embeddedDict(BASE_LANG), fileUsed: false };
-  try {
-    return { dict: parseDict(raw), fileUsed: true };
-  } catch {
-    return { dict: embeddedDict(BASE_LANG), fileUsed: false, broken: true };
+  if (raw !== null) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const { dict, dir } = readLocale(parsed as Record<string, unknown>);
+        return { dict, dir, fileUsed: true };
+      }
+    } catch {
+      // Fall back to the embedded base locale for malformed JSON.
+    }
   }
+  return {
+    dict: embeddedDict(BASE_LANG),
+    dir: 'ltr',
+    fileUsed: false,
+    ...(raw !== null && { broken: true }),
+  };
 }
-
-// Language names are in their own language, defined inside each dictionary (the lang.name key).
-// For embedded dictionaries the map is built automatically to avoid duplicating the code.
-export const LANG_NAMES: Record<string, string> = Object.fromEntries(
-  Object.entries(EMBEDDED).map(([code, dict]) => [code, dict['lang.name'] ?? code.toUpperCase()]),
-);
 
 // Language name for the UI: from the embedded dictionary, otherwise the code itself
 // in upper case (a user file in the locales folder with its own code, if no name is defined).
 export function langDisplayName(code: string): string {
-  return LANG_NAMES[code] ?? EMBEDDED[code]?.['lang.name'] ?? code.toUpperCase();
+  return EMBEDDED.get(code)?.name ?? code.toUpperCase();
 }
 
 // Desktop lists English and the valid files currently in locales/.
 export async function loadLocaleList(): Promise<LocaleInfo[]> {
   if (!isDesktopApp()) {
-    return Object.keys(EMBEDDED).map((code) => ({ code, name: langDisplayName(code) }));
+    return [...EMBEDDED.keys()].map((code) => ({ code, name: langDisplayName(code) }));
   }
 
   const { invoke } = await import('@tauri-apps/api/core');
@@ -422,7 +436,17 @@ export function preferredLang(available: string[]): string | null {
   return null;
 }
 
-export type I18n = { lang: string; t: Translator; plural: Plural };
+export function applyDocumentLocale(lang: string, dir: LocaleDirection) {
+  document.documentElement.lang = localeTag(lang);
+  document.documentElement.dir = dir;
+}
+
+export function horizontalKeyStep(key: string, dir: LocaleDirection = 'ltr') {
+  const step = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0;
+  return dir === 'rtl' && step !== 0 ? -step : step;
+}
+
+export type I18n = { lang: string; dir?: LocaleDirection; t: Translator; plural: Plural };
 export const I18nContext = createContext<I18n>({
   lang: BASE_LANG,
   t: (key) => key,

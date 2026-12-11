@@ -4,6 +4,7 @@
   "order": 40,
   "name": {
     "en": "Symfony",
+    "ar": "Symfony",
     "ru": "Symfony",
     "uk": "Symfony",
     "be": "Symfony",
@@ -11,6 +12,7 @@
   },
   "description": {
     "en": "PHP framework scaffold with a public/ front controller, web server routing and optional database creation. Symfony is installed in one click from the project overview.",
+    "ar": "هيكل أولي لإطار PHP يتضمن نقطة دخول في public/ وتوجيه خادم الويب وإنشاء قاعدة بيانات اختياريًا. يمكن تثبيت Symfony بنقرة واحدة من نظرة المشروع العامة.",
     "ru": "Каркас для Symfony с точкой входа в public/, маршрутизацией веб-серверов и опциональным созданием базы данных. Symfony устанавливается в один клик из обзора проекта.",
     "uk": "Каркас для Symfony з точкою входу в public/, маршрутизацією вебсерверів і опціональним створенням бази даних. Symfony встановлюється в один клік з огляду проєкту.",
     "be": "Каркас для Symfony з пунктам уваходу ў public/, маршрутызацыяй вэб-сервераў і апцыянальным стварэннем базы даных. Symfony усталёўваецца адным клікам з агляду праекта.",
@@ -18,6 +20,7 @@
   },
   "nextStep": {
     "en": "After creating the scaffold, click Install Symfony in the project overview. Until installation the site displays a placeholder.",
+    "ar": "بعد إنشاء الهيكل الأولي، اختر «تثبيت Symfony» من نظرة المشروع العامة. يعرض الموقع صفحة مؤقتة حتى اكتمال التثبيت.",
     "ru": "После создания заготовки нажмите «Установить Symfony» в обзоре проекта. До установки сайт показывает заглушку.",
     "uk": "Після створення заготовки натисніть «Встановити Symfony» в огляді проєкту. До встановлення сайт показує заглушку.",
     "be": "Пасля стварэння нарыхтоўкі націсніце «Усталяваць Symfony» у аглядзе праекта. Да ўсталявання сайт паказвае заглушку.",
@@ -25,6 +28,7 @@
   },
   "createdMessage": {
     "en": "Scaffold for {domain} created. Install Symfony from the project overview.",
+    "ar": "أُنشئ الهيكل الأولي لـ {domain}. ثبّت Symfony من نظرة المشروع العامة.",
     "ru": "Заготовка для {domain} создана. Установите Symfony из обзора проекта.",
     "uk": "Заготовку для {domain} створено. Встановіть Symfony з огляду проєкту.",
     "be": "Нарыхтоўка для {domain} створана. Усталюйце Symfony з агляду праекта.",
@@ -33,6 +37,7 @@
   "messages": {
     "SYMFONY_TITLE": {
       "en": "Symfony project preparation",
+      "ar": "تجهيز مشروع Symfony",
       "ru": "Заготовка проекта Symfony",
       "uk": "Заготовка проєкту Symfony",
       "be": "Загатоўка праекта Symfony",
@@ -40,6 +45,7 @@
     },
     "SYMFONY_HEADING": {
       "en": "Symfony is not installed yet",
+      "ar": "لم يُثبّت Symfony بعد",
       "ru": "Symfony пока не установлен",
       "uk": "Symfony ще не встановлено",
       "be": "Symfony яшчэ не ўсталяваны",
@@ -47,6 +53,7 @@
     },
     "SYMFONY_INSTRUCTIONS": {
       "en": "The project directory is ready. Use the Install Symfony button in the project overview.",
+      "ar": "مجلد المشروع جاهز. اختر «تثبيت Symfony» في نظرة المشروع العامة.",
       "ru": "Каталог проекта готов. Используйте кнопку «Установить Symfony» в обзоре проекта.",
       "uk": "Каталог проєкту готовий. Використайте кнопку «Встановити Symfony» в огляді проєкту.",
       "be": "Каталог праекта гатовы. Выкарыстоўвайце кнопку «Усталяваць Symfony» у аглядзе праекта.",
@@ -54,6 +61,7 @@
     },
     "SYMFONY_DETAILS": {
       "en": "Routing for Nginx, Apache and Caddy is already configured. Instructions are in README.md.",
+      "ar": "جُهّز التوجيه لخوادم Nginx وApache وCaddy. التعليمات في README.md.",
       "ru": "Маршрутизация для Nginx, Apache и Caddy уже настроена. Инструкция — в README.md.",
       "uk": "Маршрутизацію для Nginx, Apache і Caddy вже налаштовано. Інструкція — у README.md.",
       "be": "Маршрутызацыя для Nginx, Apache і Caddy ўжо наладжана. Інструкцыя — у README.md.",
@@ -61,6 +69,7 @@
     },
     "INSTALL_BUTTON": {
       "en": "Install Symfony",
+      "ar": "تثبيت Symfony",
       "ru": "Установить Symfony",
       "uk": "Встановити Symfony",
       "be": "Усталяваць Symfony",
@@ -83,6 +92,7 @@
     "defaultEngine": "sqlite",
     "sqliteHint": {
       "en": "The file {path} will be used by the application after installation; Doctrine creates it on the first connection. No database server is required.",
+      "ar": "سيستخدم التطبيق الملف {path} بعد التثبيت، وسينشئه Doctrine عند الاتصال الأول. لا يلزم خادم قاعدة بيانات.",
       "ru": "Файл {path} будет использоваться приложением после установки; Doctrine создаст его при первом подключении. Отдельный сервер БД не нужен.",
       "uk": "Файл {path} використовуватиметься застосунком після встановлення; Doctrine створить його під час першого підключення. Окремий сервер БД не потрібен.",
       "be": "Файл {path} выкарыстоўвацца праграмай пасля ўсталявання; Doctrine створыць яго пры першым падключэнні. Асобны сервер БД не патрэбен.",
@@ -92,6 +102,7 @@
   "install": {
     "title": {
       "en": "Symfony installation",
+      "ar": "تثبيت Symfony",
       "ru": "Установка Symfony",
       "uk": "Встановлення Symfony",
       "be": "Усталяванне Symfony",
@@ -99,6 +110,7 @@
     },
     "pending": {
       "en": "The public directory and placeholder are ready. Symfony has not been installed yet.",
+      "ar": "المجلد العام والصفحة المؤقتة جاهزان. يمكنك تثبيت Symfony الآن.",
       "ru": "Публичный каталог и заглушка готовы. Symfony пока не установлен.",
       "uk": "Публічний каталог і заглушка готові. Symfony ще не встановлено.",
       "be": "Публічны каталог і заглушка гатовыя. Symfony яшчэ не ўсталяваны.",
@@ -106,6 +118,7 @@
     },
     "button": {
       "en": "Install Symfony",
+      "ar": "تثبيت Symfony",
       "ru": "Установить Symfony",
       "uk": "Встановити Symfony",
       "be": "Усталяваць Symfony",
@@ -113,6 +126,7 @@
     },
     "hint": {
       "en": "Composer will download the Symfony skeleton and then the webapp pack using the selected PHP module. The selected database is prepared before the connection is written to .env. Installation uses a temporary directory and preserves .osp. npm is not run.",
+      "ar": "ينزّل Composer هيكل Symfony ثم حزمة webapp باستخدام وحدة PHP المحدّدة. تُجهّز قاعدة البيانات المحدّدة قبل كتابة الاتصال إلى .env. يستخدم التثبيت مجلدًا مؤقتًا ويحافظ على .osp، ولا يشغّل npm.",
       "ru": "Composer загрузит каркас Symfony, а затем пакет webapp с помощью выбранного модуля PHP. Перед записью подключения в .env будет подготовлена выбранная база данных. Установка выполняется во временном каталоге с сохранением .osp. npm не запускается.",
       "uk": "Composer завантажить каркас Symfony, а потім пакет webapp за допомогою вибраного модуля PHP. Перед записом підключення до .env буде підготовлено вибрану базу даних. Встановлення виконується в тимчасовому каталозі зі збереженням .osp. npm не запускається.",
       "be": "Composer спампуе каркас Symfony, а потым пакет webapp з дапамогай выбранага модуля PHP. Перад запісам злучэння ў .env будзе падрыхтавана выбраная база даных. Усталяванне выконваецца ў часовым каталогу са захаваннем .osp. npm не запускаецца.",
@@ -120,6 +134,7 @@
     },
     "unsaved": {
       "en": "Save or discard your project changes before installing Symfony.",
+      "ar": "احفظ تغييرات المشروع أو تجاهلها قبل تثبيت Symfony.",
       "ru": "Перед установкой Symfony сохраните или отмените изменения проекта.",
       "uk": "Перед встановленням Symfony збережіть або скасуйте зміни проєкту.",
       "be": "Перад усталяваннем Symfony захавайце або адмяніце змены праекта.",
@@ -127,6 +142,7 @@
     },
     "done": {
       "en": "Symfony installed in the project root. Restart OSPanel to apply the changes.",
+      "ar": "ثُبّت Symfony في جذر المشروع. أعد تشغيل OSPanel لتطبيق التغييرات.",
       "ru": "Symfony установлен в корень проекта. Перезапустите OSPanel для применения изменений.",
       "uk": "Symfony встановлено в корінь проєкту. Перезапустіть OSPanel для застосування змін.",
       "be": "Symfony усталяваны ў корань праекта. Перазапусціце OSPanel для ўжывання змен.",
@@ -134,6 +150,7 @@
     },
     "log": {
       "en": "Composer output",
+      "ar": "مخرجات Composer",
       "ru": "Вывод Composer",
       "uk": "Вивід Composer",
       "be": "Вывад Composer",
@@ -141,6 +158,7 @@
     },
     "backup": {
       "en": "Project backup before installation: {path}",
+      "ar": "النسخة الاحتياطية للمشروع قبل التثبيت: {path}",
       "ru": "Резервная копия проекта до установки: {path}",
       "uk": "Резервна копія проєкту до встановлення: {path}",
       "be": "Рэзервовая копія праекта да ўсталявання: {path}",
@@ -149,6 +167,7 @@
     "phases": {
       "preparing": {
         "en": "Checking the scaffold and PHP environment…",
+        "ar": "جارٍ التحقق من الهيكل الأولي وبيئة PHP…",
         "ru": "Проверка заготовки и окружения PHP…",
         "uk": "Перевірка заготовки та середовища PHP…",
         "be": "Праверка загатоўкі і асяроддзя PHP…",
@@ -156,6 +175,7 @@
       },
       "installing": {
         "en": "Installing Symfony with Composer…",
+        "ar": "جارٍ تثبيت Symfony باستخدام Composer…",
         "ru": "Установка Symfony через Composer…",
         "uk": "Встановлення Symfony через Composer…",
         "be": "Усталяванне Symfony праз Composer…",
@@ -163,6 +183,7 @@
       },
       "publishing": {
         "en": "Checking files and transferring Symfony to the project root…",
+        "ar": "جارٍ التحقق من الملفات ونقل Symfony إلى جذر المشروع…",
         "ru": "Проверка файлов и перенос Symfony в корень проекта…",
         "uk": "Перевірка файлів і перенесення Symfony до кореня проєкту…",
         "be": "Праверка файлаў і перанос Symfony у корань праекта…",
@@ -170,6 +191,7 @@
       },
       "database": {
         "en": "Preparing the selected database…",
+        "ar": "جارٍ تجهيز قاعدة البيانات المحدّدة…",
         "ru": "Подготовка выбранной базы данных…",
         "uk": "Підготовка вибраної бази даних…",
         "be": "Падрыхтоўка выбранай базы даных…",

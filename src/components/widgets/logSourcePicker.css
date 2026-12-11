@@ -91,7 +91,7 @@
   background: transparent;
   color: var(--text);
   font-size: 12px;
-  text-align: left;
+  text-align: start;
 }
 .log-source-option svg {
   flex-shrink: 0;
@@ -102,7 +102,7 @@
   overflow-wrap: anywhere;
 }
 .log-source-name + svg {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--accent);
 }
 .log-source-option:hover,

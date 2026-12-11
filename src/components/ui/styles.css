@@ -34,7 +34,7 @@
   }
   .ui-button-row {
     display: flex;
-    text-align: left;
+    text-align: start;
     justify-content: flex-start;
   }
   .ui-button-column {
@@ -121,7 +121,7 @@
 }
 .filter-button .menu-select-label {
   flex: 1;
-  text-align: left;
+  text-align: start;
 }
 .ui-tab::before,
 .ui-tab::after {
@@ -372,7 +372,8 @@ select.ui-select {
     flex: 0 0 6px;
     margin-inline-start: auto;
     margin-inline-end: 2px;
-    border-inline-end: 1.5px solid var(--text, var(--color-base-content));
+    /* The two physical borders form the same down arrow in both directions. */
+    border-right: 1.5px solid var(--text, var(--color-base-content));
     border-block-end: 1.5px solid var(--text, var(--color-base-content));
     transform: translateY(-2px) rotate(45deg);
   }
