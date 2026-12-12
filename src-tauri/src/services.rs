@@ -449,12 +449,8 @@ fn ensure_panel_started(
 pub async fn start_ospanel(custom_path: String) -> Result<(), CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = crate::module_updates::mutation()?;
-        // Startup requires an explicitly configured installation; never fall back
-        // to another installation when the saved path is missing or invalid.
-        if custom_path.trim().is_empty() {
-            return Err(CommandError::new("err.ospanelNotFound"));
-        }
-        ensure_panel_started(Path::new(custom_path.trim()), panel_process_running, |executable, root| {
+        let root = resolve_installation(Some(&custom_path))?;
+        ensure_panel_started(&root, panel_process_running, |executable, root| {
             hidden_command(executable).current_dir(root).spawn().map_err(spawn_failed)?;
             Ok(())
         })
@@ -509,6 +505,16 @@ mod tests {
             assert_eq!(self.0.parent(), Some(std::env::temp_dir().as_path()));
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn discovery_reports_an_unavailable_selection_without_using_another_panel() {
+        let panel = PanelFixture::new();
+        let snapshot = discover_ospanel(Some(panel.0.to_string_lossy().into_owned()));
+        assert!(!snapshot.detected);
+        assert!(!snapshot.panel_running);
+        assert!(snapshot.path.is_none());
+        assert!(snapshot.projects.is_empty() && snapshot.services.is_empty());
     }
 
     #[test]

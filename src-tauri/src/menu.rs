@@ -395,6 +395,7 @@ mod tests {
     fn test_root() -> PathBuf {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("osp-menu-backups-{nonce}"));
+        crate::paths::write_test_cli(&root);
         fs::create_dir_all(root.join("system")).unwrap();
         fs::write(root.join("system/menu.dat"), SAMPLE).unwrap();
         root
@@ -552,6 +553,7 @@ mod tests {
     fn writes_backup_and_rejects_stale_saves_without_touching_the_file() {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("osp-menu-test-{nonce}"));
+        crate::paths::write_test_cli(&root);
         fs::create_dir_all(root.join("system")).unwrap();
         let path = root.join("system/menu.dat");
         fs::write(&path, SAMPLE).unwrap();

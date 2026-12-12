@@ -505,6 +505,7 @@
   "err.invalidLangCode": "Código de idioma no válido",
   "err.invalidLogName": "Nombre de registro no válido",
   "err.invalidModuleName": "Nombre de módulo no válido",
+  "err.invalidOsPanelPath": "La carpeta de OSPanel no está disponible o no contiene el archivo bin\\osp.bat. Elige la carpeta de instalación de OSPanel.",
   "err.invalidProjectTag": "Una etiqueta debe contener entre 1 y 32 caracteres imprimibles",
   "err.invalidSettingValue": "Valor de módulo no válido: {value}",
   "err.ioFailed": "Error de entrada/salida: {detail}",

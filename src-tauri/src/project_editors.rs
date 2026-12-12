@@ -523,6 +523,7 @@ mod tests {
         ));
         let fixture = Fixture(root);
         let root = &fixture.0;
+        crate::paths::write_test_cli(root);
         let directory = root.join("home/shared");
         fs::create_dir_all(directory.join(".osp")).unwrap();
         fs::create_dir_all(root.join("system")).unwrap();

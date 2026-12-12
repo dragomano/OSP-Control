@@ -280,6 +280,7 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
   const [services, setServices] = useState<Service[]>([]);
   const [projects, setProjects] = useState<OsPanelProject[]>([]);
   const [snapshot, setSnapshot] = useState<OsPanelSnapshot | null>(null);
+  const [unavailablePath, setUnavailablePath] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [toast, setToast] = useState<ToastNotification | null>(null);
   const [actionToast, setActionToast] = useState<ToastNotification | null>(null);
@@ -443,6 +444,9 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
       const next = await discoverOsPanel();
       const nextMetrics = await fetchOverviewMetrics().catch(() => null);
       if (request !== snapshotRequestRef.current) return false;
+      const invalidPath =
+        next.source === 'tauri' && !next.detected ? settingsStorage.getItem('ospanel.path') : null;
+      setUnavailablePath(invalidPath);
       const nextServices = next.services.map((service) => ({
         ...service,
         icon: iconForService(service.kind),
@@ -459,7 +463,7 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
       if (mergedProjects) setProjects(mergedProjects);
       setMetrics(nextMetrics);
       void loadActivity();
-      return true;
+      return !invalidPath;
     } catch {
       if (request === snapshotRequestRef.current) notify(t('common.snapshotFailed'));
       return false;
@@ -1065,10 +1069,27 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
     }
   }, [notify, t, loadSnapshot]);
 
+  const pathMissing = isDesktopApp() && !settingsStorage.getItem('ospanel.path')?.trim();
+  useEffect(() => {
+    if (panelStarting || (!pathMissing && !unavailablePath)) return;
+    // Keep setup guidance available even when routine notifications are off.
+    const prompt = {
+      message: t(pathMissing ? 'startup.pathRequired' : 'err.invalidOsPanelPath'),
+      action: {
+        label: t('nav.openSettings'),
+        run: () => {
+          setSettingsTab('general');
+          setPage('settings');
+        },
+      },
+    };
+    setToast(prompt);
+    return () => dismissToast(prompt);
+  }, [dismissToast, panelStarting, pathMissing, t, unavailablePath]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: startup runs once; language changes must not launch the panel again
   useEffect(() => {
     let cancelled = false;
-    const pathMissing = isDesktopApp() && !settingsStorage.getItem('ospanel.path')?.trim();
     // Launching the panel is opt-in: when disabled (the default) the app works with the
     // installation files directly, and the panel API is only used if the panel is
     // already running.
@@ -1089,24 +1110,12 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
         startupError = error;
       }
       if (cancelled) return;
-      await loadSnapshot();
+      const loaded = await loadSnapshot();
       if (cancelled) return;
       panelStartingRef.current = false;
-      if (pathMissing) {
-        // Setup guidance stays visible until dismissed, including when routine notifications are off.
-        setToast({
-          message: t('startup.pathRequired'),
-          action: {
-            label: t('nav.openSettings'),
-            run: () => {
-              setSettingsTab('general');
-              setPage('settings');
-            },
-          },
-        });
-      } else if (startupError) {
+      if (startupError) {
         notify(errorText(t, startupError, 'err.panelStartFailed'));
-      } else if (ready && settingsStorage.getItem('ospanel.autostartProjects') === '1') {
+      } else if (loaded && ready && settingsStorage.getItem('ospanel.autostartProjects') === '1') {
         await runProjectAutostart();
       }
       if (!cancelled) setPanelStarting(false);
@@ -1919,8 +1928,9 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
                   <Settings
                     notify={notify}
                     installationPath={snapshot?.source === 'tauri' ? snapshot.path : null}
-                    onPathSaved={(path) => {
-                      settingsStorage.setItem('ospanel.path', path);
+                    unavailablePath={unavailablePath}
+                    onPathSaved={() => {
+                      setUnavailablePath(null);
                       void loadSnapshot();
                     }}
                     tab={settingsTab}

@@ -7,8 +7,7 @@ use std::process::Command;
 
 use crate::error::{CommandError, spawn_failed};
 
-// Detection only: the first existing candidate wins, so the conventional installation
-// location comes first. The remaining entries are fallbacks for non-default drives.
+// Detection only: prefer the conventional location when several installations exist.
 fn candidate_paths() -> Vec<PathBuf> {
     let mut paths = vec![
         PathBuf::from(r"C:\OSPanel"),
@@ -22,12 +21,37 @@ fn candidate_paths() -> Vec<PathBuf> {
     paths
 }
 
-fn find_installation() -> Option<PathBuf> {
-    candidate_paths().into_iter().find(|path| {
-        path.join("bin").join("osp.bat").exists()
-            || path.join("home").exists()
-            || path.join("modules").exists()
-    })
+pub(crate) fn is_installation(path: &Path) -> bool {
+    if !path.is_absolute() {
+        return false;
+    }
+    let Ok(root) = fs::canonicalize(path) else { return false };
+    fs::canonicalize(root.join("bin/osp.bat")).is_ok_and(|cli| cli.starts_with(&root) && cli.is_file())
+}
+
+fn resolve_from(
+    custom_path: Option<&str>,
+    candidates: impl FnOnce() -> Vec<PathBuf>,
+) -> Result<PathBuf, CommandError> {
+    if let Some(path) = custom_path {
+        let path = PathBuf::from(path);
+        return is_installation(&path)
+            .then_some(path)
+            .ok_or_else(|| CommandError::new("err.invalidOsPanelPath"));
+    }
+    candidates()
+        .into_iter()
+        .find(|path| is_installation(path))
+        .ok_or_else(|| CommandError::new("err.ospanelNotFound"))
+}
+
+pub(crate) fn resolve_installation(custom_path: Option<&str>) -> Result<PathBuf, CommandError> {
+    resolve_from(custom_path, candidate_paths)
+}
+
+#[tauri::command]
+pub async fn validate_ospanel_path(custom_path: String) -> Result<(), CommandError> {
+    resolve_installation(Some(&custom_path)).map(|_| ())
 }
 
 pub(crate) fn now_iso() -> String {
@@ -38,13 +62,10 @@ pub(crate) fn now_iso() -> String {
 }
 
 pub(crate) fn within_installation(canonical: &Path, custom_path: Option<&str>) -> bool {
-    custom_path
-        .map(PathBuf::from)
-        .into_iter()
-        .filter(|path| path.exists())
-        .chain(candidate_paths())
-        .filter_map(|root| fs::canonicalize(root).ok())
-        .any(|root| canonical.starts_with(&root))
+    resolve_installation(custom_path)
+        .ok()
+        .and_then(|root| fs::canonicalize(root).ok())
+        .is_some_and(|root| canonical.starts_with(root))
 }
 
 // Construct a child command without opening a console window on Windows.
@@ -167,14 +188,6 @@ pub(crate) fn is_valid_module_name(name: &str) -> bool {
     is_safe_component(name, 100)
 }
 
-pub(crate) fn resolve_installation(custom_path: Option<&str>) -> Result<PathBuf, CommandError> {
-    custom_path
-        .map(PathBuf::from)
-        .filter(|path| path.exists())
-        .or_else(find_installation)
-        .ok_or_else(|| CommandError::new("err.ospanelNotFound"))
-}
-
 // A domain is a directory name in home/: ASCII letters, digits, dot, hyphen, underscore only.
 pub(crate) fn is_valid_domain(domain: &str) -> bool {
     is_safe_component(domain, 255)
@@ -213,6 +226,12 @@ pub(crate) fn normalize_project_domain(input: &str) -> Result<String, CommandErr
 }
 
 #[cfg(test)]
+pub(crate) fn write_test_cli(root: &Path) {
+    fs::create_dir_all(root.join("bin")).unwrap();
+    fs::write(root.join("bin/osp.bat"), b"@rem Test installation\r\n").unwrap();
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -236,6 +255,64 @@ mod tests {
     #[test]
     fn the_conventional_location_is_the_default_candidate() {
         assert_eq!(candidate_paths().first(), Some(&PathBuf::from(r"C:\OSPanel")));
+    }
+
+    #[test]
+    fn detection_skips_partial_installations_and_never_replaces_a_custom_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let selected = temp.path().join("selected");
+        let other = temp.path().join("other");
+        write_test_cli(&other);
+        let candidates = || vec![selected.clone(), other.clone()];
+        let custom = selected.to_str();
+        assert_eq!(resolve_from(None, candidates).unwrap(), other);
+        assert_eq!(resolve_from(custom, candidates).unwrap_err().code, "err.invalidOsPanelPath");
+
+        fs::create_dir_all(selected.join("home")).unwrap();
+        fs::create_dir_all(selected.join("modules")).unwrap();
+        fs::create_dir_all(selected.join("bin/osp.bat")).unwrap();
+        assert_eq!(resolve_from(None, candidates).unwrap(), other);
+        assert_eq!(resolve_from(custom, candidates).unwrap_err().code, "err.invalidOsPanelPath");
+        assert_eq!(resolve_from(None, Vec::new).unwrap_err().code, "err.ospanelNotFound");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_bin_junction_into_another_installation_is_not_a_valid_marker() {
+        let temp = tempfile::tempdir().unwrap();
+        let selected = temp.path().join("selected");
+        let other = temp.path().join("other");
+        fs::create_dir(&selected).unwrap();
+        write_test_cli(&other);
+        let link = selected.join("bin");
+        let output = hidden_command("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(other.join("bin"))
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert!(!is_installation(&selected));
+        fs::remove_dir(link).unwrap();
+    }
+
+    #[test]
+    fn only_the_selected_installation_allows_file_access() {
+        let temp = tempfile::tempdir().unwrap();
+        let selected = temp.path().join("selected");
+        let other = temp.path().join("other");
+        write_test_cli(&selected);
+        write_test_cli(&other);
+        let custom = selected.to_str();
+        assert_eq!(resolve_from(custom, || vec![other.clone()]).unwrap(), selected);
+        let file = fs::canonicalize(selected.join("bin/osp.bat")).unwrap();
+        assert!(within_installation(&file, custom));
+        assert!(!within_installation(&fs::canonicalize(&other).unwrap(), custom));
+
+        fs::remove_file(file).unwrap();
+        assert!(!within_installation(&fs::canonicalize(&selected).unwrap(), custom));
+        assert_eq!(crate::backups::backups_root(custom).unwrap_err().code, "err.invalidOsPanelPath");
+        assert!(!selected.join("backups").exists());
     }
 
     #[test]

@@ -42,6 +42,7 @@ import {
   restoreProjectBackup,
   setAutostart,
   setCloseToTray,
+  validateOsPanelPath,
   waitForPanelReady,
 } from '../src/ospanel';
 
@@ -95,6 +96,11 @@ describe('adapter in browser mode (mocks, no Tauri)', () => {
     persistOsPanelPath('X:\\TestPanel');
     const custom = await discoverOsPanel();
     expect(custom.path).toBe('X:\\TestPanel');
+  });
+
+  it('accepts only the simulated installation in the browser', async () => {
+    await expect(validateOsPanelPath('c:/ospanel/')).resolves.toBeUndefined();
+    await expect(validateOsPanelPath('X:\\Other')).rejects.toThrow('err.invalidOsPanelPath');
   });
 
   it('panelOnline reports the panel as running in the mock', async () => {
@@ -284,6 +290,15 @@ describe('adapter in Tauri mode (invoke mocked)', () => {
   afterEach(() => {
     delete tauriFlag().__TAURI_INTERNALS__;
     invokeMock.mockReset();
+  });
+
+  it('checks a proposed installation without changing the path used by other commands', async () => {
+    persistOsPanelPath('X:\\TestPanel');
+    invokeMock.mockRejectedValueOnce({ code: 'err.invalidOsPanelPath' });
+    await expect(validateOsPanelPath('X:\\Other')).rejects.toThrow('err.invalidOsPanelPath');
+    expect(invokeMock).toHaveBeenCalledWith('validate_ospanel_path', { customPath: 'X:\\Other' });
+    await discoverOsPanel();
+    expect(invokeMock).toHaveBeenLastCalledWith('discover_ospanel', { customPath: 'X:\\TestPanel' });
   });
 
   it('keeps the web server from the desktop Docker preview and passes the revision and edits when exporting', async () => {

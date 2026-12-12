@@ -504,6 +504,7 @@
   "err.invalidLangCode": "Invalid language code",
   "err.invalidLogName": "Invalid log name",
   "err.invalidModuleName": "Invalid module name",
+  "err.invalidOsPanelPath": "The OSPanel folder is unavailable or missing bin\\osp.bat. Select the OSPanel installation folder.",
   "err.invalidProjectTag": "A tag must contain 1–32 printable characters",
   "err.invalidSettingValue": "Invalid module value: {value}",
   "err.ioFailed": "I/O error: {detail}",

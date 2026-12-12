@@ -354,6 +354,7 @@ fn main() {
             module_updates::check_module_updates,
             module_updates::install_module_update,
             module_updates::recover_module_update,
+            paths::validate_ospanel_path,
             services::discover_ospanel,
             services::panel_online,
             services::start_ospanel,

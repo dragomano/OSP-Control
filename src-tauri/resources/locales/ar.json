@@ -508,6 +508,7 @@
   "err.invalidLangCode": "رمز اللغة غير صالح",
   "err.invalidLogName": "اسم السجل غير صالح",
   "err.invalidModuleName": "اسم الوحدة غير صالح",
+  "err.invalidOsPanelPath": "مجلد OSPanel غير متاح أو لا يحتوي على الملف bin\\osp.bat. اختر مجلد تثبيت OSPanel.",
   "err.invalidProjectTag": "يجب أن يحتوي الوسم على 1 إلى 32 محرفًا قابلًا للطباعة",
   "err.invalidSettingValue": "قيمة غير صالحة للوحدة: {value}",
   "err.ioFailed": "خطأ في الإدخال أو الإخراج: {detail}",

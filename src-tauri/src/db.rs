@@ -304,6 +304,7 @@ mod tests {
     #[test]
     fn db_backup_guards_module_engine_and_running_state() {
         let root = std::env::temp_dir().join(format!("osp-ui-bkdb-{}", std::process::id()));
+        crate::paths::write_test_cli(&root);
         fs::create_dir_all(root.join("system")).unwrap();
         fs::write(
             root.join("system").join("program.dat"),

@@ -21,6 +21,7 @@ import {
   pickOsPanelDirectory,
   setAutostart,
   setCloseToTray,
+  validateOsPanelPath,
 } from '../../ospanel';
 import { paletteContent } from '../../paletteColors';
 import { settingsStorage } from '../../settingsStorage';
@@ -55,6 +56,7 @@ export function Settings({
   notify,
   onPathSaved,
   installationPath,
+  unavailablePath,
   tab,
   onTabChange,
   onProjectAutostartChange,
@@ -77,6 +79,7 @@ export function Settings({
   notify: Notify;
   onPathSaved: (path: string) => void;
   installationPath: string | null;
+  unavailablePath?: string | null;
   tab: SettingsTab;
   onTabChange: (tab: SettingsTab) => void;
   onProjectAutostartChange: (enabled: boolean) => void;
@@ -154,6 +157,13 @@ export function Settings({
   const savedPathRef = useRef(osPath);
   useWindowIdleBlock(osPath.trim() !== savedPathRef.current.trim());
   const pathEditedRef = useRef(false);
+  const pendingPath = useRef<{ path: string } | null>(null);
+  const [pathError, setPathError] = useState<Error | null>(null);
+  const pathMessage = pathError
+    ? errorText(t, pathError, 'err.invalidOsPanelPath')
+    : unavailablePath && osPath.trim() === unavailablePath
+      ? t('err.invalidOsPanelPath')
+      : null;
 
   useEffect(() => {
     if (settingsStorage.getItem('ospanel.path') || !installationPath || pathEditedRef.current || osPath)
@@ -162,13 +172,33 @@ export function Settings({
     setOsPath(installationPath);
   }, [installationPath, osPath]);
 
-  // One place for the four steps every accepted path goes through.
-  const applyPath = (path: string, toastKey: string) => {
+  const editPath = (path: string) => {
+    pendingPath.current = null;
+    setPathError(null);
+    pathEditedRef.current = true;
+    setOsPath(path);
+  };
+
+  const applyPath = async (path: string, toastKey: string) => {
+    if (busyRef.current || pendingPath.current?.path === path) return;
+    editPath(path);
+    // A later edit or Escape cancels the pending result, even if the text matches again.
+    const request = { path };
+    pendingPath.current = request;
+    try {
+      await validateOsPanelPath(path);
+    } catch (error) {
+      if (pendingPath.current === request) {
+        pendingPath.current = null;
+        setPathError(error instanceof Error ? error : new Error('err.invalidOsPanelPath'));
+      }
+      return;
+    }
+    if (pendingPath.current !== request) return;
+    pendingPath.current = null;
     if (busyRef.current) return;
     updates.reset();
-    pathEditedRef.current = true;
     savedPathRef.current = path;
-    setOsPath(path);
     persistOsPanelPath(path);
     onPathSaved(path);
     notify(t(toastKey, { path }));
@@ -176,21 +206,21 @@ export function Settings({
   const commitPath = () => {
     const trimmed = osPath.trim();
 
-    if (trimmed === savedPathRef.current.trim()) return;
+    if (trimmed === savedPathRef.current.trim() && !pathMessage) return;
     if (!trimmed) {
-      setOsPath(savedPathRef.current);
+      editPath(savedPathRef.current);
       notify(t('settings.toastPathRequired'));
       return;
     }
 
-    applyPath(trimmed, 'settings.toastPathSaved');
+    void applyPath(trimmed, 'settings.toastPathSaved');
   };
 
   const choosePath = async () => {
     try {
       const selected = await pickOsPanelDirectory(osPath, t('settings.folderDialogTitle'));
 
-      if (selected) applyPath(selected, 'settings.toastFolderChosen');
+      if (selected) void applyPath(selected, 'settings.toastFolderChosen');
     } catch {
       notify(t('settings.toastDialogFailed'));
     }
@@ -332,16 +362,15 @@ export function Settings({
                     <Input
                       value={osPath}
                       disabled={updates.busy}
-                      onChange={(event) => {
-                        pathEditedRef.current = true;
-                        setOsPath(event.target.value);
-                      }}
+                      aria-invalid={!!pathMessage}
+                      aria-describedby={pathMessage ? 'installation-path-error' : undefined}
+                      onChange={(event) => editPath(event.target.value)}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter') {
                           event.preventDefault();
                           commitPath();
                         } else if (event.key === 'Escape') {
-                          setOsPath(savedPathRef.current);
+                          editPath(savedPathRef.current);
                         }
                       }}
                       onBlur={commitPath}
@@ -358,6 +387,11 @@ export function Settings({
                       {t('settings.chooseFolder')}
                     </Button>
                   </div>
+                  {pathMessage && (
+                    <div id="installation-path-error" role="alert">
+                      {pathMessage}
+                    </div>
+                  )}
                 </FormRow>
                 <FormRow id="settings.panelAutostartTitle" className="setting-block" tabIndex={-1}>
                   <div>

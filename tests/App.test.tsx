@@ -1082,6 +1082,7 @@ describe('App (browser mode: adapter serves mocks)', () => {
     });
 
     it('re-resolves the installation after the connection path is saved', async () => {
+      const validate = vi.spyOn(ospanel, 'validateOsPanelPath').mockResolvedValueOnce(undefined);
       render(<App />);
       fireEvent.click(screen.getByRole('button', { name: 'Настройки' }));
       const input = await screen.findByRole('textbox', { name: 'Путь к OSPanel' });
@@ -1089,6 +1090,7 @@ describe('App (browser mode: adapter serves mocks)', () => {
       fireEvent.keyDown(input, { key: 'Enter' });
 
       await waitFor(() => expect(localStorage.getItem('ospanel.path')).toBe('D:\\Custom'));
+      expect(validate).toHaveBeenCalledWith('D:\\Custom');
       expect(await screen.findByText('Путь сохранён: D:\\Custom')).toBeInTheDocument();
       // The saved path triggers a fresh snapshot resolution.
       expect(ospanelMocks.discoverOsPanel.mock.calls.length).toBeGreaterThanOrEqual(2);

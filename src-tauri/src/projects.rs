@@ -1272,6 +1272,7 @@ mod tests {
                 PROJECT_RENAME_SEQUENCE.fetch_add(1, Ordering::Relaxed)
             ));
             fs::create_dir_all(root.join("home")).unwrap();
+            crate::paths::write_test_cli(&root);
             Self(fs::canonicalize(root).unwrap())
         }
 
@@ -2054,6 +2055,7 @@ mod tests {
     #[test]
     fn write_read_roundtrip_on_temporary_install() {
         let root = std::env::temp_dir().join(format!("osp-ui-test-{}", std::process::id()));
+        crate::paths::write_test_cli(&root);
         let home = root.join("home").join("fixture.test");
         let modules = root.join("modules");
         fs::create_dir_all(&home).unwrap();
@@ -2101,6 +2103,7 @@ mod tests {
     #[test]
     fn write_rejects_module_missing_from_installation() {
         let root = std::env::temp_dir().join(format!("osp-ui-test-miss-{}", std::process::id()));
+        crate::paths::write_test_cli(&root);
         fs::create_dir_all(root.join("home").join("fixture.test")).unwrap();
         let error = write_project_settings(
             "fixture.test".into(),
@@ -2121,6 +2124,7 @@ mod tests {
     #[test]
     fn tls_toggle_writes_and_validates() {
         let root = std::env::temp_dir().join(format!("osp-ui-test-tls-{}", std::process::id()));
+        crate::paths::write_test_cli(&root);
         let home = root.join("home").join("fixture.test");
         let modules = root.join("modules");
         fs::create_dir_all(&home).unwrap();
@@ -2294,6 +2298,7 @@ mod tests {
     #[test]
     fn create_project_builds_structure_and_validates() {
         let root = std::env::temp_dir().join(format!("osp-ui-test-create-{}", std::process::id()));
+        crate::paths::write_test_cli(&root);
         let modules = root.join("modules");
         fs::create_dir_all(&modules).unwrap();
         for module in ["Apache", "PHP-8.3"] {
@@ -2449,6 +2454,7 @@ mod tests {
     #[test]
     fn delete_project_removes_directory_and_validates() {
         let root = std::env::temp_dir().join(format!("osp-ui-test-del-{}", std::process::id()));
+        crate::paths::write_test_cli(&root);
         let project = root.join("home").join("gone.test");
         fs::create_dir_all(project.join(".osp")).unwrap();
         fs::write(project.join(".osp").join("project.ini"), "\u{feff}[gone.test]\r\n").unwrap();

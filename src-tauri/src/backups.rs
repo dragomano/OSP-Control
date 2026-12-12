@@ -717,6 +717,7 @@ mod tests {
     #[test]
     fn config_backup_lifecycle_on_temp_install() {
         let root = std::env::temp_dir().join(format!("osp-ui-bkconf-{}", std::process::id()));
+        crate::paths::write_test_cli(&root);
         fs::create_dir_all(root.join("config").join("Apache")).unwrap();
         fs::write(root.join("config").join("Apache").join("httpd.conf"), "old").unwrap();
         let custom = Some(root.to_string_lossy().into_owned());
@@ -755,6 +756,7 @@ mod tests {
     #[test]
     fn legacy_directory_backup_still_restores() {
         let root = std::env::temp_dir().join(format!("osp-ui-bklegacy-{}", std::process::id()));
+        crate::paths::write_test_cli(&root);
         fs::create_dir_all(root.join("config").join("Nginx")).unwrap();
         fs::write(root.join("config").join("Nginx").join("conf"), "current").unwrap();
         let legacy = root.join("backups").join("backup-1600000000").join("config").join("Nginx");
@@ -778,6 +780,7 @@ mod tests {
     #[test]
     fn project_backup_lifecycle_on_temp_install() {
         let root = std::env::temp_dir().join(format!("osp-ui-bkproj-{}", std::process::id()));
+        crate::paths::write_test_cli(&root);
         let project = root.join("home").join("example.test");
         fs::create_dir_all(project.join("app")).unwrap();
         fs::write(project.join("app").join("index.php"), "<?php v1").unwrap();

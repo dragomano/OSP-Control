@@ -97,9 +97,6 @@ pub(crate) struct Progress {
     declared_version: Option<String>,
 }
 pub(crate) fn root(custom: Option<&str>) -> Result<PathBuf, CommandError> {
-    if custom.is_some_and(|p| !Path::new(p).is_dir()) {
-        return Err(CommandError::new("err.ospanelNotFound"));
-    }
     let root = fs::canonicalize(resolve_installation(custom)?)?;
     let modules = fs::canonicalize(root.join("modules"))?;
     if modules.parent() != Some(root.as_path()) {

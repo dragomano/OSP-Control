@@ -20,6 +20,7 @@ impl Fixture {
             std::process::id(),
             NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed),
         ));
+        crate::paths::write_test_cli(&root);
         let project = root.join("home/shared");
         fs::create_dir_all(project.join("app/public files")).unwrap();
         let fixture =

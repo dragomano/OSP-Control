@@ -506,6 +506,7 @@
   "err.invalidLangCode": "Недапушчальны код мовы",
   "err.invalidLogName": "Недапушчальная назва журнала",
   "err.invalidModuleName": "Недапушчальная назва модуля",
+  "err.invalidOsPanelPath": "Папка OSPanel недаступная або ў ёй няма файла bin\\osp.bat. Выберыце папку ўстаноўкі OSPanel.",
   "err.invalidProjectTag": "Метка павінна змяшчаць ад 1 да 32 друкаваных сімвалаў",
   "err.invalidSettingValue": "Недапушчальнае значэнне модуля: {value}",
   "err.ioFailed": "Памылка ўводу-вываду: {detail}",

@@ -66,6 +66,36 @@ describe('OSPanel startup', () => {
     expect(screen.getByText(/The OSPanel path is not set/)).toBeVisible();
   });
 
+  it('offers to correct an unavailable saved path even with launch and notifications disabled', async () => {
+    localStorage.setItem('ospanel.path', 'X:\\TestPanel');
+    localStorage.setItem('ospanel.autostartPanel', '0');
+    localStorage.setItem('ospanel.notify', '0');
+    mocks.discoverOsPanel.mockResolvedValue({
+      ...snapshot,
+      detected: false,
+      panelRunning: false,
+      path: null,
+    });
+    render(<App />);
+
+    expect(await screen.findByText(/The OSPanel folder is unavailable/)).toBeVisible();
+    fireEvent.click(screen.getByText('Set the OSPanel path'));
+    const input = await screen.findByRole('textbox', { name: 'OSPanel path' });
+    expect(input).toHaveValue('X:\\TestPanel');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent(/bin\\osp\.bat/);
+    expect(mocks.startOsPanel).not.toHaveBeenCalled();
+    expect(localStorage.getItem('ospanel.path')).toBe('X:\\TestPanel');
+
+    mocks.discoverOsPanel.mockResolvedValue(snapshot);
+    fireEvent.change(input, { target: { value: 'C:\\OSPanel' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(localStorage.getItem('ospanel.path')).toBe('C:\\OSPanel'));
+    expect(await screen.findByText('v6.0.0')).toBeVisible();
+    expect(input).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryByText(/The OSPanel folder is unavailable/)).not.toBeInTheDocument();
+  });
+
   it('starts once under StrictMode and waits for readiness before the initial snapshot', async () => {
     localStorage.setItem('ospanel.path', 'C:\\OSPanel');
     let ready!: (value: boolean) => void;

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Settings } from '../src/components/pages/Settings';
@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   setAutostart: vi.fn(),
   setCloseToTray: vi.fn(),
   pickOsPanelDirectory: vi.fn(),
+  validateOsPanelPath: vi.fn(),
 }));
 
 vi.mock('../src/ospanel', async (importOriginal) => {
@@ -125,20 +126,68 @@ describe('Settings installation path', () => {
     expect(input).toHaveValue('E:\\LocalPanel');
   });
 
-  it('commits the typed path on Enter and reverts it on Escape', () => {
+  it('commits the typed path on Enter and reverts it on Escape', async () => {
     const { props } = renderSettings();
     const input = screen.getByRole('textbox', { name: 'OSPanel path' });
 
     fireEvent.change(input, { target: { value: 'D:\\Typed' } });
     fireEvent.keyDown(input, { key: 'Enter' });
 
-    expect(localStorage.getItem('ospanel.path')).toBe('D:\\Typed');
+    await waitFor(() => expect(localStorage.getItem('ospanel.path')).toBe('D:\\Typed'));
+    expect(mocks.validateOsPanelPath).toHaveBeenCalledWith('D:\\Typed');
     expect(props.onPathSaved).toHaveBeenCalledWith('D:\\Typed');
     expect(props.notify).toHaveBeenCalledWith('Path saved: D:\\Typed');
 
     fireEvent.change(input, { target: { value: 'E:\\Nope' } });
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(input).toHaveValue('D:\\Typed');
+  });
+
+  it.each(['typed', 'picked'])('keeps the saved installation when a %s folder is invalid', async (source) => {
+    localStorage.setItem('ospanel.path', 'X:\\TestPanel');
+    mocks.validateOsPanelPath.mockRejectedValue(new Error('err.invalidOsPanelPath'));
+    const { props } = renderSettings();
+    const input = screen.getByRole('textbox', { name: 'OSPanel path' });
+    if (source === 'typed') {
+      fireEvent.change(input, { target: { value: '  D:\\Other  ' } });
+      fireEvent.blur(input);
+    } else {
+      mocks.pickOsPanelDirectory.mockResolvedValue('D:\\Other');
+      fireEvent.click(screen.getByRole('button', { name: 'Choose folder' }));
+    }
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('err.invalidOsPanelPath'));
+    expect(mocks.validateOsPanelPath).toHaveBeenCalledWith('D:\\Other');
+    expect(input).toHaveValue('D:\\Other');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(localStorage.getItem('ospanel.path')).toBe('X:\\TestPanel');
+    expect(props.onPathSaved).not.toHaveBeenCalled();
+    expect(props.notify).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input).toHaveValue('X:\\TestPanel');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('ignores a late validation result after the user changes the path', async () => {
+    let finish!: () => void;
+    mocks.validateOsPanelPath.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const { props } = renderSettings();
+    const input = screen.getByRole('textbox', { name: 'OSPanel path' });
+    fireEvent.change(input, { target: { value: 'D:\\Slow' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.blur(input);
+    expect(mocks.validateOsPanelPath).toHaveBeenCalledOnce();
+    fireEvent.change(input, { target: { value: 'X:\\TestPanel' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(props.onPathSaved).toHaveBeenCalledWith('X:\\TestPanel'));
+    await act(async () => finish());
+    expect(props.onPathSaved).toHaveBeenCalledOnce();
+    expect(localStorage.getItem('ospanel.path')).toBe('X:\\TestPanel');
+    expect(input).toHaveValue('X:\\TestPanel');
   });
 
   it('requires a non-empty path on commit', async () => {
@@ -176,7 +225,7 @@ describe('Settings installation path', () => {
     expect(picker).toBeEnabled();
     fireEvent.change(input, { target: { value: 'D:\\Typed' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(props.onPathSaved).toHaveBeenCalledWith('D:\\Typed');
+    await waitFor(() => expect(props.onPathSaved).toHaveBeenCalledWith('D:\\Typed'));
 
     fireEvent.click(picker);
     await waitFor(() => expect(props.onPathSaved).toHaveBeenCalledWith('D:\\Chosen'));

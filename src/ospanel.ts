@@ -339,6 +339,14 @@ export async function flushHostsDns(): Promise<void> {
   if (isTauri()) await invoke('flush_hosts_dns');
 }
 
+export async function validateOsPanelPath(path: string): Promise<void> {
+  if (isTauri()) return invoke('validate_ospanel_path', { customPath: path });
+  // The browser preview has a single simulated installation and no filesystem access.
+  if (path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase() !== mockSnapshot.path?.toLowerCase()) {
+    throw new Error('err.invalidOsPanelPath');
+  }
+}
+
 export function persistOsPanelPath(path: string) {
   settingsStorage.setItem('ospanel.path', path);
 }

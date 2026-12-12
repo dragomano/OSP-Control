@@ -269,11 +269,7 @@ fn sample_ram(shared: Arc<Mutex<History>>, changes: mpsc::Receiver<()>) {
 
         let root = Path::new(&installation);
         // An unavailable selected installation must not fall through to a different root.
-        let totals = if root.is_absolute() && root.join("bin").join("osp.bat").is_file() {
-            module_processes(root, true)
-        } else {
-            None
-        };
+        let totals = if crate::paths::is_installation(root) { module_processes(root, true) } else { None };
         let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
         let mut sample = RamSample { timestamp, ..RamSample::default() };
         let current = totals.and_then(|totals| {

@@ -30,6 +30,7 @@
   border-bottom: 0;
 }
 .settings-card > .settings-path {
+  --path-error: light-dark(var(--lt-err-text, var(--color-error)), var(--ui-error-ink, var(--color-error)));
   display: block;
 }
 .settings-path .path-field {
@@ -40,6 +41,16 @@
   flex: 1 1 180px;
   min-width: 0;
   width: auto;
+}
+.app-shell .settings-path .path-field input[aria-invalid="true"] {
+  border-color: var(--path-error);
+}
+.settings-path > [role="alert"] {
+  margin: 8px 0 0;
+  color: var(--path-error);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 .setting-block.settings-code-font {
   row-gap: 12px;
