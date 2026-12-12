@@ -407,6 +407,42 @@ fn addon_ini(store: &Path) -> Result<PathBuf, CommandError> {
     child(&child(store, "ospanel_data")?, "addon.ini")
 }
 
+fn has_toolchain(home: &Path) -> Result<bool, CommandError> {
+    let toolchains = child(home, "toolchains")?;
+    if !toolchains.is_dir() {
+        return Ok(false);
+    }
+    for entry in fs::read_dir(&toolchains)? {
+        let name = entry?.file_name();
+        let Some(name) = name.to_str().filter(|name| qualified(name)) else { continue };
+        let bin = child(&child(&toolchains, name)?, "bin")?;
+        if ["cargo.exe", "rustc.exe"].iter().all(|name| local_executable(&bin, name).is_some()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(crate) fn configured(root: &Path) -> Result<bool, CommandError> {
+    let store = child(&child(root, "addons")?, DIRECTORY)?;
+    let content = fs::read_to_string(addon_ini(&store)?)?;
+    let Some(fields) = addon_environment::enabled_environment(&content) else { return Ok(false) };
+    if addon_environment::is_system(&content) {
+        let Some(bin) = addon_environment::system_bin(&fields) else { return Ok(false) };
+        if ["cargo.exe", "rustc.exe"].iter().any(|name| local_executable(&bin, name).is_none()) {
+            return Ok(false);
+        }
+        if local_executable(&bin, "rustup.exe").is_none() {
+            return Ok(true);
+        }
+        let Some(home) = fields.get("rustup_home").map(fs::canonicalize).transpose()? else {
+            return Ok(false);
+        };
+        return has_toolchain(&home);
+    }
+    Ok(rustup(&store)?.is_some() && has_toolchain(&child(&store, "rustup")?)?)
+}
+
 fn system_primary(store: &Path) -> bool {
     addon_ini(store)
         .ok()

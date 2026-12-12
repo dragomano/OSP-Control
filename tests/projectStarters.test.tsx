@@ -75,7 +75,14 @@ describe('ProjectStartersWorkspace', () => {
     renderWorkspace();
     expect(screen.getByText('Built-in templates')).toBeVisible();
     expect(await screen.findByRole('button', { name: /Laravel/ })).toBeVisible();
-    for (const name of ['Empty project', 'Static site', 'PHP application', 'Node.js application']) {
+    for (const name of [
+      'Empty project',
+      'Static site',
+      'PHP application',
+      'Node.js application',
+      'Rust application',
+      'Go application',
+    ]) {
       expect(screen.getByRole('button', { name: `Duplicate ${name}` })).toBeVisible();
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
@@ -109,6 +116,67 @@ describe('ProjectStartersWorkspace', () => {
       assets: { 'files/public/index.php': expect.any(String) },
       manifest: { id: 'example-php', php: true, applicationFiles: ['public/settings.ini'] },
     });
+  });
+
+  it('edits and saves the required add-ons on a duplicate starter', async () => {
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate Rust application' }));
+    fireEvent.change(await screen.findByLabelText('Template ID'), { target: { value: 'example-backend' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rust', pressed: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Go', pressed: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mocks.saveProjectStarter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          manifest: expect.objectContaining({ id: 'example-backend', requiredAddons: ['go'] }),
+        }),
+      ),
+    );
+  });
+
+  it('edits and saves an example on a duplicate starter', async () => {
+    renderWorkspace();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate Go application' }));
+    fireEvent.change(await screen.findByLabelText('Template ID'), { target: { value: 'example-go' } });
+    fireEvent.change(screen.getByDisplayValue('Laravel setup example'), {
+      target: { value: 'Example setup' },
+    });
+    const installer = screen.getAllByLabelText('Example installer')[1] as HTMLTextAreaElement;
+    const settings = JSON.parse(installer.value);
+    fireEvent.change(installer, {
+      target: {
+        value: JSON.stringify({
+          ...settings,
+          button: 'Set up the application',
+          tool: { ...settings.tool, installButton: 'Get the CLI' },
+        }),
+      },
+    });
+    const database = screen.getAllByLabelText('Database')[1] as HTMLTextAreaElement;
+    fireEvent.change(database, {
+      target: { value: JSON.stringify({ ...JSON.parse(database.value), engines: ['sqlite', 'postgresql'] }) },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mocks.saveProjectStarter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          manifest: expect.objectContaining({
+            id: 'example-go',
+            examples: expect.arrayContaining([
+              expect.objectContaining({
+                id: 'laravel',
+                label: expect.objectContaining({ en: 'Example setup' }),
+                installer: expect.objectContaining({
+                  button: 'Set up the application',
+                  tool: expect.objectContaining({ installButton: 'Get the CLI' }),
+                }),
+                database: expect.objectContaining({ engines: ['sqlite', 'postgresql'] }),
+              }),
+            ]),
+          }),
+        }),
+      ),
+    );
   });
 
   it('edits archive checksums and a database setup on a starter with a synthetic ID', async () => {

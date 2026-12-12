@@ -24,6 +24,8 @@ import {
   composerProjectSelection,
   type NodeScaffold,
   type ProjectStarterDocument,
+  RUNTIME_ADDONS,
+  type ScaffoldExample,
   STARTER_LANGUAGES,
   type StarterEntry,
   type StarterInstall,
@@ -61,6 +63,7 @@ import {
   parseList,
   parseMap,
   StarterOptionSwitch,
+  StarterRows,
 } from './StarterEditorFields';
 import { StarterProjectVariantsEditor } from './StarterProjectVariantsEditor';
 import './projectWorkspace.css';
@@ -117,9 +120,7 @@ export function ProjectStartersWorkspace({
   const [busy, setBusy] = useState(false);
   const [json, setJson] = useState('');
   const [jsonInvalid, setJsonInvalid] = useState(false);
-  const [objects, setObjects] = useState<
-    Partial<Record<'settings' | 'request' | 'nodeScaffold', { text: string; invalid: boolean }>>
-  >({});
+  const [objects, setObjects] = useState<Partial<Record<string, { text: string; invalid: boolean }>>>({});
   const [language, setLanguage] = useState(() => starterLanguage(lang));
   const projectVariants = draft?.manifest.install?.projectVariants;
   const nodeBuildScript = draft?.manifest.install?.nodeBuildScript;
@@ -367,7 +368,7 @@ export function ProjectStartersWorkspace({
       : undefined;
   };
   const objectEditor = (
-    key: 'settings' | 'request' | 'nodeScaffold',
+    key: string,
     label: string,
     value: object,
     update: (value: Record<string, unknown>) => void,
@@ -1063,6 +1064,87 @@ export function ProjectStartersWorkspace({
                 ))}
               </div>
             </FormRow>
+            <FormRow className="workspace-setting">
+              <b>{t('starter.requiredAddons')}</b>
+              <div className="starter-chips">
+                {RUNTIME_ADDONS.map((addon) => {
+                  const selected = m.requiredAddons?.includes(addon) ?? false;
+                  return (
+                    <Button
+                      selected={selected}
+                      aria-pressed={selected}
+                      variant="ghost"
+                      type="button"
+                      key={addon}
+                      className={`starter-chip ${selected ? 'selected' : ''}`}
+                      disabled={busy}
+                      onClick={() =>
+                        change({
+                          requiredAddons: RUNTIME_ADDONS.filter((item) =>
+                            item === addon ? !selected : m.requiredAddons?.includes(item),
+                          ),
+                        })
+                      }
+                    >
+                      {t(`addons.${addon}.title`)}
+                    </Button>
+                  );
+                })}
+              </div>
+            </FormRow>
+            <StarterRows<ScaffoldExample>
+              label={t('starter.examples')}
+              rows={m.examples ?? []}
+              disabled={busy}
+              add={() => ({ id: '', label: '' })}
+              change={(examples) => {
+                change({ examples });
+                setObjects((current) =>
+                  Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith('example-'))),
+                );
+              }}
+              canRemove={(example) => m.examples?.length === 1 || example !== m.examples?.[0]}
+            >
+              {(example, update) => (
+                <>
+                  {field('exampleId', example.id, (id) => update({ ...example, id }))}
+                  {field('name', editableStarterText(example.label, language), (value) =>
+                    update({ ...example, label: editStarterText(example.label, language, value) }),
+                  )}
+                  {area('description', editableStarterText(example.description, language), (value) =>
+                    update({ ...example, description: optionalText(example.description, value) }),
+                  )}
+                  {area('nextStep', editableStarterText(example.nextStep, language), (value) =>
+                    update({ ...example, nextStep: optionalText(example.nextStep, value) }),
+                  )}
+                  {objectEditor(
+                    `example-database-${m.examples?.indexOf(example)}`,
+                    t('projectDb.title'),
+                    example.database ?? {},
+                    (value) =>
+                      update({
+                        ...example,
+                        database: Object.keys(value).length
+                          ? (value as ScaffoldExample['database'])
+                          : undefined,
+                      }),
+                  )}
+                  {objectEditor(
+                    `example-installer-${m.examples?.indexOf(example)}`,
+                    t('starter.exampleInstaller'),
+                    example.installer ?? {},
+                    (value) =>
+                      update({
+                        ...example,
+                        installer: Object.keys(value).length
+                          ? (value as ScaffoldExample['installer'])
+                          : undefined,
+                      }),
+                  )}
+                </>
+              )}
+            </StarterRows>
+            {!!m.examples?.length && <p className="workspace-hint">{t('starter.examplesHint')}</p>}
             {objectEditor('settings', t('starter.settings'), m.settings, (settings) =>
               change({ settings: settings as Record<string, string> }),
             )}
@@ -1377,7 +1459,21 @@ export function ProjectStartersWorkspace({
                     typeof manifest !== 'object' ||
                     typeof manifest.id !== 'string' ||
                     !manifest.database ||
-                    !Array.isArray(manifest.directories)
+                    !Array.isArray(manifest.directories) ||
+                    (manifest.examples !== undefined &&
+                      (!Array.isArray(manifest.examples) ||
+                        !manifest.examples.every(
+                          (example: unknown) =>
+                            !!example &&
+                            typeof example === 'object' &&
+                            'id' in example &&
+                            typeof example.id === 'string',
+                        ))) ||
+                    (manifest.requiredAddons !== undefined &&
+                      (!Array.isArray(manifest.requiredAddons) ||
+                        !manifest.requiredAddons.every((addon: unknown) =>
+                          RUNTIME_ADDONS.some((id) => id === addon),
+                        )))
                   )
                     throw new Error();
                   setDraft({ ...draft, manifest });

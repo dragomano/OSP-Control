@@ -1,6 +1,10 @@
 //! Select a system SDK without replacing the add-on's portable files.
 
-use std::{fs, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use crate::{
     error::CommandError, offline::ini_sections, paths::external_path, update_files::replace_package_metadata,
@@ -10,6 +14,50 @@ const START: &str = "; OSP Control: system SDK";
 const END: &str = "; OSP Control: end system SDK";
 const SAVED: &str = "; OSP Control: portable: ";
 pub(crate) const SYSTEM_ONLY: &str = "; OSP Control: system-only add-on\n";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum RuntimeAddon {
+    Go,
+    Rust,
+}
+
+impl RuntimeAddon {
+    pub(crate) const ALL: [Self; 2] = [Self::Go, Self::Rust];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Go => "Go",
+            Self::Rust => "Rust",
+        }
+    }
+
+    pub(crate) fn available(self, root: &Path) -> bool {
+        match self {
+            Self::Go => crate::go_versions::configured(root),
+            Self::Rust => crate::rust_addon::configured(root),
+        }
+        .unwrap_or(false)
+    }
+}
+
+pub(crate) fn enabled_environment(content: &str) -> Option<BTreeMap<String, String>> {
+    let sections = ini_sections(content);
+    let (_, main) = sections.iter().find(|(section, _)| section.eq_ignore_ascii_case("main"))?;
+    if !main.get("enabled").is_some_and(|value| matches!(value.as_str(), "on" | "1")) {
+        return None;
+    }
+    sections
+        .into_iter()
+        .find(|(section, _)| section.eq_ignore_ascii_case("environment"))
+        .map(|(_, fields)| fields)
+}
+
+pub(crate) fn system_bin(fields: &BTreeMap<String, String>) -> Option<PathBuf> {
+    let path = Path::new(fields.get("path")?.split(';').next()?);
+    path_value(path).ok()?;
+    fs::canonicalize(path).ok().filter(|path| path.is_dir())
+}
 
 fn invalid() -> CommandError {
     CommandError::new("err.systemRuntimeUnavailable")

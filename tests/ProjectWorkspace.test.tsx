@@ -26,6 +26,8 @@ const mocks = vi.hoisted(() => ({
   diagnoseProject: vi.fn(),
   getProjectStarterModuleStatuses: vi.fn(),
   installProjectStarter: vi.fn(),
+  installProjectExample: vi.fn(),
+  installProjectExampleTool: vi.fn(),
   openFileExternally: vi.fn(),
 }));
 vi.mock('../src/ospanel', async (original) => ({
@@ -272,6 +274,95 @@ it('offers build, dependency update and additional declared scripts without a st
   fireEvent.change(scripts, { target: { value: 'test' } });
   fireEvent.click(screen.getByRole('button', { name: 'Run script' }));
   expect(mocks.runProjectNodeAction).toHaveBeenLastCalledWith(project, 'test');
+});
+
+it('installs a project example and exposes the built application files', async () => {
+  const database = { engine: 'PostgreSQL-17', name: 'example_database' };
+  const example = {
+    title: 'Set up the application',
+    button: 'Install the example',
+    ready: 'Example installed.',
+    installed: false,
+  };
+  mocks.readProjectWorkspace
+    .mockResolvedValueOnce({ baseDir: project.path, content, files: [], database, exampleInstaller: example })
+    .mockResolvedValue({
+      baseDir: project.path,
+      content,
+      files: ['application/Cargo.toml'],
+      applicationFiles: ['application/Cargo.toml'],
+      database,
+      exampleInstaller: { ...example, installed: true },
+    });
+  mocks.getProjectApplicationStatus.mockResolvedValue({ running: true, failed: false, output: '' });
+  mocks.getProjectModuleOptions.mockResolvedValue({
+    moduleStatuses: { 'PostgreSQL-17': 'stopped' },
+    httpEngines: [],
+    phpEngines: [],
+    nodeEngines: [],
+  });
+  mocks.installProjectExample.mockResolvedValue(undefined);
+  setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'Start and install' }));
+  expect(mocks.installProjectExample).toHaveBeenCalledWith(project, expect.any(Function), ['PostgreSQL-17']);
+  expect(await screen.findByText('Example installed.')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Stop application' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: 'Application files' }));
+  expect(await screen.findByRole('button', { name: 'application/Cargo.toml' })).toBeInTheDocument();
+});
+
+it('offers to install a missing example tool and changes the button to update after installation', async () => {
+  const example = {
+    title: 'Set up the application',
+    button: 'Install the example',
+    ready: 'Example installed.',
+    installed: false,
+    webRoot: '{base_dir}\\application\\public',
+  };
+  mocks.readProjectWorkspace
+    .mockResolvedValueOnce({
+      baseDir: project.path,
+      content,
+      files: [],
+      exampleInstaller: { ...example, tool: { installed: false, button: 'Install the CLI' } },
+    })
+    .mockResolvedValue({
+      baseDir: project.path,
+      content,
+      files: [],
+      exampleInstaller: { ...example, tool: { installed: true, button: 'Update the CLI' } },
+    });
+  mocks.installProjectExampleTool.mockResolvedValue(undefined);
+  setup();
+  expect(await screen.findByRole('button', { name: 'Install the example' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Install the CLI' }));
+  expect(mocks.installProjectExampleTool).toHaveBeenCalledWith(project, expect.any(Function));
+  expect(await screen.findByRole('button', { name: 'Update the CLI' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Install the example' })).toBeEnabled();
+});
+
+it('repairs the previous example web root without changing another domain', async () => {
+  const before =
+    '[shop.test]\nweb_root = {base_dir}\\public\n\n[api.shop.test]\nweb_root = {base_dir}\\api\n';
+  const after = before.replace('\\public', '\\application\\public');
+  const example = {
+    title: 'Set up the application',
+    button: 'Install the example',
+    ready: 'Example installed.',
+    installed: true,
+    webRoot: '{base_dir}\\application\\public',
+    previousWebRoot: '{base_dir}\\public',
+  };
+  mocks.readProjectWorkspace
+    .mockResolvedValueOnce({ baseDir: project.path, content: before, files: [], exampleInstaller: example })
+    .mockResolvedValue({ baseDir: project.path, content: after, files: [], exampleInstaller: example });
+  setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'Update web directory' }));
+  expect(mocks.saveProjectFile).toHaveBeenCalledWith(project, 'project.ini', before, after);
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Update web directory' })).not.toBeInTheDocument(),
+  );
+  expect(await screen.findByRole('button', { name: 'Start application' })).toBeEnabled();
 });
 
 it('edits the VitePress config in Application files', async () => {

@@ -93,6 +93,7 @@ import {
   fetchOverviewMetrics,
   getMailUnreadCount,
   getProjectDatabaseForDeletion,
+  getProjectModuleOptions,
   getUserInfo,
   isDesktopApp,
   type LogSource,
@@ -120,7 +121,13 @@ import {
 import { displayProjectDomain } from './projectDomain';
 import { mergePanelProjects, type SavedProjectEdits } from './projectSnapshot';
 import { listProjectStarters } from './projectStarters';
-import { BUILTIN_STARTERS, type StarterEntry, starterText } from './projectTemplates';
+import {
+  BUILTIN_STARTERS,
+  missingRuntimeAddon,
+  type RuntimeAddon,
+  type StarterEntry,
+  starterText,
+} from './projectTemplates';
 import { patchProjectIni } from './projectWorkspace';
 import {
   CODE_FONT_KEY,
@@ -218,6 +225,7 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState<{ id: string }>();
   const [searchStarters, setSearchStarters] = useState<StarterEntry[]>([]);
+  const [searchRuntimeAddons, setSearchRuntimeAddons] = useState<RuntimeAddon[]>([]);
   const [addonsView, setAddonsView] = useState<AddonsView>('addons');
   useEffect(() => {
     if (page !== 'addons') setAddonsView('addons');
@@ -225,6 +233,7 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
   useEffect(() => {
     if (!searchOpen) {
       setSearchStarters([]);
+      setSearchRuntimeAddons([]);
       return;
     }
 
@@ -232,6 +241,11 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
     void listProjectStarters()
       .then((entries) => {
         if (active) setSearchStarters(entries);
+      })
+      .catch(() => {});
+    void getProjectModuleOptions()
+      .then(({ runtimeAddons }) => {
+        if (active) setSearchRuntimeAddons(runtimeAddons ?? []);
       })
       .catch(() => {});
     return () => {
@@ -1431,8 +1445,9 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
       icon,
       run: () => navigateTo('services', undefined, serviceRowId(name)),
     })),
-    ...[...BUILTIN_STARTERS, ...searchStarters.flatMap(({ document }) => (document ? [document] : []))].map(
-      (document) => {
+    ...[...BUILTIN_STARTERS, ...searchStarters.flatMap(({ document }) => (document ? [document] : []))]
+      .filter(({ manifest }) => !missingRuntimeAddon(manifest, searchRuntimeAddons))
+      .map((document) => {
         const { id, name } = document.manifest;
         return {
           id: `starter.${document.builtin ? 'builtin' : 'custom'}.${id}`,
@@ -1443,8 +1458,7 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
           icon: Layers,
           run: () => openProjectShortcut({ kind: 'starter', document }),
         };
-      },
-    ),
+      }),
   ];
 
   return (

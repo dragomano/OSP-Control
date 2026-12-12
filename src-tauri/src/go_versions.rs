@@ -100,6 +100,28 @@ fn sdk_version(dir: &Path) -> Result<String, CommandError> {
     Ok(format!("{}.{}.{}", number.0, number.1, number.2))
 }
 
+pub(crate) fn configured(root: &Path) -> Result<bool, CommandError> {
+    let dir = addon(root)?;
+    let content = fs::read_to_string(metadata(&dir)?)?;
+    if addon_environment::is_system(&content) {
+        return Ok(system_sdk_version(&content).is_some());
+    }
+    let store = child(&dir, STORE)?;
+    Ok(addon_environment::enabled_environment(&content).is_some()
+        && !child(&store, SWITCH)?.try_exists()?
+        && sdk_version(&dir).is_ok())
+}
+
+fn system_sdk_version(content: &str) -> Option<String> {
+    let fields = addon_environment::enabled_environment(content)?;
+    let bin = addon_environment::system_bin(&fields)?;
+    let sdk = fs::canonicalize(fields.get("goroot")?).ok()?;
+    if child(&sdk, "bin").ok()? != bin {
+        return None;
+    }
+    sdk_version(&sdk).ok()
+}
+
 fn architecture(ini: &Path) -> Result<&'static str, CommandError> {
     let content = fs::read_to_string(ini)?;
     let sections = ini_sections(&content);
@@ -121,6 +143,7 @@ pub(crate) struct GoVersions {
     installed: Vec<String>,
     primary: String,
     system_primary: bool,
+    active_version: Option<String>,
 }
 
 fn inventory(dir: &Path) -> Result<GoVersions, CommandError> {
@@ -149,7 +172,15 @@ fn inventory(dir: &Path) -> Result<GoVersions, CommandError> {
         }
     }
     installed.sort_by_key(|name| std::cmp::Reverse(version(name)));
-    Ok(GoVersions { installed, primary, system_primary: addon_environment::is_system(&content) })
+    let system_primary = addon_environment::is_system(&content);
+    let active_version = if system_primary {
+        system_sdk_version(&content)
+    } else {
+        addon_environment::enabled_environment(&content)
+            .filter(|_| !primary.is_empty())
+            .map(|_| primary.clone())
+    };
+    Ok(GoVersions { installed, primary, system_primary, active_version })
 }
 
 #[derive(Deserialize)]
@@ -497,6 +528,35 @@ mod tests {
         fs::write(dir.join("VERSION"), format!("go{version}\ntime 2026-01-01T00:00:00Z\n")).unwrap();
         fs::write(dir.join("bin/go.exe"), version).unwrap();
         fs::write(dir.join("bin/gofmt.exe"), version).unwrap();
+    }
+
+    #[test]
+    fn reports_the_configured_system_sdk_instead_of_the_portable_version() {
+        let parent = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let stage = Stage::new(&parent).unwrap();
+        let dir = stage.0.join("portable");
+        let system = stage.0.join("system");
+        write_sdk(&dir, "1.26.0");
+        write_sdk(&system, "1.27.0");
+        let data = dir.join("ospanel_data");
+        fs::create_dir(&data).unwrap();
+        let ini = data.join("addon.ini");
+        let fallback = "[main]\nenabled = on\n[environment]\nPATH = %PATH%\n";
+        fs::write(&ini, fallback).unwrap();
+        assert_eq!(inventory(&dir).unwrap().active_version.as_deref(), Some("1.26.0"));
+
+        let goroot = addon_environment::path_value(&system).unwrap();
+        addon_environment::use_system(
+            &ini,
+            fallback,
+            &system.join("bin"),
+            PORTABLE_BIN,
+            &[("GOROOT", &goroot)],
+        )
+        .unwrap();
+        let versions = inventory(&dir).unwrap();
+        assert_eq!(versions.primary, "1.26.0");
+        assert_eq!(versions.active_version.as_deref(), Some("1.27.0"));
     }
 
     #[test]

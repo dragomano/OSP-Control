@@ -11,6 +11,7 @@ use std::sync::{
 
 use serde::{Deserialize, Serialize};
 
+use crate::addon_environment::RuntimeAddon;
 use crate::error::{CommandError, spawn_failed};
 use crate::panel_api::{
     Service, dat_field, dat_node_map, dat_string_value, modules_from_api, parse_osp_json, projects_from_api,
@@ -39,6 +40,7 @@ pub(crate) struct ProjectModuleOptions {
     pub(crate) php_engines: Vec<String>,
     pub(crate) node_engines: Vec<String>,
     nvm_available: bool,
+    runtime_addons: Vec<RuntimeAddon>,
     database_engines: Vec<String>,
     module_statuses: BTreeMap<String, String>,
 }
@@ -165,6 +167,7 @@ pub(crate) fn scan_module_options(root: &Path) -> ProjectModuleOptions {
         php_engines: scan_modules(root, "PHP-"),
         node_engines,
         nvm_available,
+        runtime_addons: Vec::new(),
         database_engines: crate::project_database::engines(root),
         module_statuses: BTreeMap::new(),
     }
@@ -316,6 +319,10 @@ fn ini_set_value(
 pub fn project_module_options(custom_path: Option<String>) -> Result<ProjectModuleOptions, CommandError> {
     let root = resolve_installation(custom_path.as_deref())?;
     let mut options = scan_module_options(&root);
+    if let Ok(root) = fs::canonicalize(&root) {
+        options.runtime_addons =
+            RuntimeAddon::ALL.into_iter().filter(|addon| addon.available(&root)).collect();
+    }
     let engines: Vec<&str> = options
         .http_engines
         .iter()
@@ -912,6 +919,7 @@ pub(crate) struct CreateProjectParams {
     php_engine: Option<String>,
     node_engine: Option<String>,
     template: Option<String>,
+    example: Option<String>,
     backend_port: Option<u16>,
     language: Option<String>,
     database: Option<crate::project_database::Database>,
@@ -965,21 +973,48 @@ fn create_project_on_disk(
 }
 
 fn create_project_with_modules(
-    params: CreateProjectParams,
+    mut params: CreateProjectParams,
     custom_path: Option<String>,
     modules: impl FnOnce(&Path) -> Option<serde_json::Value>,
 ) -> Result<CreatedProject, CommandError> {
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
     let domain = normalize_project_domain(&params.domain)?;
-    let template = match params.template.as_deref() {
+    let mut template = match params.template.as_deref() {
         Some(id) => crate::project_templates::template(id)?,
         None => crate::project_templates::default_template()?,
     };
+    let example = match params.example.as_deref() {
+        Some(id) => template.examples.iter().find(|example| example.id == id),
+        None => template.examples.first(),
+    };
+    let example_database = example.and_then(|example| example.database.clone());
+    let example_install = example.and_then(|example| Some((example.id.clone(), example.installer.clone()?)));
+    template.starter.use_example(params.example.as_deref())?;
+    if let Some(database) = example_database {
+        template.starter.manifest.database = database;
+    }
+    if let Some((_, install)) = &example_install {
+        template.starter.manifest.web_root = Some(crate::example_install::web_root(&install.web_root));
+        template.starter.manifest.settings.extend(install.settings.clone());
+    }
+    if template.database.required {
+        if params.database.is_none() && template.database.default_engine == "sqlite" {
+            params.database = Some(crate::project_database::Database::sqlite("database"));
+        }
+        if params.database.as_ref().is_none_or(|db| db.engine == "none") {
+            return Err(CommandError::new("err.projectDatabaseInvalid"));
+        }
+    }
     let options = scan_module_options(&root);
-    let scaffold = template.install.is_none();
+    let scaffold = template.install.is_none() && example_install.is_none();
     let approved_module_starts =
         params.approved_module_starts.as_deref().filter(|_| !template.inherit_engines && scaffold);
     let _guard = approved_module_starts.map(|_| crate::module_updates::mutation()).transpose()?;
+    for addon in &template.required_addons {
+        if !addon.available(&root) {
+            return Err(CommandError::new("err.projectTemplateAddon").with("addon", addon.name()));
+        }
+    }
     let globals = global_project_engines(Some(root.to_string_lossy().into_owned())).ok();
     let choose = |input: Option<String>,
                   available: &[String],
@@ -1064,7 +1099,15 @@ fn create_project_with_modules(
         template.node,
         "node_engine",
     )?;
-    let port = params.backend_port.unwrap_or(3000);
+    let reservation = example_install
+        .as_ref()
+        .map(|_| std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)))
+        .transpose()?;
+    let port = reservation
+        .as_ref()
+        .map(|socket| socket.local_addr().map(|addr| addr.port()))
+        .transpose()?
+        .unwrap_or(params.backend_port.unwrap_or(3000));
     if template.node && port == 0 {
         return Err(CommandError::new("err.invalidSettingValue").with("value", "0"));
     }
@@ -1084,7 +1127,15 @@ fn create_project_with_modules(
         port,
         php_port,
         params.language.as_deref().unwrap_or("en"),
+        params
+            .database
+            .as_ref()
+            .map(|db| db.engine.as_str())
+            .filter(|engine| !matches!(*engine, "none" | "sqlite")),
     )?;
+    if let Some((example, _)) = example_install {
+        files.push(crate::example_install::marker(&template.id, &example)?);
+    }
     if let Some(db) = &params.database {
         // Starters declare the database families they support; installers provision later.
         let families: Vec<&str> = template.database.engines.iter().map(String::as_str).collect();
@@ -1107,11 +1158,6 @@ fn create_project_with_modules(
             project_database::create_database(&root, &mut db)?;
         }
         files.extend(crate::project_database::files(&db)?);
-        if !matches!(db.engine.as_str(), "none" | "sqlite") {
-            if let Some((_, ini)) = files.iter_mut().find(|(path, _)| path == ".osp/project.ini") {
-                ini.push_str(&format!("environment       = {}\r\n", db.engine));
-            }
-        }
     }
     let home = crate::project_workspace::child(&root, "home")?;
     if !home.exists() {
@@ -2044,6 +2090,137 @@ mod tests {
         assert_eq!(error.code, "err.invalidSettingValue");
 
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn creates_runtime_starters_only_with_configured_addons() {
+        let fixture = RenameFixture::empty();
+        let root = &fixture.0;
+        let custom = Some(external_path(root).to_string_lossy().into_owned());
+        let create = |starter: &str, domain: &str| {
+            create_project_on_disk(
+                CreateProjectParams {
+                    template: Some(starter.into()),
+                    domain: domain.into(),
+                    ..Default::default()
+                },
+                custom.clone(),
+            )
+        };
+        for (starter, addon) in [("go", "Go"), ("rust", "Rust")] {
+            let directory = root.join("addons").join(addon).join("ospanel_data");
+            fs::create_dir_all(&directory).unwrap();
+            fs::write(directory.join("addon.ini"), "[main]\nenabled = on\n[environment]\n").unwrap();
+            assert_eq!(create(starter, "missing.test").unwrap_err().code, "err.projectTemplateAddon");
+        }
+        assert!(!root.join("home/missing.test").exists());
+        assert!(project_module_options(custom.clone()).unwrap().runtime_addons.is_empty());
+
+        let go = root.join("system-go");
+        for dir in ["bin", "src", "pkg"] {
+            fs::create_dir_all(go.join(dir)).unwrap();
+        }
+        for file in ["bin/go.exe", "bin/gofmt.exe"] {
+            fs::write(go.join(file), "").unwrap();
+        }
+        fs::write(go.join("VERSION"), "go1.27.0\n").unwrap();
+        let go_path = external_path(&go);
+        let go_metadata = root.join("addons/Go/ospanel_data/addon.ini");
+        fs::write(
+            &go_metadata,
+            format!(
+                "; OSP Control: system SDK\n[main]\nenabled = on\n[environment]\nGOROOT = {}\nPATH = {};%PATH%\n",
+                go_path.display(),
+                go_path.join("bin").display()
+            ),
+        )
+        .unwrap();
+
+        let rust = root.join("addons/Rust");
+        let rust_bin = rust.join("cargo/bin");
+        let compiler_bin = rust.join("rustup/toolchains/stable-x86_64-pc-windows-msvc/bin");
+        fs::create_dir_all(&rust_bin).unwrap();
+        fs::create_dir_all(&compiler_bin).unwrap();
+        for exe in ["cargo.exe", "rustc.exe"] {
+            fs::write(rust_bin.join(exe), "").unwrap();
+            fs::write(compiler_bin.join(exe), "").unwrap();
+        }
+        fs::write(rust_bin.join("rustup.exe"), "").unwrap();
+
+        assert_eq!(
+            project_module_options(custom.clone()).unwrap().runtime_addons,
+            [RuntimeAddon::Go, RuntimeAddon::Rust]
+        );
+        for (starter, domain, addon, file) in
+            [("go", "go.test", "Go", "go.mod"), ("rust", "rust.test", "Rust", "Cargo.toml")]
+        {
+            let created = create(starter, domain).unwrap();
+            let path = Path::new(&created.path);
+            let ini = fs::read_to_string(path.join(".osp/project.ini")).unwrap();
+            assert_eq!(find_project_section(&ini, domain).unwrap()["environment"], addon);
+            assert!(path.join(file).is_file());
+            assert!(crate::example_install::view(path).is_none());
+            assert!(project_database::read(path).unwrap().is_none());
+
+            let domain = format!("{starter}-install.test");
+            let created = create_project_on_disk(
+                CreateProjectParams {
+                    domain: domain.clone(),
+                    template: Some(starter.into()),
+                    example: Some("laravel".into()),
+                    ..Default::default()
+                },
+                custom.clone(),
+            )
+            .unwrap();
+            let path = Path::new(&created.path);
+            let settings = crate::project_workspace::sections_at(path).unwrap().remove(&domain).unwrap();
+            assert_eq!(settings["environment"], addon);
+            assert_eq!(settings["backend_enabled"], "on");
+            assert_eq!(settings["backend_ip"], "127.0.0.1");
+            let port = settings["backend_port"].parse::<u16>().unwrap();
+            assert_ne!(port, 0);
+            assert_eq!(settings["web_root"], "{base_dir}\\application\\public");
+            assert_eq!(
+                crate::example_install::health_check(path, &domain).unwrap(),
+                Some((port, "/up".into()))
+            );
+            assert!(path.join(".gitignore").is_file());
+            assert!(!path.join(file).exists());
+            assert!(crate::example_install::view(path).is_some());
+            assert_eq!(project_database::read(path).unwrap().unwrap().engine, "sqlite");
+        }
+
+        fs::create_dir_all(root.join("modules/PostgreSQL-17")).unwrap();
+        let server_example = |engine| {
+            create_project_on_disk(
+                CreateProjectParams {
+                    domain: "server-example.test".into(),
+                    template: Some("go".into()),
+                    example: Some("laravel".into()),
+                    database: Some(
+                        serde_json::from_value(serde_json::json!({
+                            "engine": engine,
+                            "name": "example_db",
+                            "username": "example_user",
+                        }))
+                        .unwrap(),
+                    ),
+                    ..Default::default()
+                },
+                custom.clone(),
+            )
+        };
+        assert_eq!(server_example("MySQL-8.4").unwrap_err().code, "err.projectDatabaseInvalid");
+        let created = server_example("PostgreSQL-17").unwrap();
+        let path = Path::new(&created.path);
+        assert_eq!(project_database::read(path).unwrap().unwrap().engine, "PostgreSQL-17");
+        let settings = crate::project_workspace::sections_at(path).unwrap();
+        assert_eq!(settings["server-example.test"]["environment"], "Go PostgreSQL-17");
+
+        fs::remove_file(go.join("bin/go.exe")).unwrap();
+        assert_eq!(create("go", "stale.test").unwrap_err().code, "err.projectTemplateAddon");
+        assert!(!root.join("home/stale.test").exists());
     }
 
     // Creating a project: directory structure, ini format, duplicates and junk engines.

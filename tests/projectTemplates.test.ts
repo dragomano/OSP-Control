@@ -29,7 +29,14 @@ describe('project template catalog', () => {
   });
 
   it('groups the starter packages and keeps scaffold paths safe and unique', () => {
-    expect(BUILTIN_STARTERS.map(({ manifest }) => manifest.id)).toEqual(['empty', 'static', 'php', 'node']);
+    expect(BUILTIN_STARTERS.map(({ manifest }) => manifest.id)).toEqual([
+      'empty',
+      'static',
+      'php',
+      'node',
+      'rust',
+      'go',
+    ]);
     expect(DEFAULT_STARTERS.map(({ manifest }) => manifest.id)).toEqual([
       'laravel',
       'wordpress',
@@ -61,23 +68,27 @@ describe('project template catalog', () => {
     expect(starterFilePaths(template, 'ar-SA')).toContain('docs/ar/index.md');
   });
 
-  it.each(['static', 'php', 'node', 'laravel', 'wordpress', 'flarum', 'yii3', 'vitepress'])(
-    'keeps commands and substitutions consistent in every %s document translation',
-    (kind) => {
-      const assets = projectTemplate(kind).starter?.assets ?? {};
-      const source = assets['docs/en.md'];
-      expect(source).toBeTruthy();
-      const tokens = (text: string, pattern: RegExp) =>
-        [...text.matchAll(pattern)].map((match) => match[0]).sort();
-      for (const language of STARTER_LANGUAGES.filter((code) => code !== 'en')) {
-        const translated = assets[`docs/${language}.md`];
-        expect(translated).toBeTruthy();
-        expect(tokens(translated, /__[A-Z_]+__/g)).toEqual(tokens(source, /__[A-Z_]+__/g));
-        expect(tokens(translated, /`[^`]+`/g)).toEqual(tokens(source, /`[^`]+`/g));
-        expect(translated).not.toBe(source);
-      }
-    },
-  );
+  it.each([
+    ...['static', 'php', 'node', 'rust', 'go', 'laravel', 'wordpress', 'flarum', 'yii3', 'vitepress'].map(
+      (kind) => [kind, 'docs'] as const,
+    ),
+  ])('keeps commands and substitutions consistent in every %s translation under %s', (kind, docs) => {
+    const assets = projectTemplate(kind).starter?.assets ?? {};
+    const source = assets[`${docs}/en.md`];
+    expect(source).toBeTruthy();
+    const tokens = (text: string, pattern: RegExp) =>
+      [...text.matchAll(pattern)].map((match) => match[0]).sort();
+    for (const language of STARTER_LANGUAGES.filter((code) => code !== 'en')) {
+      const translated = assets[`${docs}/${language}.md`];
+      expect(translated).toBeTruthy();
+      expect(tokens(translated, /__[A-Z_]+__/g)).toEqual(tokens(source, /__[A-Z_]+__/g));
+      const code = /```[^\r\n]*\r?\n[\s\S]*?^```[ \t]*\r?$|`[^`\r\n]+`/gm;
+      expect(tokens(translated.replace(/\r\n/g, '\n'), code)).toEqual(
+        tokens(source.replace(/\r\n/g, '\n'), code),
+      );
+      expect(translated).not.toBe(source);
+    }
+  });
 
   it.each(STARTER_LANGUAGES)(
     'generates syntactically valid Node.js in %s without installing dependencies',

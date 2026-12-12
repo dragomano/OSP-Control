@@ -9,7 +9,9 @@ import {
   type DockerImportProgress,
   type GlobalProjectEngines,
   getGlobalProjectEngines,
+  getGoVersions,
   getProjectModuleOptions,
+  getRustAddon,
   type ImportedDockerProject,
   importDockerProject,
   type ProjectModuleOptions,
@@ -32,12 +34,14 @@ import {
   compatibleStarterNodeEngines,
   compatibleStarterPhpEngines,
   DEFAULT_TEMPLATE_ID,
+  missingRuntimeAddon,
   PROJECT_TEMPLATES,
   type ProjectTemplate,
   type ProjectTemplateId,
   preferredTemplateEngine,
   preferredTemplateHttpEngine,
   projectTemplate,
+  type RuntimeAddon,
   starterFilePaths,
   starterPhpVersions,
   starterTemplate,
@@ -56,6 +60,7 @@ import {
   Field,
   Input,
   NoticeText,
+  Select,
 } from '../ui';
 import { MenuSelect } from '../widgets/MenuSelect';
 import { PathText } from '../widgets/PathText';
@@ -70,6 +75,65 @@ import './createProject.css';
 
 // A starter ID cannot contain a colon.
 const DOCKER_IMPORT = 'import:docker-compose';
+
+async function readRuntimeAddonVersion(addon: RuntimeAddon): Promise<string | undefined> {
+  if (addon === 'go') return (await getGoVersions()).activeVersion ?? undefined;
+
+  const rust = await getRustAddon();
+  if (rust.systemPrimary) return rust.system?.version;
+  return rust.primary ? rust.toolchainVersions[rust.primary] : undefined;
+}
+
+function RuntimeAddonVersion({
+  addon,
+  availableAddons,
+  hintId,
+}: {
+  addon: RuntimeAddon;
+  availableAddons: ProjectModuleOptions['runtimeAddons'];
+  hintId: string;
+}) {
+  const { t } = useI18n();
+  const [version, setVersion] = useState<string>();
+  const available = availableAddons?.includes(addon);
+  const label = t('templates.addonVersion', { addon: t(`addons.${addon}.title`) });
+  const autoLabel = defaultEngineLabel(
+    t('projects.modulesAuto'),
+    t('projects.defaultNotSet'),
+    available ? (version ?? null) : null,
+  );
+
+  useEffect(() => {
+    if (!availableAddons?.includes(addon)) return;
+    let active = true;
+    setVersion(undefined);
+    void readRuntimeAddonVersion(addon)
+      .then((value) => {
+        if (active) setVersion(value);
+      })
+      .catch(() => {
+        if (active) setVersion(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [addon, availableAddons]);
+
+  return (
+    <div className="module-select">
+      <span>{label}</span>
+      <Select
+        className="filter-button"
+        aria-label={label}
+        aria-describedby={hintId}
+        defaultValue="auto"
+        displayLabel={autoLabel}
+      >
+        <option value="auto">{autoLabel}</option>
+      </Select>
+    </div>
+  );
+}
 
 function DatabaseEngineSelect({
   label,
@@ -95,7 +159,7 @@ function DatabaseEngineSelect({
 // is installed; otherwise returns "" so the
 // caller falls back to the best-installed engine across all allowed families.
 function preferredDatabaseEngine(template: ProjectTemplate, engines: string[]): string {
-  const family = template.starter?.manifest.database.defaultEngine;
+  const family = template.database?.defaultEngine;
   const prefix: Record<string, string> = {
     mysql: 'MySQL-',
     mariadb: 'MariaDB-',
@@ -164,7 +228,17 @@ export function CreateProjectDialog({
   const [databaseUser, setDatabaseUser] = useState('root');
   const [databasePassword, setDatabasePassword] = useState('');
   const [templates, setTemplates] = useState(PROJECT_TEMPLATES);
-  const template = templates.find((item) => item.id === templateId) ?? projectTemplate(DEFAULT_TEMPLATE_ID);
+  const [exampleId, setExampleId] = useState('');
+  const baseTemplate =
+    templates.find((item) => item.id === templateId) ?? projectTemplate(DEFAULT_TEMPLATE_ID);
+  const examples = baseTemplate.starter?.manifest.examples ?? [];
+  const example = examples.find(({ id }) => id === exampleId) ?? examples[0];
+  const template =
+    baseTemplate.starter && example ? starterTemplate(baseTemplate.starter, example.id) : baseTemplate;
+  const requiredAddons = template.starter?.manifest.requiredAddons ?? [];
+  const showPhpEngine = template.php || requiredAddons.length === 0;
+  const addonVersionHintId = useId();
+  const missingAddon = missingRuntimeAddon(template.starter?.manifest, options?.runtimeAddons);
   const filePaths = starterFilePaths(template, lang);
   const nodeTools = template.starter?.manifest.nodeTools;
   const portLabel = starterText(nodeTools?.portLabel, lang) || t('templates.backendPort');
@@ -189,10 +263,12 @@ export function CreateProjectDialog({
   const windowRef = useRef<HTMLDivElement>(null);
   const domainRef = useRef<HTMLInputElement>(null);
   const normalizedDomain = normalizeProjectDomain(domain);
-  const hasDatabase = template.starter?.manifest.database.enabled ?? false;
+  const database = template.database;
+  const hasDatabase = database?.enabled ?? false;
   const dbName = databaseName ?? suggestedDatabaseName(normalizedDomain ?? '');
-  const dbEngines = projectDatabaseEngines(template, options?.databaseEngines ?? []);
-  const supportsSqlite = template.starter?.manifest.database.engines.includes('sqlite') ?? false;
+  const dbEngines = projectDatabaseEngines(database, options?.databaseEngines ?? []);
+  const supportsSqlite = database?.engines.includes('sqlite') ?? false;
+  const databaseRequired = database?.required ?? false;
   const statuses = options?.moduleStatuses;
   const hasPhpVersionRestriction = starterPhpVersions(template).length > 0;
   const phpEngine =
@@ -210,13 +286,14 @@ export function CreateProjectDialog({
         value: engine,
         label: moduleLabel(engine),
       })),
-      { value: 'none', label: t('projectDb.later') },
+      ...(databaseRequired ? [] : [{ value: 'none', label: t('projectDb.later') }]),
     ],
-    [supportsSqlite, dbEngines, moduleLabel, t],
+    [supportsSqlite, dbEngines, databaseRequired, moduleLabel, t],
   );
   const changeDatabaseEngine = useCallback((engine: string) => {
     setDatabaseEngine(engine);
     setDatabaseUser(defaultDatabaseUser(engine));
+    setDatabasePassword('');
   }, []);
   // "Default (Nginx)" — the global value from the panel's own Settings → Projects.
   const defaultLabel = (global: string) =>
@@ -227,7 +304,7 @@ export function CreateProjectDialog({
     );
   const databaseValid =
     !hasDatabase ||
-    databaseEngine === 'none' ||
+    (databaseEngine === 'none' && !databaseRequired) ||
     (validDatabaseName(dbName) &&
       (databaseEngine === 'sqlite' || (dbEngines.includes(databaseEngine) && !!databaseUser.trim())));
   const unavailable = (engine: string, available: string[]) =>
@@ -241,12 +318,14 @@ export function CreateProjectDialog({
   const installer = template.starter?.manifest.install;
   const usesPort = template.node && !installer?.nodeScaffold;
   const validPort = !usesPort || (/^\d+$/.test(backendPort) && +backendPort >= 1 && +backendPort <= 65535);
-  const hasInstaller = !!installer;
+  const hasInstaller = !!installer || !!template.exampleInstaller;
   const modulesToStart = installer?.nodeScaffold
     ? []
     : modulesNeedingStart(statuses, [httpEngine, phpEngine, ...(hasDatabase ? [databaseEngine] : [])]);
   const startOnCreate = !template.inheritEngines && !hasInstaller && modulesToStart.length > 0;
-  const creationBlocked = importing ? !composePreview?.source : missingModule || !validPort || !databaseValid;
+  const creationBlocked = importing
+    ? !composePreview?.source
+    : !!missingAddon || missingModule || !validPort || !databaseValid;
 
   // Focus after mounting — otherwise the browser returns it to the previous element.
   const loaded = options !== null;
@@ -293,22 +372,25 @@ export function CreateProjectDialog({
   }, []);
 
   useDismiss(windowRef, onClose, !busy && !application.pending);
-  const selectTemplate = (id: ProjectTemplateId) => {
-    setTemplateId(id);
-    setCreateError('');
-    if (id === DOCKER_IMPORT) return;
-    const next = templates.find((item) => item.id === id) ?? projectTemplate(id);
+  const selectDatabaseDefault = (next: ProjectTemplate) => {
     const engines = preferRunningModules(
-      projectDatabaseEngines(next, options?.databaseEngines ?? []),
+      projectDatabaseEngines(next.database, options?.databaseEngines ?? []),
       statuses,
     );
-    const defaultEngine = next.starter?.manifest.database.defaultEngine;
+    const defaultEngine = next.database?.defaultEngine;
     const engine =
       defaultEngine === 'sqlite' || defaultEngine === 'none'
         ? defaultEngine
         : preferredDatabaseEngine(next, engines) || preferredTemplateEngine(engines, '') || 'none';
-    setDatabaseEngine(engine);
-    setDatabaseUser(defaultDatabaseUser(engine));
+    changeDatabaseEngine(engine);
+  };
+  const selectTemplate = (id: ProjectTemplateId) => {
+    setTemplateId(id);
+    setExampleId('');
+    setCreateError('');
+    if (id === DOCKER_IMPORT) return;
+    const next = templates.find((item) => item.id === id) ?? projectTemplate(id);
+    selectDatabaseDefault(next);
     if (!options) return;
     setHttpEngine(
       next.inheritEngines
@@ -467,7 +549,7 @@ export function CreateProjectDialog({
           language: lang,
           domain: normalizedDomain,
           httpEngine: httpEngine === 'auto' ? undefined : httpEngine,
-          phpEngine: phpEngine === 'auto' ? undefined : phpEngine,
+          phpEngine: !showPhpEngine || phpEngine === 'auto' ? undefined : phpEngine,
           ...(hasDatabase
             ? {
                 database: {
@@ -480,6 +562,7 @@ export function CreateProjectDialog({
               }
             : {}),
           nodeEngine: nodeEngine === 'auto' ? undefined : nodeEngine,
+          ...(example ? { example: example.id } : {}),
           ...(!template.inheritEngines && !hasInstaller && statuses
             ? { approvedModuleStarts: modulesToStart }
             : {}),
@@ -489,7 +572,7 @@ export function CreateProjectDialog({
         }));
 
       onCreated(created);
-      if (!importing && (hasDatabase || nodeTools)) onConfigure?.(created);
+      if (!importing && (hasDatabase || nodeTools || template.exampleInstaller)) onConfigure?.(created);
       const domain = displayProjectDomain(created.domain);
       // Starter packages carry their own created message; the generic fallback stays in the dictionary.
       const message =
@@ -617,10 +700,12 @@ export function CreateProjectDialog({
                   value={templateId}
                   disabled={refreshing}
                   options={[
-                    ...templates.map((template) => ({
-                      value: template.id,
-                      label: starterText(template.name, lang),
-                    })),
+                    ...templates
+                      .filter(({ starter }) => !missingRuntimeAddon(starter?.manifest, options.runtimeAddons))
+                      .map((template) => ({
+                        value: template.id,
+                        label: starterText(template.name, lang),
+                      })),
                     { value: DOCKER_IMPORT, label: t('dockerImport.title') },
                   ]}
                   onChange={selectTemplate}
@@ -727,20 +812,24 @@ export function CreateProjectDialog({
                     <p>
                       <PathText text={starterText(template.description, lang)} />
                     </p>
-                    {(template.projectRoot || template.webRoot || template.nextStep) && (
-                      <>
-                        <dl>
+                    {(template.projectRoot || template.webRoot) && (
+                      <dl>
+                        {template.projectRoot && (
                           <div>
                             <dt>{t('workspace.projectRoot')}</dt>
                             <dd>{template.projectRoot}</dd>
                           </div>
+                        )}
+                        {template.webRoot && (
                           <div>
                             <dt>{t('workspace.webRoot')}</dt>
                             <dd>{template.webRoot}</dd>
                           </div>
-                        </dl>
-                        <p className="template-next-step">{starterText(template.nextStep, lang)}</p>
-                      </>
+                        )}
+                      </dl>
+                    )}
+                    {template.nextStep && (
+                      <p className="template-next-step">{starterText(template.nextStep, lang)}</p>
                     )}
                     <details>
                       <summary>
@@ -775,17 +864,29 @@ export function CreateProjectDialog({
                       globalHint={null}
                       onChange={setHttpEngine}
                     />
-                    <ModuleSelect
-                      label={t('workspace.phpEngine')}
-                      value={phpEngine}
-                      options={phpEngines}
-                      optionLabel={moduleLabel}
-                      autoLabel={defaultLabel(globalEngines?.phpEngine ?? '')}
-                      includeAuto={hasPhpVersionRestriction ? false : template.inheritEngines}
-                      globalHint={null}
-                      noneLabel={template.inheritEngines || template.php ? undefined : t('templates.unused')}
-                      onChange={setPhpEngine}
-                    />
+                    {showPhpEngine && (
+                      <ModuleSelect
+                        label={t('workspace.phpEngine')}
+                        value={phpEngine}
+                        options={phpEngines}
+                        optionLabel={moduleLabel}
+                        autoLabel={defaultLabel(globalEngines?.phpEngine ?? '')}
+                        includeAuto={hasPhpVersionRestriction ? false : template.inheritEngines}
+                        globalHint={null}
+                        noneLabel={
+                          template.inheritEngines || template.php ? undefined : t('templates.unused')
+                        }
+                        onChange={setPhpEngine}
+                      />
+                    )}
+                    {requiredAddons.map((addon) => (
+                      <RuntimeAddonVersion
+                        key={addon}
+                        addon={addon}
+                        availableAddons={options.runtimeAddons}
+                        hintId={addonVersionHintId}
+                      />
+                    ))}
                     {(!template.node || nodeEngines.length > 0) && (
                       <ModuleSelect
                         label={t('workspace.nodeEngine')}
@@ -804,6 +905,30 @@ export function CreateProjectDialog({
                       />
                     )}
                   </div>
+                  {example && (
+                    <div className="module-select">
+                      <span>{t('templates.example')}</span>
+                      <MenuSelect
+                        ariaLabel={t('templates.example')}
+                        value={example.id}
+                        options={examples.map(({ id, label }) => ({
+                          value: id,
+                          label: starterText(label, lang),
+                        }))}
+                        onChange={(id) => {
+                          setExampleId(id);
+                          setCreateError('');
+                          if (baseTemplate.starter)
+                            selectDatabaseDefault(starterTemplate(baseTemplate.starter, id));
+                        }}
+                      />
+                    </div>
+                  )}
+                  {requiredAddons.length > 0 && (
+                    <p id={addonVersionHintId} className="modal-hint">
+                      {t('templates.addonVersionHint')}
+                    </p>
+                  )}
                   {template.node && !nodeEngines.length && (
                     <section
                       className="project-template-preview create-project-node-missing"
@@ -870,10 +995,8 @@ export function CreateProjectDialog({
                             <p className="modal-hint">
                               <PathText
                                 text={
-                                  starterText(template.starter?.manifest.database.sqliteHint, lang).replace(
-                                    '{name}',
-                                    dbName,
-                                  ) || t('projectDb.sqliteHint', { path: `database/${dbName}.sqlite` })
+                                  starterText(database?.sqliteHint, lang).replace('{name}', dbName) ||
+                                  t('projectDb.sqliteHint', { path: `database/${dbName}.sqlite` })
                                 }
                               />
                             </p>
@@ -909,8 +1032,7 @@ export function CreateProjectDialog({
                       )}
                       {hasDatabase && dbEngines.length === 0 && (
                         <p className="modal-hint">
-                          {starterText(template.starter?.manifest.database.missing, lang) ||
-                            t('projectDb.missing')}
+                          {starterText(database?.missing, lang) || t('projectDb.missing')}
                         </p>
                       )}
                     </section>
@@ -949,6 +1071,11 @@ export function CreateProjectDialog({
                 </>
               )}
               {createError && <NoticeText role="alert">{createError}</NoticeText>}
+              {!createError && missingAddon && (
+                <NoticeText role="alert">
+                  {t('err.projectTemplateAddon', { addon: t(`addons.${missingAddon}.title`) })}
+                </NoticeText>
+              )}
             </fieldset>
           </DialogBody>
         ) : (

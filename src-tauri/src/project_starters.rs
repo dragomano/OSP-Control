@@ -48,6 +48,8 @@ impl Text {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DatabaseOptions {
     pub enabled: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub required: bool,
     pub engines: Vec<String>,
     pub default_engine: String,
     // Starter-owned database hints; the core only falls back to neutral wording.
@@ -55,6 +57,18 @@ pub(crate) struct DatabaseOptions {
     pub sqlite_hint: Option<Text>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missing: Option<Text>,
+}
+impl DatabaseOptions {
+    fn valid(&self) -> bool {
+        self.engines
+            .iter()
+            .all(|engine| matches!(engine.as_str(), "sqlite" | "mysql" | "mariadb" | "postgresql"))
+            && (self.engines.contains(&self.default_engine)
+                || self.default_engine == "none" && !self.required)
+            && (!self.required || self.enabled)
+            && self.sqlite_hint.as_ref().is_none_or(text_valid)
+            && self.missing.as_ref().is_none_or(text_valid)
+    }
 }
 // The optional one-click installer declared by the starter author. Every text and
 // command lives here; the application core only knows that an install section
@@ -352,6 +366,50 @@ impl InstallConfig {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct ScaffoldExample {
+    pub(crate) id: String,
+    label: Text,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    description: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next_step: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) database: Option<DatabaseOptions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) installer: Option<ExampleInstaller>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ExampleInstaller {
+    pub(crate) title: Text,
+    pub(crate) button: Text,
+    pub(crate) ready: Text,
+    pub(crate) recipe: String,
+    pub(crate) directory: String,
+    pub(crate) executable: String,
+    pub(crate) web_root: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) previous_web_root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) health_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tool: Option<ExampleTool>,
+    pub(crate) settings: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ExampleTool {
+    pub(crate) install_button: Text,
+    pub(crate) update_button: Text,
+    pub(crate) recipe: String,
+    pub(crate) executable: String,
+    pub(crate) version_prefix: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Manifest {
     pub schema_version: u32,
     pub id: String,
@@ -367,6 +425,10 @@ pub(crate) struct Manifest {
     pub node: bool,
     #[serde(default)]
     pub inherit_engines: bool,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub required_addons: BTreeSet<crate::addon_environment::RuntimeAddon>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub examples: Vec<ScaffoldExample>,
     // Manifest-driven one-click installer; absent means the starter has no button.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install: Option<InstallConfig>,
@@ -395,6 +457,29 @@ pub(crate) struct Manifest {
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
 }
+
+impl Manifest {
+    pub(crate) fn project_environment(&self, database_engine: Option<&str>, port: u16) -> Option<String> {
+        let setting =
+            self.settings.get("environment").map(|value| value.replace("{port}", &port.to_string()));
+        if self.required_addons.is_empty() && database_engine.is_none() {
+            return setting;
+        }
+        let mut entries = Vec::<&str>::new();
+        for entry in setting
+            .as_deref()
+            .unwrap_or_default()
+            .split_ascii_whitespace()
+            .chain(self.required_addons.iter().map(|addon| addon.name()))
+            .chain(database_engine)
+        {
+            if !entries.iter().any(|existing| existing.eq_ignore_ascii_case(entry)) {
+                entries.push(entry);
+            }
+        }
+        Some(entries.join(" "))
+    }
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Document {
@@ -404,6 +489,51 @@ pub(crate) struct Document {
     pub revision: Option<String>,
     #[serde(default)]
     pub builtin: bool,
+}
+
+impl Document {
+    pub(crate) fn example_recipe(&self, installer: &ExampleInstaller) -> Option<&str> {
+        self.vetted_example_script(&installer.recipe, "/install.ps1")
+    }
+
+    pub(crate) fn example_tool_recipe(&self, tool: &ExampleTool) -> Option<&str> {
+        self.vetted_example_script(&tool.recipe, "/tool.ps1")
+    }
+
+    fn vetted_example_script(&self, path: &str, suffix: &str) -> Option<&str> {
+        let recipe = self.assets.get(path)?;
+        // Editable starters may reuse vetted bundled recipes, never supply executable script text.
+        BUILTIN_ASSETS
+            .iter()
+            .any(|(path, content)| {
+                path.ends_with(suffix) && path.contains("/examples/") && *content == recipe
+            })
+            .then_some(recipe.as_str())
+    }
+
+    pub(crate) fn use_example(&mut self, id: Option<&str>) -> Result<(), CommandError> {
+        let Some(id) = id else { return Ok(()) };
+        let position =
+            self.manifest.examples.iter().position(|example| example.id == id).ok_or_else(invalid)?;
+        if position > 0 {
+            let prefix = format!("examples/{id}/");
+            self.assets = std::mem::take(&mut self.assets)
+                .into_iter()
+                .filter_map(|(path, content)| {
+                    if let Some(relative) = path.strip_prefix(&prefix) {
+                        (relative.starts_with("files/") || relative.starts_with("docs/"))
+                            .then_some((relative.into(), content))
+                    } else if !["docs/", "examples/", "files/"].iter().any(|prefix| path.starts_with(prefix))
+                    {
+                        Some((path, content))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+        }
+        Ok(())
+    }
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -454,12 +584,15 @@ fn composer_project_version(version: &str) -> bool {
         && version.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
 }
 
-pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
-    let m = &doc.manifest;
-    let text_valid = |t: &Text| match t {
+fn text_valid(text: &Text) -> bool {
+    match text {
         Text::Plain(s) => s.len() <= 16000,
         Text::Localized(map) => map.len() <= 64 && map.values().all(|s| s.len() <= 16000),
-    };
+    }
+}
+
+pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
+    let m = &doc.manifest;
     let message_key_valid = |k: &str| {
         k.len() <= 64
             && k.chars().next().is_some_and(|c| c.is_ascii_uppercase())
@@ -736,14 +869,7 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
         (install.node_scaffold.is_none() && (!m.php || m.node))
             || m.project_root != "{base_dir}"
             || m.web_root.as_deref() != Some(&format!("{{base_dir}}\\{}", install.web_dir()))
-    }) || m
-        .database
-        .engines
-        .iter()
-        .any(|s| !matches!(s.as_str(), "sqlite" | "mysql" | "mariadb" | "postgresql"))
-        || m.database.default_engine != "none" && !m.database.engines.contains(&m.database.default_engine)
-        || m.database.sqlite_hint.as_ref().is_some_and(|v| !text_valid(v))
-        || m.database.missing.as_ref().is_some_and(|v| !text_valid(v));
+    }) || !m.database.valid();
     let group_c = invalid_node_tools || m.install.as_ref().is_some_and(|install| !install_valid(install));
     let group_d = m.directories.len() > MAX_FILES
         || m.directories.iter().any(|s| !relative(s))
@@ -772,12 +898,83 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
     if group_a || group_b || group_c || group_d {
         return Err(invalid());
     }
+    let mut examples = BTreeSet::new();
+    if m.examples.len() > 16
+        || m.examples.iter().enumerate().any(|(index, example)| {
+            !valid_id(&example.id)
+                || !examples.insert(example.id.as_str())
+                || !text_valid(&example.label)
+                || example.description.as_ref().is_some_and(|text| !text_valid(text))
+                || example.next_step.as_ref().is_some_and(|text| !text_valid(text))
+                || example.database.as_ref().is_some_and(|database| !database.valid())
+                || example.installer.as_ref().is_some_and(|install| {
+                    !text_valid(&install.title)
+                        || !text_valid(&install.button)
+                        || !text_valid(&install.ready)
+                        || !valid_id(&install.directory)
+                        || !relative(&install.directory)
+                        || !relative(&install.executable)
+                        || !install.executable.ends_with(".exe")
+                        || !relative(&install.web_root)
+                        || install.previous_web_root.as_ref().is_some_and(|path| !relative(path))
+                        || install.health_path.as_ref().is_some_and(|path| {
+                            !path.strip_prefix('/').is_some_and(|part| {
+                                relative(part)
+                                    && part
+                                        .bytes()
+                                        .all(|byte| byte.is_ascii_alphanumeric() || b"/-_.~".contains(&byte))
+                            })
+                        })
+                        || install.tool.as_ref().is_some_and(|tool| {
+                            !text_valid(&tool.install_button)
+                                || !text_valid(&tool.update_button)
+                                || !relative(&tool.executable)
+                                || !tool.executable.ends_with(".exe")
+                                || tool.version_prefix.trim().is_empty()
+                                || tool.version_prefix.len() > 64
+                                || tool.version_prefix.chars().any(char::is_control)
+                                || doc.example_tool_recipe(tool).is_none()
+                        })
+                        || doc.example_recipe(install).is_none()
+                        || m.install.is_some()
+                        || !install.settings.get("backend_enabled").is_some_and(|on| on == "on")
+                        || !install.settings.get("backend_ip").is_some_and(|ip| ip == "127.0.0.1")
+                        || !install.settings.get("backend_port").is_some_and(|port| port == "{port}")
+                        || install.settings.iter().any(|(key, value)| {
+                            !matches!(
+                                key.as_str(),
+                                "backend_enabled" | "backend_ip" | "backend_port" | "app_start_command"
+                            ) || value.chars().any(char::is_control)
+                        })
+                })
+                || index > 0
+                    && !doc
+                        .assets
+                        .keys()
+                        .any(|path| path.starts_with(&format!("examples/{}/files/", example.id)))
+                || index > 0
+                    && m.install.as_ref().is_some_and(|install| {
+                        !doc.assets.contains_key(&format!(
+                            "examples/{}/files/{}",
+                            example.id,
+                            install.placeholder()
+                        ))
+                    })
+        })
+    {
+        return Err(invalid());
+    }
     let mut names = BTreeSet::new();
     for path in doc.assets.keys() {
         if !relative(path) || path == "starter.json" || !names.insert(path.to_ascii_lowercase()) {
             return Err(invalid());
         }
-        if let Some(output) = path.strip_prefix("files/") {
+        let output = path
+            .strip_prefix("examples/")
+            .and_then(|asset| asset.split_once('/'))
+            .filter(|(id, _)| examples.contains(id))
+            .map_or(path.as_str(), |(_, asset)| asset);
+        if let Some(output) = output.strip_prefix("files/") {
             // The .osp directory is app-owned: project settings, database metadata and
             // installer markers are never shipped inside a starter package.
             if output.eq_ignore_ascii_case(".osp/project.ini")

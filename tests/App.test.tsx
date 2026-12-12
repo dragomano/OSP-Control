@@ -568,7 +568,7 @@ describe('App (browser mode: adapter serves mocks)', () => {
       fireEvent.click(await screen.findByRole('button', { name: /Новый проект/ }));
 
       fireEvent.change(await screen.findByLabelText('Имя домена'), { target: { value: 'new-site.test' } });
-      selectOption(screen.getByRole('combobox', { name: 'Шаблон проекта' }), 'PHP-приложение');
+      selectOption(screen.getByRole('combobox', { name: 'Шаблон проекта' }), 'Приложение на PHP');
       fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }));
 
       const message = await screen.findByText(/Заготовка для new-site\.test создана/);

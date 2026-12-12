@@ -1,3 +1,5 @@
+import type { StarterDatabase } from './projectTemplates';
+
 export function suggestedDatabaseName(domain: string): string {
   const name = domain.toLowerCase().replace(/[^a-z0-9_]/g, '_');
   return `${/^[0-9]/.test(name) ? 'db_' : ''}${name}`.slice(0, 63);
@@ -17,18 +19,8 @@ const FAMILY_PREFIXES: [string, string][] = [
   ['postgresql', 'PostgreSQL-'],
 ];
 
-export function templateDatabaseFamilies(template: {
-  id: string;
-  starter?: { manifest: { database: { engines: string[] } } } | null;
-}): string[] {
-  return template.starter?.manifest.database.engines ?? [];
-}
-
-export function projectDatabaseEngines(
-  template: { id: string; starter?: { manifest: { database: { engines: string[] } } } | null },
-  engines: string[],
-): string[] {
-  const families = templateDatabaseFamilies(template);
+export function projectDatabaseEngines(database: StarterDatabase | undefined, engines: string[]): string[] {
+  const families = database?.engines ?? [];
   return engines.filter((engine) =>
     FAMILY_PREFIXES.some(([family, prefix]) => engine.startsWith(prefix) && families.includes(family)),
   );

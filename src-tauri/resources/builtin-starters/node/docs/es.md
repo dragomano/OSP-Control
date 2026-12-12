@@ -1,4 +1,4 @@
-# Aplicación Node.js local
+# Aplicación local en Node.js
 
 1. Si es necesario, instala la versión de Node.js seleccionada mediante el complemento NVM de OSPanel.
    Reinicia OSPanel y activa el módulo HTTP seleccionado.

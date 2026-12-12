@@ -1,4 +1,4 @@
-//! Background Node.js applications shared by project import and the project workspace.
+//! Background applications shared by project import and the project workspace.
 
 mod background;
 
@@ -7,9 +7,11 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{self, Read},
+    net::TcpListener,
     path::{Path, PathBuf},
     process::{self, Command, Stdio},
     sync::Mutex,
+    time::{Duration, Instant},
 };
 
 use crate::{
@@ -38,11 +40,36 @@ fn start_failed() -> CommandError {
     CommandError::new("err.projectApplicationStart")
 }
 
+fn wait_for_health(port: u16, path: &str, application: &background::Process) -> Result<(), CommandError> {
+    let failed = || CommandError::new("err.projectApplicationHealth").with("port", port.to_string());
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_millis(600))
+        .build()
+        .map_err(|_| failed())?;
+    let url = format!("http://127.0.0.1:{port}{path}");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while application.running().map_err(|_| failed())? {
+        if client.get(&url).send().is_ok_and(|response| response.status().is_success()) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    Err(failed())
+}
+
 pub(crate) fn application_command(
     root: &Path,
     project: &Path,
     domain: &str,
 ) -> Result<Command, CommandError> {
+    if let Some(command) = crate::example_install::application_command(project) {
+        return command;
+    }
     let sections = sections_at(project)?;
     let settings = sections.get(domain);
     let package = manifest_directory(root, project, settings, "package.json").ok_or_else(unavailable)?;
@@ -153,8 +180,21 @@ pub(crate) async fn set_project_application_running(
                 return Ok(Status { running: true, ..Status::default() });
             }
             application_command(&root, &project, &domain)?;
-            let application =
+            let health = crate::example_install::health_check(&project, &domain)?;
+            if let Some((port, _)) = &health {
+                TcpListener::bind(("127.0.0.1", *port)).map_err(|_| {
+                    CommandError::new("err.projectApplicationPort").with("port", port.to_string())
+                })?;
+            }
+            let mut application =
                 background::Process::start(&root, &project, &domain).map_err(|_| start_failed())?;
+            if let Some((port, path)) = health {
+                if let Err(error) = wait_for_health(port, &path, &application) {
+                    let _ = application.stop();
+                    applications.insert(project, application);
+                    return Err(error);
+                }
+            }
             applications.insert(project, application);
             return Ok(Status { running: true, ..Status::default() });
         }

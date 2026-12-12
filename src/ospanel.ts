@@ -7,8 +7,10 @@ import { normalizeProjectDomain } from './projectDomain';
 import { matchesProjectSearch, type ProjectTags, tagsForProject } from './projectTags';
 import {
   BUILTIN_STARTERS,
+  type ExampleTool,
   type ProjectTemplateId,
   projectTemplate,
+  type RuntimeAddon,
   starterLanguage,
   starterTemplate,
   starterText,
@@ -18,6 +20,7 @@ import {
   type ProjectFileSave,
   type ProjectWorkspace,
   type WorkspaceDatabase,
+  type WorkspaceExampleInstaller,
 } from './projectWorkspace';
 import { browserStorage, flushSettings, settingsFailure, settingsStorage } from './settingsStorage';
 import { trackWindowOperation } from './windowIdle';
@@ -1133,6 +1136,7 @@ export type ProjectModuleOptions = {
   httpEngines: string[];
   phpEngines: string[];
   nodeEngines: string[];
+  runtimeAddons?: RuntimeAddon[];
   nvmAvailable?: boolean;
   databaseEngines?: string[];
   moduleStatuses?: ProjectModuleStatuses;
@@ -1215,7 +1219,12 @@ export type AddonsState = {
 
 export type NodeRelease = { branch: number; available: string; channel: 'lts' | 'current' | 'eol' };
 export type NodeVersionAction = 'install' | 'update' | 'primary' | 'clearPrimary' | 'remove';
-export type GoVersions = { installed: string[]; primary: string; systemPrimary: boolean };
+export type GoVersions = {
+  installed: string[];
+  primary: string;
+  systemPrimary: boolean;
+  activeVersion?: string | null;
+};
 export type GoVersionAction = 'install' | 'primary' | 'remove';
 export type SystemRuntimeId = 'go' | 'node';
 export type SystemRuntime = {
@@ -1352,6 +1361,11 @@ export async function saveProjectSettings(
 }
 
 const demoProjectFiles = new Map<string, string>();
+const demoExampleInstallers = new Map<
+  string,
+  { view: WorkspaceExampleInstaller; files: string[]; tool?: ExampleTool }
+>();
+const demoExampleTools = new Set<string>();
 const demoProjectNodeManagers = new Map<string, NodePackageManager>();
 const demoProjectDatabases = new Map<string, WorkspaceDatabase>();
 const demoProjectMenus = new Map<string, OsPanelMenuDocument>();
@@ -1546,9 +1560,19 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
   } catch {
     // Keep the project settings available while the manifest is being edited.
   }
+  const example = demoExampleInstallers.get(project.path);
+  const tool = example?.tool;
+  const toolInstalled = tool ? demoExampleTools.has(tool.executable) : false;
   return {
     baseDir: project.path,
     content: demoProjectFiles.get(key) ?? null,
+    exampleInstaller: example && {
+      ...example.view,
+      tool:
+        tool && !example.view.installed
+          ? { button: toolInstalled ? tool.updateButton : tool.installButton, installed: toolInstalled }
+          : undefined,
+    },
     database: demoProjectDatabases.get(project.path),
     nodePackageManager: demoProjectNodeManagers.get(project.path),
     hasPackageJson: packageJson !== undefined,
@@ -1693,6 +1717,7 @@ export type CreateProjectParams = {
   phpEngine?: string;
   nodeEngine?: string;
   template?: ProjectTemplateId;
+  example?: string;
   backendPort?: number;
   database?: { engine: string; name: string; username: string; password: string };
   approvedModuleStarts?: string[];
@@ -1826,6 +1851,7 @@ export async function createProject(params: CreateProjectParams): Promise<Create
 
   const projectPath = `C:\\OSPanel\\home\\${domain}`;
   demoProjectNodeManagers.delete(projectPath);
+  demoExampleInstallers.delete(projectPath);
   if (!params.template && params.nodeEngine) {
     demoProjectFiles.set(
       `${projectPath}/project.ini`,
@@ -1835,18 +1861,42 @@ export async function createProject(params: CreateProjectParams): Promise<Create
   if (params.template) {
     const { listProjectStarters } = await import('./projectStarters');
     const current = (await listProjectStarters()).find(({ id }) => id === params.template)?.document;
-    const template = current ? starterTemplate(current) : projectTemplate(params.template);
+    const base = projectTemplate(params.template);
+    const document = current ?? base.starter;
+    if (params.example && !document?.manifest.examples?.some(({ id }) => id === params.example))
+      throw new Error('err.projectTemplateInvalid');
+    const template = document ? starterTemplate(document, params.example) : base;
     const port = params.backendPort ?? 3000;
     if (template.node && (!Number.isInteger(port) || port < 1 || port > 65535))
       throw new Error('err.invalidSettingValue');
     const starter = template.starter;
+    if (template.exampleInstaller) {
+      const { title, button, ready, directory, tool } = template.exampleInstaller;
+      demoExampleInstallers.set(projectPath, {
+        view: { title, button, ready, installed: false, webRoot: template.webRoot ?? '' },
+        files: starter?.manifest.applicationFiles?.filter((file) => file.startsWith(`${directory}/`)) ?? [],
+        tool,
+      });
+    }
     const language = starterLanguage(params.language ?? 'en');
-    for (const path of [
+    const previewPaths = new Set([
       '.osp/tasks.ini',
       ...(starter?.manifest.applicationFiles ?? []),
       ...(starter?.manifest.nodeTools?.configFiles ?? []),
-    ]) {
-      const source = starter?.assets[`files/${path}`];
+      ...(params.example
+        ? template.files.filter(({ source }) => source.includes('files/')).map(({ path }) => path)
+        : []),
+    ]);
+    for (const path of previewPaths) {
+      const asset = template.files.find((item) => item.path === path)?.source;
+      if (!asset) continue;
+      const docs = `${asset.slice(0, -`files/${path}`.length)}docs/`;
+      const source =
+        path === starter?.manifest.readmePath
+          ? (starter.assets[`${docs}${language}.md`] ??
+            starter.assets[`${docs}en.md`] ??
+            starter.assets[asset])
+          : starter?.assets[asset];
       if (source === undefined) continue;
       const variables = { DOMAIN: domain, PORT: String(port), LANGUAGE: language } as Record<string, string>;
       const rendered = source.replace(
@@ -1873,10 +1923,23 @@ export async function createProject(params: CreateProjectParams): Promise<Create
       project_root: template.projectRoot,
       web_root: template.webRoot ?? '',
       ...template.settings,
-      ...(params.database && !['none', 'sqlite'].includes(params.database.engine)
-        ? { environment: params.database.engine }
-        : {}),
     };
+    const databaseEngine = params.database?.engine;
+    const extraEnvironments = [
+      ...(starter?.manifest.requiredAddons ?? []).map((addon) => (addon === 'go' ? 'Go' : 'Rust')),
+      ...(databaseEngine && !['none', 'sqlite'].includes(databaseEngine) ? [databaseEngine] : []),
+    ];
+    if (extraEnvironments.length) {
+      const environments = new Map<string, string>();
+      for (const name of [
+        ...(template.settings.environment ?? '').split(/\s+/).filter(Boolean),
+        ...extraEnvironments,
+      ]) {
+        const key = name.toLowerCase();
+        if (!environments.has(key)) environments.set(key, name);
+      }
+      Object.assign(settings, { environment: [...environments.values()].join(' ') });
+    }
     demoProjectFiles.set(
       `${projectPath}/project.ini`,
       `[${domain}]\n${Object.entries(settings)
@@ -1912,6 +1975,47 @@ export type StarterInstallProgress = {
 };
 export type StarterInstalled = { backupPath: string };
 export type StarterSetupInputs = Record<string, string>;
+
+export async function installProjectExample(
+  project: ProjectApplicationTarget,
+  onProgress: (progress: StarterInstallProgress) => void,
+  approvedModuleStarts: string[] = [],
+): Promise<void> {
+  if (isTauri()) {
+    const { Channel } = await import('@tauri-apps/api/core');
+    const channel = new Channel<StarterInstallProgress>();
+    channel.onmessage = onProgress;
+    return invoke('install_project_example', {
+      ...projectFileArgs(project),
+      onProgress: channel,
+      approvedModuleStarts,
+    });
+  }
+  const example = demoExampleInstallers.get(project.path);
+  if (!example || example.view.installed) throw new Error('err.installNotPrepared');
+  if (example.tool && !demoExampleTools.has(example.tool.executable))
+    throw new Error('err.installToolMissing');
+  onProgress({ phase: 'installing', output: '' });
+  for (const file of example.files) demoProjectFiles.set(`${project.path}/${file}`, '');
+  example.view = { ...example.view, installed: true };
+  await setProjectApplicationRunning(project, true);
+}
+
+export async function installProjectExampleTool(
+  project: ProjectApplicationTarget,
+  onProgress: (progress: StarterInstallProgress) => void,
+): Promise<void> {
+  if (isTauri()) {
+    const { Channel } = await import('@tauri-apps/api/core');
+    const channel = new Channel<StarterInstallProgress>();
+    channel.onmessage = onProgress;
+    return invoke('install_project_example_tool', { ...projectFileArgs(project), onProgress: channel });
+  }
+  const tool = demoExampleInstallers.get(project.path)?.tool;
+  if (!tool) throw new Error('err.installNotPrepared');
+  onProgress({ phase: 'installing', output: '' });
+  demoExampleTools.add(tool.executable);
+}
 
 export async function getProjectStarterModuleStatuses(
   project: Pick<OsPanelProject, 'domain' | 'path'>,

@@ -28,6 +28,8 @@ import {
   type GlobalProjectEngines,
   getGlobalProjectEngines,
   getProjectModuleOptions,
+  installProjectExample,
+  installProjectExampleTool,
   type OsPanelProject,
   openFileExternally,
   openInBrowser,
@@ -39,11 +41,13 @@ import {
   runProjectNodeAction,
   runProjectTask,
   runStarterNodeAction,
+  type StarterInstallProgress,
   saveProjectFile,
   saveProjectNodePackageManager,
   updateProjectComposerDependencies,
 } from '../../ospanel';
 import { displayProjectDomain, normalizeProjectDomain } from '../../projectDomain';
+import { modulesNeedingStart } from '../../projectModuleStatus';
 import { listProjectStarters } from '../../projectStarters';
 import { type ProjectTask, parseProjectTasks, renderProjectTasks, taskErrors } from '../../projectTasks';
 import { projectTemplate, type StarterManifest, starterText } from '../../projectTemplates';
@@ -163,6 +167,8 @@ export function ProjectWorkspace({
   const [fileRetry, setFileRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [installingApplication, setInstallingApplication] = useState(false);
+  const [exampleInstallOutput, setExampleInstallOutput] = useState('');
+  const [exampleInstallError, setExampleInstallError] = useState<unknown>(null);
   const [error, setError] = useState('');
   const [restartNeeded, setRestartNeeded] = useState(false);
   const [newDomain, setNewDomain] = useState('');
@@ -185,7 +191,14 @@ export function ProjectWorkspace({
       .catch(() => {});
   }, []);
   const nodeStarterId = doc?.nodeStarterId;
-  const application = useProjectApplication(doc?.hasPackageJson ? project : null);
+  const exampleInstaller = doc?.exampleInstaller;
+  const exampleModulesToStart = modulesNeedingStart(
+    options?.moduleStatuses,
+    doc?.database && doc.database.engine !== 'sqlite' ? [doc.database.engine] : [],
+  );
+  const application = useProjectApplication(
+    doc?.hasPackageJson || exampleInstaller?.installed ? project : null,
+  );
   const nodeStarter = nodeStarterId
     ? (starterManifests[nodeStarterId] ?? projectTemplate(nodeStarterId).starter?.manifest)
     : undefined;
@@ -212,6 +225,11 @@ export function ProjectWorkspace({
   const inFlightFiles = useRef(new Set<string>());
   const domains = useMemo(() => projectDomains(ini, project.domain), [ini, project.domain]);
   const values = domains.find((item) => item.domain === domain)?.values ?? {};
+  const installedWebRoot = domains.find((item) => item.domain === project.domain)?.values.web_root;
+  const exampleWebRootNeedsRepair =
+    exampleInstaller?.installed &&
+    !!exampleInstaller.previousWebRoot &&
+    installedWebRoot?.replace(/\//g, '\\').toLowerCase() === exampleInstaller.previousWebRoot.toLowerCase();
   const effectiveNode = (engine?: string) =>
     !engine || engine === 'auto' ? (globals?.nodeEngine ?? '') : engine;
   const workspaceNode = effectiveNode(values.node_engine);
@@ -297,6 +315,41 @@ export function ProjectWorkspace({
       if (current === request.current) setError(errorText(t, error, 'workspace.failed'));
     } finally {
       if (current === request.current) setBusy(false);
+    }
+  };
+  const runExampleInstaller = async (
+    operation: (onProgress: (progress: StarterInstallProgress) => void) => Promise<void>,
+    restart = false,
+  ) => {
+    if (!exampleInstaller || exampleInstaller.installed || locked || dirty) return;
+    setInstallingApplication(true);
+    setExampleInstallOutput('');
+    setExampleInstallError(null);
+    try {
+      await operation(({ output }) => {
+        if (output) setExampleInstallOutput((current) => (current + output).slice(-20000));
+      });
+      if (restart) setRestartNeeded(true);
+    } catch (error) {
+      setExampleInstallError(error);
+    } finally {
+      await load();
+      setInstallingApplication(false);
+    }
+  };
+  const repairExampleWebRoot = async () => {
+    if (!doc || !exampleInstaller || !exampleWebRootNeedsRepair || locked || dirty) return;
+    setBusy(true);
+    setExampleInstallError(null);
+    try {
+      const content = patchProjectIni(doc.content, project.domain, { web_root: exampleInstaller.webRoot });
+      await saveProjectFile(project, 'project.ini', doc.content, content);
+      setRestartNeeded(true);
+      await load();
+    } catch (error) {
+      setExampleInstallError(error);
+    } finally {
+      setBusy(false);
     }
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: callback/translator changes must not discard a draft
@@ -1048,6 +1101,90 @@ export function ProjectWorkspace({
                             <details>
                               <summary>{t('composerUpdate.output')}</summary>
                               <pre className="project-app-output">{composerUpdate.output}</pre>
+                            </details>
+                          )}
+                        </Panel>
+                      )}
+                      {exampleInstaller && (
+                        <Panel className="workspace-card workspace-project-actions">
+                          <h3>{starterText(exampleInstaller.title, lang)}</h3>
+                          <Actions className="workspace-actions">
+                            {exampleInstaller.tool && (
+                              <Button
+                                variant="secondary"
+                                type="button"
+                                className="secondary-button"
+                                disabled={locked || dirty}
+                                onClick={() =>
+                                  void runExampleInstaller((progress) =>
+                                    installProjectExampleTool(project, progress),
+                                  )
+                                }
+                              >
+                                {starterText(exampleInstaller.tool.button, lang)}
+                              </Button>
+                            )}
+                            {exampleWebRootNeedsRepair && (
+                              <Button
+                                variant="secondary"
+                                type="button"
+                                className="secondary-button"
+                                disabled={locked || dirty}
+                                onClick={() => void repairExampleWebRoot()}
+                              >
+                                {t('projectApplication.repairWebRoot')}
+                              </Button>
+                            )}
+                            {exampleInstaller.installed ? (
+                              <ProjectApplicationButton
+                                application={application}
+                                disabled={locked || iniDirty || !!exampleWebRootNeedsRepair}
+                              />
+                            ) : (
+                              <Button
+                                variant="primary"
+                                type="button"
+                                className="primary-button"
+                                disabled={locked || dirty || exampleInstaller.tool?.installed === false}
+                                onClick={() =>
+                                  void runExampleInstaller(
+                                    (progress) =>
+                                      installProjectExample(project, progress, exampleModulesToStart),
+                                    true,
+                                  )
+                                }
+                              >
+                                {exampleModulesToStart.length
+                                  ? t('projectModules.startAndInstall')
+                                  : starterText(exampleInstaller.button, lang)}
+                              </Button>
+                            )}
+                          </Actions>
+                          {!exampleInstaller.installed && exampleModulesToStart.length > 0 && (
+                            <NoticeText>
+                              {t('projectModules.startBeforeInstall', {
+                                modules: exampleModulesToStart.join(', '),
+                              })}
+                            </NoticeText>
+                          )}
+                          {installingApplication && (
+                            <NoticeText role="status">{t('common.loading')}</NoticeText>
+                          )}
+                          {exampleInstallError != null && (
+                            <NoticeText role="alert">
+                              {errorText(t, exampleInstallError, 'err.installFailed')}
+                            </NoticeText>
+                          )}
+                          {exampleInstaller.installed &&
+                            application.running &&
+                            !exampleWebRootNeedsRepair && (
+                              <NoticeText>{starterText(exampleInstaller.ready, lang)}</NoticeText>
+                            )}
+                          <ProjectApplicationNotice application={application} />
+                          {exampleInstallOutput && (
+                            <details open={installingApplication || exampleInstallError != null}>
+                              <summary>{t('projectApplication.output')}</summary>
+                              <pre className="project-app-output">{exampleInstallOutput}</pre>
                             </details>
                           )}
                         </Panel>

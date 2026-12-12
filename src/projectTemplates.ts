@@ -1,5 +1,43 @@
 export type ProjectTemplateId = string;
 export type StarterText = string | Record<string, string>;
+export const RUNTIME_ADDONS = ['go', 'rust'] as const;
+export type RuntimeAddon = (typeof RUNTIME_ADDONS)[number];
+export type StarterDatabase = {
+  enabled: boolean;
+  required?: boolean;
+  engines: string[];
+  defaultEngine: string;
+  sqliteHint?: StarterText;
+  missing?: StarterText;
+};
+export type ExampleTool = {
+  installButton: StarterText;
+  updateButton: StarterText;
+  recipe: string;
+  executable: string;
+  versionPrefix: string;
+};
+export type ExampleInstaller = {
+  title: StarterText;
+  button: StarterText;
+  ready: StarterText;
+  recipe: string;
+  directory: string;
+  executable: string;
+  webRoot: string;
+  previousWebRoot?: string;
+  healthPath?: string;
+  tool?: ExampleTool;
+  settings: Record<string, string>;
+};
+export type ScaffoldExample = {
+  id: string;
+  label: StarterText;
+  description?: StarterText;
+  nextStep?: StarterText;
+  database?: StarterDatabase;
+  installer?: ExampleInstaller;
+};
 export type StarterManifest = {
   schemaVersion: number;
   id: string;
@@ -11,15 +49,10 @@ export type StarterManifest = {
   php: boolean;
   node: boolean;
   inheritEngines?: boolean;
+  requiredAddons?: RuntimeAddon[];
+  examples?: ScaffoldExample[];
   readmePath: string | null;
-  database: {
-    enabled: boolean;
-    engines: string[];
-    defaultEngine: string;
-    // Starter-owned hints; the core falls back to neutral wording.
-    sqliteHint?: StarterText;
-    missing?: StarterText;
-  };
+  database: StarterDatabase;
   projectRoot: string;
   webRoot: string | null;
   settings: Record<string, string>;
@@ -176,6 +209,8 @@ export type ProjectTemplate = {
   files: { path: string; source: string }[];
   settings: Record<string, string>;
   starter?: ProjectStarterDocument;
+  exampleInstaller?: ExampleInstaller;
+  database?: StarterDatabase;
 };
 const builtinManifests = import.meta.glob<StarterManifest>(
   '../src-tauri/resources/builtin-starters/*/starter.json',
@@ -250,16 +285,25 @@ export const DEFAULT_STARTERS =
       )
     : [];
 export const BUILTIN_STARTERS = starterDocuments(builtinManifests, builtinAssets, true);
-export function starterTemplate(starter: ProjectStarterDocument): ProjectTemplate {
+export function starterTemplate(starter: ProjectStarterDocument, exampleId?: string): ProjectTemplate {
   const m = starter.manifest;
+  const index = m.examples?.findIndex((example) => example.id === exampleId) ?? -1;
+  const example = m.examples?.[Math.max(0, index)];
+  const filesPrefix = index > 0 ? `examples/${example?.id}/files/` : 'files/';
   return {
     ...m,
     starter,
+    description: example?.description ?? m.description,
+    nextStep: example?.nextStep ?? m.nextStep,
+    exampleInstaller: example?.installer,
+    database: example?.database ?? m.database,
+    webRoot: example?.installer ? `{base_dir}\\${example.installer.webRoot.replace(/\//g, '\\')}` : m.webRoot,
+    settings: { ...m.settings, ...example?.installer?.settings },
     files: [
       { path: '.osp/project.ini', source: 'ini' },
       ...Object.keys(starter.assets)
-        .filter((path) => path.startsWith('files/'))
-        .map((path) => ({ path: path.slice(6), source: path })),
+        .filter((path) => path.startsWith(filesPrefix))
+        .map((path) => ({ path: path.slice(filesPrefix.length), source: path })),
       ...['nginx', 'apache', 'caddy']
         .filter((engine) => `${engine}.conf` in starter.assets)
         .map((engine) => ({ path: `.osp/${engine}/{domain}.conf`, source: `${engine}.conf` })),
@@ -267,9 +311,19 @@ export function starterTemplate(starter: ProjectStarterDocument): ProjectTemplat
     ],
   };
 }
-export const BUILTIN_TEMPLATES = BUILTIN_STARTERS.map(starterTemplate);
+export const BUILTIN_TEMPLATES = BUILTIN_STARTERS.map((starter) => starterTemplate(starter));
 export const DEFAULT_TEMPLATE_ID = BUILTIN_TEMPLATES[0].id;
-export const PROJECT_TEMPLATES = [...BUILTIN_TEMPLATES, ...DEFAULT_STARTERS.map(starterTemplate)];
+export const PROJECT_TEMPLATES = [
+  ...BUILTIN_TEMPLATES,
+  ...DEFAULT_STARTERS.map((starter) => starterTemplate(starter)),
+];
+export function missingRuntimeAddon(
+  manifest: StarterManifest | undefined,
+  available: readonly RuntimeAddon[] = [],
+): RuntimeAddon | undefined {
+  return manifest?.requiredAddons?.find((addon) => !available.includes(addon));
+}
+
 export function starterPhpVersions(template: ProjectTemplate): string[] {
   const install = template.starter?.manifest.install;
   return install?.phpVersions?.length

@@ -1247,7 +1247,8 @@ mod tests {
             fs::create_dir_all(root.join("home")).unwrap();
             let root = fs::canonicalize(root).unwrap();
             let template = crate::project_templates::template(id).unwrap();
-            let files = template.files("site.test", "Nginx", "PHP-8.3", "", 3000, 9123, language).unwrap();
+            let files =
+                template.files("site.test", "Nginx", "PHP-8.3", "", 3000, 9123, language, None).unwrap();
             let project = template.create(&root.join("home"), "site.test", &files).unwrap();
             Self { root, project }
         }
@@ -1295,7 +1296,7 @@ mod tests {
         assert_eq!(alpine.packages, ["alpinejs"]);
         assert!(scaffold_template(scaffold, Some("--overwrite")).is_err());
         let root = Fixture::new("vite", "en");
-        let files = template.files("ui.test", "Nginx", "", "Node-24.0.0", 3000, 0, "en").unwrap();
+        let files = template.files("ui.test", "Nginx", "", "Node-24.0.0", 3000, 0, "en", None).unwrap();
         let project = template.create(&root.root.join("home"), "ui.test", &files).unwrap();
         let base_dir = project.to_str().unwrap();
         let pending = prepared(&root.root, "ui.test", base_dir, doc).unwrap();

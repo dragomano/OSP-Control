@@ -5,10 +5,10 @@
   "name": {
     "en": "PHP application",
     "ar": "تطبيق PHP",
-    "ru": "PHP-приложение",
-    "uk": "PHP-застосунок",
-    "be": "PHP-праграма",
-    "es": "Aplicación PHP"
+    "ru": "Приложение на PHP",
+    "uk": "Застосунок на PHP",
+    "be": "Праграма на PHP",
+    "es": "Aplicación en PHP"
   },
   "description": {
     "en": "A minimal PHP page in public/. Dependencies and private files can stay outside the public directory.",

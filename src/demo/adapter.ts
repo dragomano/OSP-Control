@@ -47,6 +47,7 @@ import {
   type SystemRuntimeId,
   type SystemRuntimeUpdate,
 } from '../ospanel';
+import type { RuntimeAddon } from '../projectTemplates';
 import { projectDomains } from '../projectWorkspace';
 import { demoText } from './localization';
 import { demoNodeReleases, getDemoNodeVersions, updateDemoNodeVersions } from './nodeVersions';
@@ -379,7 +380,7 @@ const demoGoReleases = ['1.26.2', '1.25.9'];
 let demoGo: GoVersions = { primary: '1.25.5', installed: ['1.25.5'], systemPrimary: false };
 
 export async function getGoVersions(): Promise<GoVersions> {
-  return demoGo;
+  return { ...demoGo, activeVersion: demoGo.systemPrimary ? demoSystem.go.version : demoGo.primary };
 }
 
 export async function getGoReleases(): Promise<string[]> {
@@ -504,7 +505,10 @@ export async function getProjectModuleOptions() {
     .filter((version) => version !== undefined)
     .map(nodeEngine)
     .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-  return { ...options, phpEngines, nodeEngines, moduleStatuses };
+  const runtimeAddons: RuntimeAddon[] = [];
+  if (demoGo.primary || demoGo.systemPrimary) runtimeAddons.push('go');
+  if (demoRust.installed.length || demoRust.systemPrimary) runtimeAddons.push('rust');
+  return { ...options, phpEngines, nodeEngines, moduleStatuses, runtimeAddons };
 }
 
 // Synthetic update data makes the complete release dialog reviewable without network or native writes.

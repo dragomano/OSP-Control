@@ -83,6 +83,7 @@ impl Template {
         port: u16,
         php_port: u16,
         language: &str,
+        database_engine: Option<&str>,
     ) -> Result<Vec<(String, String)>, CommandError> {
         let locale = StarterLocale::new(language)?;
         let mut ini = format!(
@@ -95,7 +96,12 @@ impl Template {
             ini.push_str(&format!("web_root          = {root}\r\n"));
         }
         for (key, value) in &self.settings {
-            ini.push_str(&format!("{key:<17} = {}\r\n", value.replace("{port}", &port.to_string())));
+            if key != "environment" {
+                ini.push_str(&format!("{key:<17} = {}\r\n", value.replace("{port}", &port.to_string())));
+            }
+        }
+        if let Some(environment) = self.project_environment(database_engine, port) {
+            ini.push_str(&format!("environment       = {environment}\r\n"));
         }
         starter_files(&self.starter, domain, php, php_port, port, &ini, &locale)
     }
@@ -283,6 +289,54 @@ mod tests {
     }
 
     #[test]
+    fn selects_a_declared_example_without_publishing_the_base_files() {
+        let mut template = template("rust").unwrap();
+        let doc = &mut template.starter;
+        doc.builtin = false;
+        doc.manifest.id = "example-app".into();
+        crate::project_starters::validate(doc).unwrap();
+        let install = doc.manifest.examples[1].installer.clone().unwrap();
+        assert!(doc.example_recipe(&install).is_some());
+        let tool = install.tool.as_ref().unwrap();
+        assert!(doc.example_tool_recipe(tool).is_some());
+        let mut modified = doc.clone();
+        modified.assets.insert(install.recipe, "Write-Output 'modified recipe'".into());
+        assert!(crate::project_starters::validate(&modified).is_err());
+        let mut modified = doc.clone();
+        modified.assets.insert(tool.recipe.clone(), "Write-Output 'modified recipe'".into());
+        assert!(crate::project_starters::validate(&modified).is_err());
+        assert!(doc.use_example(Some("missing")).is_err());
+        doc.use_example(Some("laravel")).unwrap();
+
+        let files = template.files("example.test", "auto", "auto", "auto", 3000, 0, "ru", None).unwrap();
+        let assets: std::collections::BTreeMap<_, _> = files.into_iter().collect();
+        assert!(assets[".osp/project.ini"].contains("environment       = Rust"));
+        assert!(assets[".gitignore"].contains("/application/.env"));
+        assert!(!assets.contains_key("README.md"));
+        assert!(!assets.contains_key("Cargo.toml"));
+    }
+
+    #[test]
+    fn renders_required_addons_for_an_editable_starter_alongside_other_environments() {
+        use crate::addon_environment::RuntimeAddon;
+
+        let mut template = template("empty").unwrap();
+        let doc = &mut template.starter;
+        doc.builtin = false;
+        doc.manifest.id = "example-backend".into();
+        doc.manifest.required_addons = [RuntimeAddon::Go, RuntimeAddon::Rust].into();
+        doc.manifest.settings.insert("environment".into(), "System Go".into());
+        crate::project_starters::validate(doc).unwrap();
+
+        let files = template
+            .files("example.test", "auto", "auto", "auto", 3000, 0, "en", Some("PostgreSQL-17"))
+            .unwrap();
+        let ini = &files[0].1;
+        assert_eq!(ini.matches("environment").count(), 1);
+        assert!(ini.contains("environment       = System Go Rust PostgreSQL-17\r\n"));
+    }
+
+    #[test]
     fn renders_every_bundled_file_with_crlf_and_no_unresolved_markers() {
         for language in crate::project_starter_locale::LANGUAGES {
             for id in [
@@ -296,12 +350,14 @@ mod tests {
                 "yii3",
                 "bitrix",
                 "node",
+                "rust",
+                "go",
                 "vitepress",
                 "vite",
             ] {
                 let template = template(id).unwrap();
                 let files = template
-                    .files("example.test", "Nginx", "PHP-8.3", "Node-24", 4321, 9123, language)
+                    .files("example.test", "Nginx", "PHP-8.3", "Node-24", 4321, 9123, language, None)
                     .unwrap();
                 let home = Home::new();
                 let created = template.create(&home.0, "example.test", &files).unwrap();
@@ -378,7 +434,7 @@ mod tests {
             crate::project_starters::Text::Plain("<hello> __DOMAIN__".into()),
         );
         template.starter.assets.insert("files/index.html".into(), "<p>__GREETING_HTML__</p>".into());
-        let files = template.files("example.test", "auto", "auto", "auto", 3000, 0, "en").unwrap();
+        let files = template.files("example.test", "auto", "auto", "auto", 3000, 0, "en", None).unwrap();
         assert!(template.inherit_engines);
         assert!(files[0].1.contains("project_root      = {base_dir}"));
         assert_eq!(files[1], ("index.html".into(), "<p>&lt;hello&gt; __DOMAIN__</p>".into()));
@@ -396,7 +452,7 @@ mod tests {
             ("es", Some("es")),
         ] {
             let files =
-                template.files("example.test", "Nginx", "", "Node-24.0.0", 4321, 0, language).unwrap();
+                template.files("example.test", "Nginx", "", "Node-24.0.0", 4321, 0, language, None).unwrap();
             let home = Home::new();
             let project = template.create(&home.0, "example.test", &files).unwrap();
             assert_eq!(crate::project_tasks::node_tools_for_project(&project).unwrap().0, "vitepress");
@@ -430,8 +486,10 @@ mod tests {
     fn framework_server_configs_preserve_handlers_and_panel_placeholders() {
         for id in ["laravel", "wordpress"] {
             for domain in ["example.test", "other.test"] {
-                let files =
-                    template(id).unwrap().files(domain, "Nginx", "PHP-8.3", "", 3000, 9123, "en").unwrap();
+                let files = template(id)
+                    .unwrap()
+                    .files(domain, "Nginx", "PHP-8.3", "", 3000, 9123, "en", None)
+                    .unwrap();
                 let home = Home::new();
                 let created = template(id).unwrap().create(&home.0, domain, &files).unwrap();
                 let config = |engine: &str| {
@@ -506,7 +564,7 @@ mod tests {
         ] {
             let files = template("static")
                 .unwrap()
-                .files("site.test", "Nginx", "", "", 3000, 9123, language)
+                .files("site.test", "Nginx", "", "", 3000, 9123, language, None)
                 .unwrap();
             let file = |name: &str| &files.iter().find(|(path, _)| path == name).unwrap().1;
             assert!(file("README.md").starts_with(heading));

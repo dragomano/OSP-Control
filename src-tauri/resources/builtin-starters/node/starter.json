@@ -5,10 +5,10 @@
   "name": {
     "en": "Node.js application",
     "ar": "تطبيق Node.js",
-    "ru": "Node.js-приложение",
-    "uk": "Node.js-застосунок",
-    "be": "Node.js-праграма",
-    "es": "Aplicación Node.js"
+    "ru": "Приложение на Node.js",
+    "uk": "Застосунок на Node.js",
+    "be": "Праграма на Node.js",
+    "es": "Aplicación en Node.js"
   },
   "description": {
     "en": "A server using Node.js built-ins, HTTP proxy settings and a disabled one-time startup task. No npm dependencies.",
@@ -30,10 +30,10 @@
     "NODE_READY_JSON": {
       "en": "Local Node.js application is running.",
       "ar": "تطبيق Node.js المحلي قيد التشغيل.",
-      "ru": "Локальное Node.js-приложение работает.",
-      "uk": "Локальний Node.js-застосунок працює.",
-      "be": "Лакальная Node.js-праграма працуе.",
-      "es": "La aplicación Node.js local está funcionando."
+      "ru": "Локальное приложение на Node.js работает.",
+      "uk": "Локальний застосунок на Node.js працює.",
+      "be": "Лакальная праграма на Node.js працуе.",
+      "es": "La aplicación local en Node.js está funcionando."
     },
     "NODE_LISTENING_JSON": {
       "en": "Listening on {url}",

@@ -1,9 +1,16 @@
 import type { NodePackageManager } from './nodePackageManagers';
 import { displayProjectDomain, normalizeProjectDomain } from './projectDomain';
+import type { ExampleInstaller } from './projectTemplates';
 
 export const PROJECT_ENGINES_UPDATED_EVENT = 'osp-project-engines-updated';
 
 export type WorkspaceDatabase = { engine: string; name: string };
+export type WorkspaceExampleInstaller = Pick<ExampleInstaller, 'title' | 'button' | 'ready'> & {
+  installed: boolean;
+  webRoot: string;
+  previousWebRoot?: string | null;
+  tool?: { button: ExampleInstaller['button']; installed: boolean } | null;
+};
 
 export type ProjectWorkspace = {
   baseDir: string;
@@ -14,6 +21,7 @@ export type ProjectWorkspace = {
   readme?: string | null;
   // Installer marker states by starter ID.
   installers?: Record<string, 'pending' | 'installed' | null>;
+  exampleInstaller?: WorkspaceExampleInstaller | null;
   database?: WorkspaceDatabase | null;
   siteUrl?: string | null;
   nodeStarterId?: string | null;

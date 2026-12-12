@@ -1,4 +1,4 @@
-# Aplicación PHP local
+# Aplicación local en PHP
 
 1. Reinicia OSPanel para que detecte __DOMAIN__.
 2. Activa los módulos HTTP y PHP seleccionados.

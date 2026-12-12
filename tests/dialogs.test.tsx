@@ -13,6 +13,8 @@ import { selectOption } from './selectOption';
 
 const mocks = vi.hoisted(() => ({
   getProjectModuleOptions: vi.fn(),
+  getGoVersions: vi.fn(),
+  getRustAddon: vi.fn(),
   createProject: vi.fn(),
   cancelDockerImport: vi.fn(),
   importDockerProject: vi.fn(),
@@ -92,6 +94,8 @@ const MODULES_FAILED = 'Failed to save module versions for the project';
 
 beforeEach(() => {
   mocks.getProjectModuleOptions.mockReset();
+  mocks.getGoVersions.mockReset();
+  mocks.getRustAddon.mockReset();
   mocks.createProject.mockReset();
   mocks.cancelDockerImport.mockReset();
   mocks.importDockerProject.mockReset();
@@ -185,6 +189,108 @@ describe('CreateProjectDialog', () => {
     );
     return { notify, onCreated, onRestartPanel, onClose };
   };
+
+  it.each([
+    { runtimeAddons: [], visible: [], hidden: ['Go application', 'Rust application'] },
+    { runtimeAddons: ['go'], visible: ['Go application'], hidden: ['Rust application'] },
+    { runtimeAddons: ['rust'], visible: ['Rust application'], hidden: ['Go application'] },
+    { runtimeAddons: ['go', 'rust'], visible: ['Go application', 'Rust application'], hidden: [] },
+  ])(
+    'offers only starters with configured runtime add-ons ($runtimeAddons)',
+    async ({ runtimeAddons, visible, hidden }) => {
+      mocks.getProjectModuleOptions.mockResolvedValue({ ...moduleOptions, runtimeAddons });
+      renderDialog();
+      const menu = within(await screen.findByRole('combobox', { name: 'Project template' }));
+      expect(menu.getByRole('option', { name: 'Empty project' })).toBeInTheDocument();
+      for (const name of visible) expect(menu.getByRole('option', { name })).toBeInTheDocument();
+      for (const name of hidden) expect(menu.queryByRole('option', { name })).not.toBeInTheDocument();
+    },
+  );
+
+  it('offers the default Rust or Go version in place of the PHP choice', async () => {
+    mocks.getProjectModuleOptions.mockResolvedValue({ ...moduleOptions, runtimeAddons: ['rust', 'go'] });
+    mocks.getRustAddon.mockResolvedValue({
+      primary: 'stable-x86_64-pc-windows-msvc',
+      toolchainVersions: { 'stable-x86_64-pc-windows-msvc': '1.98.0' },
+      systemPrimary: true,
+      system: { version: '1.99.0' },
+    });
+    mocks.getGoVersions.mockResolvedValue({
+      primary: '1.26.0',
+      activeVersion: '1.27.0',
+      systemPrimary: true,
+    });
+    mocks.createProject.mockResolvedValue(createdProject);
+    renderDialog();
+    const domain = await screen.findByLabelText('Domain name');
+    pickMenu('Project template', 'Rust application');
+    const rust = screen.getByRole('combobox', { name: 'Rust version' });
+    expect(rust).toBeEnabled();
+    await within(rust).findByRole('option', { name: 'Default (1.99.0)', selected: true });
+    expect(within(rust).getAllByRole('option')).toHaveLength(1);
+    expect(screen.queryByRole('combobox', { name: 'PHP version' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Node.js version' })).toBeEnabled();
+
+    pickMenu('Project template', 'Go application');
+    const go = screen.getByRole('combobox', { name: 'Go version' });
+    expect(go).toBeEnabled();
+    await within(go).findByRole('option', { name: 'Default (1.27.0)', selected: true });
+    expect(within(go).getAllByRole('option')).toHaveLength(1);
+    expect(screen.queryByRole('combobox', { name: 'Rust version' })).not.toBeInTheDocument();
+
+    fireEvent.change(domain, { target: { value: 'shop.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    await waitFor(() =>
+      expect(mocks.createProject).toHaveBeenCalledWith(
+        expect.objectContaining({ template: 'go', example: 'app', phpEngine: undefined }),
+      ),
+    );
+  });
+
+  it('creates the selected Laravel example and resets the choice when switching starters', async () => {
+    mocks.getProjectModuleOptions.mockResolvedValue({
+      ...moduleOptions,
+      runtimeAddons: ['go', 'rust'],
+      databaseEngines: ['MySQL-8.4', 'MariaDB-11.8', 'PostgreSQL-17'],
+    });
+    mocks.getGoVersions.mockResolvedValue({ activeVersion: '1.27.0' });
+    mocks.getRustAddon.mockResolvedValue({
+      primary: null,
+      systemPrimary: true,
+      system: { version: '1.99.0' },
+    });
+    mocks.createProject.mockResolvedValue(createdProject);
+    renderDialog();
+    const domain = await screen.findByLabelText('Domain name');
+    pickMenu('Project template', 'Rust application');
+    expect(screen.queryByRole('combobox', { name: 'Database engine' })).not.toBeInTheDocument();
+    pickMenu('Example', 'Laravel setup example');
+    expect(screen.getByText(/Creates a Laravel application with the selected database/)).toBeInTheDocument();
+    const database = screen.getByRole('combobox', { name: 'Database engine' });
+    expect(database).toHaveValue('sqlite');
+    expect(
+      within(database)
+        .getAllByRole('option')
+        .map((option) => (option as HTMLOptionElement).value),
+    ).toEqual(['sqlite', 'MySQL-8.4', 'MariaDB-11.8', 'PostgreSQL-17']);
+    fireEvent.change(database, { target: { value: 'PostgreSQL-17' } });
+    pickMenu('Project template', 'Go application');
+    expect(screen.getByRole('combobox', { name: 'Example' })).toHaveValue('app');
+    expect(screen.queryByRole('combobox', { name: 'Database engine' })).not.toBeInTheDocument();
+    pickMenu('Example', 'Laravel setup example');
+    expect(screen.getByRole('combobox', { name: 'Database engine' })).toHaveValue('sqlite');
+    fireEvent.change(domain, { target: { value: 'shop.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    await waitFor(() =>
+      expect(mocks.createProject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          template: 'go',
+          example: 'laravel',
+          database: { engine: 'sqlite', name: 'shop_test', username: '', password: '' },
+        }),
+      ),
+    );
+  });
 
   it.each(['entered', 'selected'])(
     'automatically previews a Compose file with the %s path',

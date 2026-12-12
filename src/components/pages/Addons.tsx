@@ -83,6 +83,7 @@ export function Addons({
   const go = useGoVersions(isGo, Boolean(blocked || node.working || system.working), notify, async () => {
     await loadInventory();
     await system.reload();
+    window.dispatchEvent(new Event(PROJECT_ENGINES_UPDATED_EVENT));
     onPanelChange?.();
   });
   const rust = useRustAddon(
@@ -91,6 +92,7 @@ export function Addons({
     notify,
     async () => {
       await loadInventory();
+      window.dispatchEvent(new Event(PROJECT_ENGINES_UPDATED_EVENT));
       onPanelChange?.();
     },
   );

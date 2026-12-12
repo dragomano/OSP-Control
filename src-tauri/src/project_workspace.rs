@@ -29,6 +29,7 @@ pub(crate) struct ProjectWorkspace {
     application_files: Vec<String>,
     readme: Option<String>,
     installers: BTreeMap<String, String>,
+    example_installer: Option<crate::example_install::View>,
     database: Option<WorkspaceDatabase>,
     site_url: Option<String>,
     node_starter_id: Option<String>,
@@ -493,7 +494,8 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
             Some((document.manifest.id, state))
         })
         .collect();
-    let database = has_setup
+    let example_installer = crate::example_install::view(&dir);
+    let database = (has_setup || example_installer.is_some())
         .then(|| crate::project_database::read(&dir).ok().flatten())
         .flatten()
         .filter(|database| database.engine != "none")
@@ -513,6 +515,7 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
             .into_iter()
             .find(|file| application_path(&dir, file).is_ok_and(|path| path.is_file())),
         installers,
+        example_installer,
         database,
         site_url,
         node_starter_id: node_dir

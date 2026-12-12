@@ -2,6 +2,8 @@
 
 ![Stack](https://skillicons.dev/icons?i=tauri,rust,react,ts,vite)
 
+![Downloads](https://img.shields.io/github/downloads/dragomano/osp-control/total)
+
 **English** · [Русский](README.ru.md)
 
 OSP Control is an unofficial Windows desktop companion for OSPanel 6. It brings projects, modules, configurations, logs and backups together in one window.

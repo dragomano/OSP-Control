@@ -32,6 +32,15 @@ pub(crate) fn valid_name(name: &str) -> bool {
             .enumerate()
             .all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit()))
 }
+pub(crate) fn family(engine: &str) -> Option<&'static str> {
+    match engine {
+        "sqlite" => Some("sqlite"),
+        engine if engine.starts_with("MySQL-") => Some("mysql"),
+        engine if engine.starts_with("MariaDB-") => Some("mariadb"),
+        engine if engine.starts_with("PostgreSQL-") => Some("postgresql"),
+        _ => None,
+    }
+}
 pub(crate) fn engines(root: &Path) -> Vec<String> {
     let mut result = Vec::new();
     let Ok(modules) = child(root, "modules") else { return result };
@@ -52,16 +61,11 @@ pub(crate) fn engines(root: &Path) -> Vec<String> {
     result
 }
 pub(crate) fn validate(db: &Database, families: &[&str], available: &[String]) -> Result<(), CommandError> {
-    let family_allowed = |engine: &str| {
-        engine.starts_with("MySQL-") && families.contains(&"mysql")
-            || engine.starts_with("MariaDB-") && families.contains(&"mariadb")
-            || engine.starts_with("PostgreSQL-") && families.contains(&"postgresql")
-    };
+    let family_allowed = family(&db.engine).is_some_and(|family| families.contains(&family));
     if db.created
         || db.profile.is_some()
         || !(db.engine == "none"
-            || (db.engine == "sqlite" && families.contains(&"sqlite"))
-            || (available.contains(&db.engine) && family_allowed(&db.engine)))
+            || family_allowed && (db.engine == "sqlite" || available.contains(&db.engine)))
         || (db.engine != "none" && !valid_name(&db.name))
         || db.username.len() > 128
         || db.password.len() > 1024
@@ -72,6 +76,19 @@ pub(crate) fn validate(db: &Database, families: &[&str], available: &[String]) -
         return Err(error("err.projectDatabaseInvalid"));
     }
     Ok(())
+}
+
+impl Database {
+    pub(crate) fn sqlite(name: &str) -> Self {
+        Self {
+            engine: "sqlite".into(),
+            name: name.into(),
+            username: String::new(),
+            password: String::new(),
+            created: false,
+            profile: None,
+        }
+    }
 }
 pub(crate) fn files(db: &Database) -> Result<Vec<(String, String)>, CommandError> {
     Ok(vec![

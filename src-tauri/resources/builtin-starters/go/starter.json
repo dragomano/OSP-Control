@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 1,
+  "id": "go",
+  "order": 80,
+  "name": {
+    "en": "Go application",
+    "ar": "تطبيق Go",
+    "ru": "Приложение на Go",
+    "uk": "Застосунок на Go",
+    "be": "Праграма на Go",
+    "es": "Aplicación en Go"
+  },
+  "description": {
+    "en": "A minimal console application that uses the configured OSPanel Go add-on.",
+    "ar": "تطبيق طرفية بسيط يستخدم إضافة Go المضبوطة في OSPanel.",
+    "ru": "Минимальное консольное приложение со средой аддона Go, настроенной в OSPanel.",
+    "uk": "Мінімальний консольний застосунок із середовищем доповнення Go, налаштованим в OSPanel.",
+    "be": "Мінімальная кансольная праграма з асяроддзем дапаўнення Go, наладжаным у OSPanel.",
+    "es": "Una aplicación de consola mínima que usa el complemento Go configurado en OSPanel."
+  },
+  "nextStep": {
+    "en": "Restart OSPanel, open the project console and run go run .",
+    "ar": "أعد تشغيل OSPanel، ثم افتح طرفية المشروع ونفّذ الأمر go run .",
+    "ru": "Перезапустите OSPanel, откройте консоль проекта и выполните команду go run .",
+    "uk": "Перезапустіть OSPanel, відкрийте консоль проєкту й виконайте команду go run .",
+    "be": "Перазапусціце OSPanel, адкрыйце кансоль праекта і выканайце каманду go run .",
+    "es": "Reinicia OSPanel, abre la consola del proyecto y ejecuta go run ."
+  },
+  "messages": {
+    "PROJECT_READY_JSON": {
+      "en": "Hello from Go!",
+      "ar": "مرحبًا من Go!",
+      "ru": "Привет из Go!",
+      "uk": "Привіт із Go!",
+      "be": "Вітанне з Go!",
+      "es": "¡Hola desde Go!"
+    }
+  },
+  "httpPreference": "any",
+  "php": false,
+  "node": false,
+  "inheritEngines": true,
+  "requiredAddons": [
+    "go"
+  ],
+  "readmePath": "README.md",
+  "database": {
+    "enabled": false,
+    "engines": [],
+    "defaultEngine": "none"
+  },
+  "projectRoot": "{base_dir}",
+  "webRoot": null,
+  "settings": {},
+  "directories": [],
+  "examples": [
+    {
+      "id": "app",
+      "label": {
+        "en": "Application example",
+        "ru": "Пример приложения",
+        "be": "Прыклад праграмы",
+        "es": "Aplicación de ejemplo",
+        "uk": "Приклад застосунку",
+        "ar": "تطبيق تجريبي"
+      }
+    },
+    {
+      "id": "laravel",
+      "label": {
+        "en": "Laravel setup example",
+        "ru": "Пример с установкой Laravel",
+        "be": "Прыклад з усталяваннем Laravel",
+        "es": "Ejemplo de instalación de Laravel",
+        "uk": "Приклад зі встановленням Laravel",
+        "ar": "مثال على تثبيت Laravel"
+      },
+      "description": {
+        "en": "Creates a Laravel application with the selected database and serves it through the project domain.",
+        "ru": "Создаёт приложение Laravel с выбранной базой данных и запускает его на домене проекта.",
+        "uk": "Створює застосунок Laravel з вибраною базою даних і запускає його на домені проєкту.",
+        "be": "Стварае праграму Laravel з выбранай базай даных і запускае яе на дамене праекта.",
+        "es": "Crea una aplicación Laravel con la base de datos seleccionada y la sirve en el dominio del proyecto.",
+        "ar": "ينشئ تطبيق Laravel بقاعدة البيانات المختارة ويشغّله على نطاق المشروع."
+      },
+      "nextStep": {
+        "en": "Open the project workspace and select Install Laravel.",
+        "ru": "Откройте настройки проекта и нажмите «Установить Laravel».",
+        "be": "Адкрыйце налады праекта і націсніце «Усталяваць Laravel».",
+        "es": "Abre la configuración del proyecto y selecciona Instalar Laravel.",
+        "uk": "Відкрийте налаштування проєкту та натисніть «Встановити Laravel».",
+        "ar": "افتح إعدادات المشروع واختر تثبيت Laravel."
+      },
+      "installer": {
+        "title": {
+          "en": "Install Laravel",
+          "ru": "Установка Laravel",
+          "uk": "Встановлення Laravel",
+          "be": "Усталяванне Laravel",
+          "es": "Instalar Laravel",
+          "ar": "تثبيت Laravel"
+        },
+        "button": {
+          "en": "Install Laravel",
+          "ru": "Установить Laravel",
+          "be": "Усталяваць Laravel",
+          "es": "Instalar Laravel",
+          "uk": "Встановити Laravel",
+          "ar": "تثبيت Laravel"
+        },
+        "ready": {
+          "en": "Laravel is installed. Open the project domain to view the application.",
+          "ru": "Laravel установлен. Откройте домен проекта, чтобы увидеть приложение.",
+          "be": "Laravel усталяваны. Адкрыйце дамен праекта, каб паглядзець праграму.",
+          "es": "Laravel está instalado. Abre el dominio del proyecto para ver la aplicación.",
+          "uk": "Laravel встановлено. Відкрийте домен проєкту, щоб переглянути застосунок.",
+          "ar": "تم تثبيت Laravel. افتح نطاق المشروع لعرض التطبيق."
+        },
+        "recipe": "examples/laravel/install.ps1",
+        "directory": "application",
+        "executable": "application.exe",
+        "webRoot": "application/public",
+        "settings": {
+          "backend_enabled": "on",
+          "backend_ip": "127.0.0.1",
+          "backend_port": "{port}",
+          "app_start_command": "cd /d \"{base_dir}\\application\" && application.exe"
+        },
+        "previousWebRoot": "public",
+        "healthPath": "/up",
+        "tool": {
+          "installButton": {
+            "en": "Install Laravel CLI",
+            "ar": "تثبيت Laravel CLI",
+            "ru": "Установить Laravel CLI",
+            "uk": "Встановити Laravel CLI",
+            "be": "Усталяваць Laravel CLI",
+            "es": "Instalar Laravel CLI"
+          },
+          "updateButton": {
+            "en": "Update Laravel CLI",
+            "ar": "تحديث Laravel CLI",
+            "ru": "Обновить Laravel CLI",
+            "uk": "Оновити Laravel CLI",
+            "be": "Абнавіць Laravel CLI",
+            "es": "Actualizar Laravel CLI"
+          },
+          "recipe": "examples/laravel/tool.ps1",
+          "executable": ".laravel/bin/laravel.exe",
+          "versionPrefix": "Laravel CLI "
+        }
+      },
+      "database": {
+        "enabled": true,
+        "required": true,
+        "engines": [
+          "sqlite",
+          "postgresql",
+          "mysql",
+          "mariadb"
+        ],
+        "defaultEngine": "sqlite",
+        "sqliteHint": "application/storage/{name}.sqlite"
+      }
+    }
+  ],
+  "applicationFiles": [
+    "go.mod",
+    "application/go.mod",
+    "application/.env",
+    "application/.env.example"
+  ]
+}

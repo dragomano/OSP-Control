@@ -14,6 +14,7 @@ mod db;
 mod db_profile_backup;
 mod documentation;
 mod error;
+mod example_install;
 mod go_versions;
 mod hosts;
 mod locales;
@@ -426,6 +427,8 @@ fn main() {
             project_starters::open_project_starters_folder,
             starter_install::project_starter_module_statuses,
             starter_install::install_project_starter,
+            example_install::install_project_example,
+            example_install::install_project_example_tool,
             projects::delete_project,
             projects::project_database_for_deletion,
             projects::rename_project,
