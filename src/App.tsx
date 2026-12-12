@@ -204,11 +204,16 @@ export type AppView = {
 export type SavedMainView = { page: Page; settingsTab: SettingsTab; projectEdits: SavedProjectEdits };
 export type AppProps = {
   initialPage?: Page;
+  initialLocale?: {
+    lang: string;
+    locales?: LocaleInfo[];
+    loaded: Awaited<ReturnType<typeof loadLocaleDict>>;
+  };
   restoredView?: SavedMainView;
   ViewSync?: ComponentType<{ state: AppView }>;
 };
 
-function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
+function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }: AppProps) {
   const [page, setPage] = useState<Page>(restoredView?.page ?? initialPage);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState<{ id: string }>();
@@ -279,15 +284,16 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
   const [font, setFont] = useState(() => settingsStorage.getItem('ospanel.font') ?? 'dm-sans');
   const [codeFont, setCodeFont] = useState(() => settingsStorage.getItem(CODE_FONT_KEY) ?? '');
   const [scale, setScale] = useState(() => Number(settingsStorage.getItem('ospanel.scale') ?? 100));
-  const [lang, setLang] = useState(() => initialLang());
+  const [lang, setLang] = useState(() => initialLocale?.lang ?? initialLang());
   const documentationUrl = documentationUrlFor(lang);
   // The current language code for async checks (refreshLocales) that need the
   // current selection without crossing callback dependencies.
   const langRef = useRef(lang);
 
-  const [{ dict, dir }, setLocale] = useState(() => embeddedLocale(lang));
-  const [locales, setLocales] = useState<LocaleInfo[]>(() =>
-    EMBEDDED_LANGS.map((code) => ({ code, name: langDisplayName(code) })),
+  const startupDict = useRef(initialLocale?.loaded);
+  const [{ dict, dir }, setLocale] = useState(() => initialLocale?.loaded ?? embeddedLocale(lang));
+  const [locales, setLocales] = useState<LocaleInfo[]>(
+    () => initialLocale?.locales ?? EMBEDDED_LANGS.map((code) => ({ code, name: langDisplayName(code) })),
   );
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(restoredView?.settingsTab ?? 'general');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
@@ -781,6 +787,7 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
   const changeLang = useCallback((code: string) => {
     if (langRef.current !== code) {
       langRef.current = code;
+      startupDict.current = undefined;
       localeDictRequestRef.current++;
       setLang(code);
     }
@@ -843,10 +850,11 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
       const request = ++localeDictRequestRef.current;
 
       try {
-        const { dict: next, dir, fileUsed, broken } = await loadLocaleDict(lang);
+        const loaded = await (startupDict.current ?? loadLocaleDict(lang));
 
         if (request !== localeDictRequestRef.current) return;
-        setLocale({ dict: next, dir });
+        const { dict: next, fileUsed, broken } = loaded;
+        setLocale(loaded);
         if (broken) {
           notify(makeTranslator(next, embeddedDict(BASE_LANG))('settings.toastLocaleBroken'));
         } else if (fileUsed) {
@@ -859,8 +867,8 @@ function App({ initialPage = 'overview', restoredView, ViewSync }: AppProps) {
   }, [lang, notify, reportLocaleIssues]);
 
   useEffect(() => {
-    void refreshLocales();
-  }, [refreshLocales]);
+    if (!initialLocale?.locales) void refreshLocales();
+  }, [initialLocale?.locales, refreshLocales]);
 
   useEffect(() => {
     const onFocus = () => {

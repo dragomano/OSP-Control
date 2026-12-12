@@ -7,13 +7,12 @@ import { applyColorTheme, colorThemeId, colorThemeIsLight } from '../colorThemes
 import {
   applyDocumentLocale,
   BASE_LANG,
-  EMBEDDED_LANGS,
   embeddedDict,
   embeddedLocale,
   errorText,
   loadLocaleDict,
+  loadLocaleSelection,
   makeTranslator,
-  preferredLang,
 } from '../i18n';
 import type { OsPanelMenuDocument } from '../menu';
 import {
@@ -70,47 +69,56 @@ async function command<T>(name: string, args?: Record<string, unknown>): Promise
 
 const requestState = () => emitTo('main', TRAY_REQUEST, { type: 'refresh' } satisfies TrayRequest);
 type TrayContext = { mainAvailable: boolean; savedView: SavedMainView | null };
+type StandaloneSource = { context: TrayContext; customPath: string | null };
+type ProgramMenu = { path: string | null; document?: OsPanelMenuDocument; error?: unknown };
 
-async function readStandaloneState(context: TrayContext): Promise<TrayAppState> {
-  await initializeSettings();
-  const snapshot = await discoverOsPanel();
+async function readStandaloneAppearance(): Promise<TrayAppState['appearance']> {
+  const { lang } = await loadLocaleSelection(settingsStorage.getItem('ospanel.lang'));
   const colorTheme = colorThemeId(settingsStorage.getItem('ospanel.colorTheme'));
   const theme = settingsStorage.getItem('ospanel.theme');
   return {
-    ...initialTrayState,
+    lang,
+    colorTheme,
+    light: colorThemeIsLight(
+      colorTheme,
+      theme === 'light' || theme === 'dark' ? theme : 'system',
+      initialTrayState.appearance.light,
+    ),
+    accent: settingsStorage.getItem('ospanel.accent') ?? 'blue',
+    font: settingsStorage.getItem('ospanel.font') ?? 'dm-sans',
+  };
+}
+
+async function readStandaloneState(
+  context: TrayContext,
+): Promise<Pick<TrayAppState, 'panel' | 'services' | 'projects' | 'installation'>> {
+  const snapshot = await discoverOsPanel();
+  return {
     panel: !snapshot.detected ? 'notFound' : snapshot.panelRunning ? 'online' : 'offline',
     services: snapshot.services,
     projects: snapshot.projects
       ? mergePanelProjects(snapshot.projects, projectEdits(context.savedView?.projectEdits))
       : [],
     installation: snapshot.path,
-    appearance: {
-      lang: settingsStorage.getItem('ospanel.lang') ?? preferredLang(EMBEDDED_LANGS) ?? BASE_LANG,
-      colorTheme,
-      light: colorThemeIsLight(
-        colorTheme,
-        theme === 'light' || theme === 'dark' ? theme : 'system',
-        initialTrayState.appearance.light,
-      ),
-      accent: settingsStorage.getItem('ospanel.accent') ?? 'blue',
-      font: settingsStorage.getItem('ospanel.font') ?? 'dm-sans',
-    },
   };
 }
 
 export function DesktopTray() {
-  const [state, setState] = useState(initialTrayState);
+  const [state, setState] = useState<TrayAppState>();
+  const [standaloneSource, setStandaloneSource] = useState<StandaloneSource>();
   const [session, setSession] = useState(0);
-  const [menu, setMenu] = useState<OsPanelMenuDocument>();
-  const [menuFailure, setMenuFailure] = useState<unknown>();
+  const [programMenu, setProgramMenu] = useState<ProgramMenu>();
   const [locale, setLocale] = useState<ReturnType<typeof embeddedLocale> & { lang: string }>();
   const [running, setRunning] = useState(false);
   const actionInFlight = useRef(false);
   const context = useRef<TrayContext | null>(null);
   const requests = useRef(new Map<string, (result: TrayResult) => void>());
-  const { appearance, installation } = state;
-  const { dict, dir } = locale?.lang === appearance.lang ? locale : embeddedLocale(appearance.lang);
-  const t = makeTranslator(dict, embeddedDict(BASE_LANG));
+  const { appearance } = state ?? initialTrayState;
+  const programPath = standaloneSource ? standaloneSource.customPath : (state?.installation ?? undefined);
+  const currentMenu = programMenu?.path === programPath ? programMenu : undefined;
+  const lang = state?.appearance.lang;
+  const localized = locale?.lang === lang ? locale : undefined;
+  const dir = localized?.dir;
   useWindowIdle(true, () => (actionInFlight.current ? undefined : null));
 
   useLayoutEffect(() => {
@@ -118,7 +126,9 @@ export function DesktopTray() {
     applyColorTheme(appearance.colorTheme, appearance.light, appearance.accent);
     applyFont(appearance.font);
   }, [appearance]);
-  useLayoutEffect(() => applyDocumentLocale(appearance.lang, dir), [appearance.lang, dir]);
+  useLayoutEffect(() => {
+    if (lang && dir) applyDocumentLocale(lang, dir);
+  }, [lang, dir]);
 
   useEffect(() => {
     const webview = getCurrentWebviewWindow();
@@ -127,21 +137,31 @@ export function DesktopTray() {
     let received = false;
     let interval: number | undefined;
     let refreshId = 0;
-    const refresh = async () => {
+    const refresh = async (canRequestMain = true) => {
       const id = ++refreshId;
-      const source = await command<TrayContext>('tray_context');
+      const source = await command<TrayContext | null>('tray_context').catch(() => null);
       if (!active || id !== refreshId) return;
       context.current = source;
-      if (source.mainAvailable) {
+      if (source?.mainAvailable && canRequestMain) {
         await requestState();
-        if (!received && interval === undefined) {
+        if (active && id === refreshId && !received && interval === undefined) {
           interval = window.setInterval(() => void requestState().catch(() => {}), 900);
         }
       } else {
         window.clearInterval(interval);
         interval = undefined;
-        const standalone = await trackWindowOperation(() => readStandaloneState(source));
-        if (active && id === refreshId) setState(standalone);
+        await trackWindowOperation(async () => {
+          await initializeSettings();
+          if (!active || id !== refreshId) return;
+          const appearance = await readStandaloneAppearance();
+          if (!active || id !== refreshId) return;
+          setState((current) => ({ ...(current ?? initialTrayState), appearance }));
+          setStandaloneSource(
+            source && !source.mainAvailable
+              ? { context: source, customPath: settingsStorage.getItem('ospanel.path') }
+              : undefined,
+          );
+        });
       }
     };
     const open = () => {
@@ -154,6 +174,7 @@ export function DesktopTray() {
         received = true;
         window.clearInterval(interval);
         interval = undefined;
+        setStandaloneSource(undefined);
         setState(payload);
       });
       if (!active) return offState();
@@ -166,7 +187,9 @@ export function DesktopTray() {
       window.addEventListener('focus', open);
       await refresh();
     };
-    void subscribe().catch(() => {});
+    void subscribe().catch(() => {
+      if (active && !received) void refresh(false).catch(() => {});
+    });
     return () => {
       active = false;
       window.clearInterval(interval);
@@ -176,39 +199,65 @@ export function DesktopTray() {
   }, []);
 
   // The root menu is read again each time the popup opens, including after a save or restore.
-  // The installation may also change while OSPanel Control stays open.
+  // Keep the current list visible while refreshing the same installation.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the popup session triggers a fresh read
   useEffect(() => {
+    if (programPath === undefined) return;
     let active = true;
-    setMenu(undefined);
-    setMenuFailure(undefined);
-    if (installation)
-      void command<OsPanelMenuDocument>('list_tray_programs', { customPath: installation }).then(
-        (document) => {
-          if (active) setMenu(document);
-        },
-        (error) => {
-          if (active) setMenuFailure(error);
-        },
-      );
+    void command<OsPanelMenuDocument>('list_tray_programs', { customPath: programPath ?? undefined }).then(
+      (document) => {
+        if (active) setProgramMenu({ path: programPath, document });
+      },
+      (error) => {
+        if (!active) return;
+        const missing = error instanceof Error && error.message === 'err.ospanelNotFound';
+        setProgramMenu({ path: programPath, error: missing ? undefined : error });
+      },
+    );
     return () => {
       active = false;
     };
-  }, [installation, session]);
+  }, [programPath, session]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: focus reloads user-edited dictionaries
   useEffect(() => {
+    if (!lang) return;
     let active = true;
-    const lang = appearance.lang;
     void loadLocaleDict(lang)
       .then(({ dict, dir }) => {
         if (active) setLocale({ lang, dict, dir });
+      })
+      .catch(() => {
+        if (active) {
+          setLocale((current) => (current?.lang === lang ? current : { lang, ...embeddedLocale(lang) }));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [lang, session]);
+
+  const menuReady = localized !== undefined && (programPath === undefined || currentMenu !== undefined);
+  useEffect(() => {
+    // Read the local menu and dictionary before starting the slower panel discovery.
+    const source = standaloneSource?.context;
+    if (!menuReady || !source || context.current !== source) return;
+    let active = true;
+    void trackWindowOperation(() => readStandaloneState(source))
+      .then((snapshot) => {
+        if (active && context.current === source)
+          setState((current) => current && { ...current, ...snapshot });
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [appearance.lang, session]);
+  }, [menuReady, standaloneSource]);
+
+  if (!state || !localized || !menuReady) return null;
+  const t = makeTranslator(localized.dict, embeddedDict(BASE_LANG));
+  const menu = currentMenu?.document;
+  const menuFailure = currentMenu?.error;
 
   const runStandalone = async (action: Exclude<TrayAction, { type: 'window' | 'program' }>) => {
     if (action.type === 'panel') {
@@ -232,7 +281,10 @@ export function DesktopTray() {
       return;
     }
     const source = context.current;
-    if (source && !source.mainAvailable) setState(await readStandaloneState(source));
+    if (source && !source.mainAvailable) {
+      const snapshot = await readStandaloneState(source);
+      if (context.current === source) setState((current) => current && { ...current, ...snapshot });
+    }
   };
 
   const run = async (action: TrayAction): Promise<string | undefined> => {
@@ -245,7 +297,7 @@ export function DesktopTray() {
       await command('open_tray_program', {
         id: action.id,
         revision: menu.revision,
-        customPath: installation,
+        customPath: programPath ?? undefined,
       });
       await command('tray_window_action', { action: 'hide' });
       return;

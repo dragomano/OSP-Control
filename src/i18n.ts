@@ -148,6 +148,16 @@ export async function loadLocaleList(): Promise<LocaleInfo[]> {
   return invoke<LocaleInfo[]>('list_locales');
 }
 
+export async function loadLocaleSelection(saved: string | null) {
+  const locales = await loadLocaleList().catch(() => undefined);
+  const available = locales?.map(({ code }) => code);
+  const lang =
+    saved && (!available || available.includes(saved))
+      ? saved
+      : (preferredLang(available ?? EMBEDDED_LANGS) ?? BASE_LANG);
+  return { lang, locales };
+}
+
 export function makeTranslator(dict: Dict, fallback: Dict): Translator {
   return (key, vars) => {
     let text = dict[key] ?? fallback[key] ?? key;
