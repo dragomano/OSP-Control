@@ -434,19 +434,13 @@ mod tests {
 
     #[test]
     fn system_php_wins_until_conflicting_entries_are_cleared() {
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let fixture = std::env::temp_dir().join(format!("osp-console-php-{}-{stamp}", std::process::id()));
-        struct Cleanup(PathBuf);
-        impl Drop for Cleanup {
-            fn drop(&mut self) {
-                let _ = fs::remove_dir_all(&self.0);
-            }
-        }
-        let _cleanup = Cleanup(fixture.clone());
-        let modules = fixture.join("modules");
+        let fixture = tempfile::tempdir().unwrap();
+        // Registry entries use ordinary drive paths even if the temp directory has another spelling.
+        let fixture_path = external_path(&fs::canonicalize(fixture.path()).unwrap());
+        let modules = fixture_path.join("modules");
         let older = modules.join("PHP-8.4");
         let newer = modules.join("PHP-8.5");
-        let other = fixture.join("Other PHP");
+        let other = fixture_path.join("Other PHP");
         for dir in [&older, &newer, &other] {
             fs::create_dir_all(dir).unwrap();
             fs::write(dir.join("php.exe"), "fixture").unwrap();

@@ -71,6 +71,31 @@ describe('Log filter rendering', () => {
     expect(screen.getByPlaceholderText('Filter log...')).toHaveValue('REPEATED_ERROR');
   });
 
+  it('copies only the visible error with its timestamp and merged details', () => {
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      render(
+        logs([
+          '[09:41:00] [info] Starting Apache',
+          '[09:41:01] | ERROR',
+          '[09:41:01] | Message: Apache failed to start',
+          '[09:41:01] | Reason: Port in use',
+          '[09:41:02] [error] Redis unavailable',
+        ]),
+      );
+      selectLevel('error');
+      fireEvent.change(screen.getByPlaceholderText('Filter log...'), { target: { value: 'Apache' } });
+      fireEvent.click(screen.getByRole('button', { name: t('logs.copyAria') }));
+
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('[09:41:01] Apache failed to start — Port in use');
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
   it('preserves genuine repetitions without accumulating rows across filter switches', () => {
     const { container } = render(logs(repeatedLines));
     for (let cycle = 0; cycle < 10; cycle += 1) {
