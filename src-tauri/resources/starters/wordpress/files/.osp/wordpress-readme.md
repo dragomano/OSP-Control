@@ -9,7 +9,7 @@ The project root is `{base_dir}`; only `public/` is served by OSPanel.
    module before installation. The supplied account needs CREATE DATABASE permission.
    Existing databases with the selected name are never overwritten. Connection
    settings are written into `public/wp-config.php`; otherwise use the browser wizard.
-4. Restart OSPanel and open the site. Complete the WordPress wizard to set the site
+4. Open the site. Complete the WordPress wizard to set the site
    title, administrator account and language. No administrator password is generated.
 
 The original preparation is backed up under `backups/starters`.

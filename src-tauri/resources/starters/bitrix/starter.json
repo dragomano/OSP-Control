@@ -19,12 +19,12 @@
     "es": "Directorio público en public/, límites de PHP recomendados en .user.ini, reglas de URL para Nginx/Apache/Caddy y base de datos MySQL/MariaDB."
   },
   "nextStep": {
-    "en": "Place bitrixsetup.php or restore.php into public/, restart OSPanel and open the site in your browser.",
-    "ar": "ضع bitrixsetup.php أو restore.php في public/، ثم أعد تشغيل OSPanel وافتح الموقع في المتصفح.",
-    "ru": "Поместите bitrixsetup.php или restore.php в public/, перезапустите OSPanel и откройте сайт в браузере.",
-    "uk": "Помістіть bitrixsetup.php або restore.php у public/, перезапустіть OSPanel і відкрийте сайт у браузері.",
-    "be": "Змясціце bitrixsetup.php або restore.php у public/, перазапусціце OSPanel і адкрыйце сайт у браўзеры.",
-    "es": "Coloca bitrixsetup.php o restore.php en public/, reinicia OSPanel y abre el sitio en el navegador."
+    "en": "Place bitrixsetup.php or restore.php into public/ and open the site in your browser.",
+    "ar": "ضع bitrixsetup.php أو restore.php في public/، ثم افتح الموقع في المتصفح.",
+    "ru": "Поместите bitrixsetup.php или restore.php в public/ и откройте сайт в браузере.",
+    "uk": "Помістіть bitrixsetup.php або restore.php у public/ і відкрийте сайт у браузері.",
+    "be": "Змясціце bitrixsetup.php або restore.php у public/ і адкрыйце сайт у браўзеры.",
+    "es": "Coloca bitrixsetup.php o restore.php en public/ y abre el sitio en el navegador."
   },
   "messages": {
     "BITRIX_TITLE": {

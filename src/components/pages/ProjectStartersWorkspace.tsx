@@ -664,6 +664,11 @@ export function ProjectStartersWorkspace({
                 </div>
               </FormRow>
               <p className="workspace-hint">{t('starter.engineHint')}</p>
+              {m.php &&
+                !m.inheritEngines &&
+                installField('starter.phpMinVersion', install.phpMinVersion ?? '', (value) =>
+                  changeInstall({ phpMinVersion: value.trim() || undefined }),
+                )}
               {engineKind === 'composer' ? (
                 <>
                   {installField('starter.createProject', install.createProject, (value) =>
@@ -726,6 +731,9 @@ export function ProjectStartersWorkspace({
                       )}
                       {installField('starter.checksumUrl', archive.checksumUrl ?? '', (value) =>
                         changeInstall({ archive: { ...archive, checksumUrl: value || undefined } }),
+                      )}
+                      {installField('starter.archiveSha256', archive.sha256 ?? '', (value) =>
+                        changeInstall({ archive: { ...archive, sha256: value.trim() || undefined } }),
                       )}
                       {collectionArea(
                         'starter.archivePhpChecksums',

@@ -184,6 +184,7 @@ describe('ProjectStartersWorkspace', () => {
     if (!doc) throw new Error('Missing archive setup fixture');
     doc.manifest.id = 'example-forum';
     doc.manifest.name = 'Example forum';
+    doc.assets['example.php'] = '<?php exit(0);';
     mocks.listProjectStarters.mockResolvedValue([{ id: doc.manifest.id, document: doc, error: null }]);
 
     renderWorkspace();
@@ -199,6 +200,10 @@ describe('ProjectStartersWorkspace', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Install options' }));
     fireEvent.change(screen.getByLabelText('Frontend build script'), { target: { value: 'build-assets' } });
     fireEvent.click(screen.getByRole('tab', { name: 'Application setup' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Run a script from the starter package' }));
+    fireEvent.change(screen.getByLabelText('Setup command, one argument per line'), {
+      target: { value: 'example.php\n{file}' },
+    });
     fireEvent.change(screen.getByLabelText('Setup result file'), { target: { value: 'example.php' } });
     const request = screen.getByLabelText('Setup request JSON');
     fireEvent.change(request, { target: { value: '{' } });
@@ -209,7 +214,36 @@ describe('ProjectStartersWorkspace', () => {
     expect(mocks.saveProjectStarter.mock.calls[0][0].manifest.install).toMatchObject({
       archive: { sha256ByPhpVersion: { '8.6': hash } },
       nodeBuildScript: 'build-assets',
-      setup: { resultFile: 'example.php', request: { domain: '{domain}' } },
+      setup: {
+        packageScript: true,
+        command: ['example.php', '{file}'],
+        resultFile: 'example.php',
+        request: { domain: '{domain}' },
+      },
+    });
+  });
+
+  it('edits the PHP minimum and pinned archive checksum for a starter with a synthetic ID', async () => {
+    const doc = structuredClone(DEFAULT_STARTERS.find((item) => item.manifest.id === 'joomla'));
+    if (!doc) throw new Error('Missing archive fixture');
+    doc.manifest.id = 'example-cms';
+    doc.manifest.name = 'Example CMS';
+    mocks.listProjectStarters.mockResolvedValue([{ id: doc.manifest.id, document: doc, error: null }]);
+
+    renderWorkspace();
+    fireEvent.click(await screen.findByRole('button', { name: /Example CMS/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Install' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Engine' }));
+    const minimum = screen.getByLabelText('Minimum PHP version (major.minor)');
+    expect(minimum).toHaveValue('8.3');
+    fireEvent.change(minimum, { target: { value: '8.4' } });
+    const sha256 = 'b'.repeat(64);
+    fireEvent.change(screen.getByLabelText('Archive SHA-256'), { target: { value: sha256 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
+    expect(mocks.saveProjectStarter.mock.calls[0][0].manifest.install).toMatchObject({
+      phpMinVersion: '8.4',
+      archive: { sha256 },
     });
   });
 

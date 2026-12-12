@@ -10,7 +10,7 @@ The project root is `{base_dir}`; only `public/` is served by OSPanel.
    PostgreSQL module must be running before installation, and the supplied account
    needs CREATE DATABASE permission. Existing databases with the selected name are
    never overwritten. The connection itself is configured in the SMF setup wizard.
-4. Restart OSPanel and open the site. The SMF setup wizard asks for the forum
+4. Open the site. The SMF setup wizard asks for the forum
    language, the database connection and the administrator account. The wizard
    only offers languages whose packs are already unpacked into the install
    directory; this package includes English, so run the setup in English. Other

@@ -345,6 +345,7 @@ mod tests {
                 "php",
                 "laravel",
                 "wordpress",
+                "joomla",
                 "flarum",
                 "symfony",
                 "yii3",

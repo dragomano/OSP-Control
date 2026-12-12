@@ -286,6 +286,9 @@ export function ProjectWorkspace({
   const envFile = envExample ? file.slice(0, -'.example'.length) : '';
   const editingFile = advanced || ['configs', 'tasks', 'environment', 'application'].includes(tab);
   const selectedDomain = displayProjectDomain(domain);
+  const siteUrl =
+    (!iniDirty && domain === project.domain && !values.base_url ? doc?.siteUrl : null) ||
+    projectOpeningUrl(domain, values, project.ssl);
   const inherited = (key: string, global?: string) =>
     values[key] && values[key] !== 'auto' ? values[key] : global || t('projects.engineUnset');
   useEffect(() => {
@@ -761,14 +764,7 @@ export function ProjectWorkspace({
             <Button
               type="button"
               className="secondary-button"
-              onClick={() =>
-                void run(() =>
-                  openInBrowser(
-                    (!iniDirty && domain === project.domain && !values.base_url ? doc?.siteUrl : null) ||
-                      projectOpeningUrl(domain, values, project.ssl),
-                  ),
-                )
-              }
+              onClick={() => void run(() => openInBrowser(siteUrl))}
             >
               <ArrowUpRight size={15} />
               {t('common.open')}
@@ -1210,10 +1206,9 @@ export function ProjectWorkspace({
                           onBusyChange={setInstallingApplication}
                           onInstalled={async (_result, done) => {
                             await load();
-                            setRestartNeeded(true);
                             notify(done, {
-                              label: t('projects.restartPanel'),
-                              run: onRestartPanel,
+                              label: t('common.open'),
+                              run: () => void run(() => openInBrowser(siteUrl)),
                             });
                           }}
                         />

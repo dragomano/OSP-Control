@@ -10,6 +10,7 @@ const demoProjectTags: Record<string, (keyof typeof projectTagColors)[]> = {
   'bitrix.test': ['Store', 'Client'],
   'empty.test': ['Sandbox'],
   'flarum.test': ['Forum', 'Development'],
+  'joomla.test': ['Client', 'Development'],
   'go.test': ['Backend', 'Prototype'],
   'laravel.test': ['Client', 'Development'],
   'node.test': ['Backend', 'API'],

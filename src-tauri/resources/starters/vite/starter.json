@@ -160,12 +160,12 @@
       "es": "Guarda la configuración del proyecto antes de instalar."
     },
     "done": {
-      "en": "Vite is ready. Restart OSPanel to open the site.",
-      "ar": "‏Vite جاهز. أعد تشغيل OSPanel لفتح الموقع.",
-      "ru": "Vite готов. Перезапустите OSPanel, чтобы открыть сайт.",
-      "uk": "Vite готовий. Перезапустіть OSPanel, щоб відкрити сайт.",
-      "be": "Vite гатовы. Перазапусціце OSPanel, каб адкрыць сайт.",
-      "es": "Vite está listo. Reinicia OSPanel para abrir el sitio."
+      "en": "Vite is ready. Open the project site.",
+      "ar": "‏Vite جاهز. افتح موقع المشروع.",
+      "ru": "Vite готов. Откройте сайт проекта.",
+      "uk": "Vite готовий. Відкрийте сайт проєкту.",
+      "be": "Vite гатовы. Адкрыйце сайт праекта.",
+      "es": "Vite está listo. Abre el sitio del proyecto."
     },
     "log": {
       "en": "Installation output",

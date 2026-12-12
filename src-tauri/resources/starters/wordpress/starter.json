@@ -102,12 +102,12 @@
       "es": "Instalar WordPress"
     },
     "hint": {
-      "en": "Download the official WordPress archive, verify its checksum and extract into public/. OSPanel settings in .osp are preserved. After restarting OSPanel, open the site to finish the WordPress setup wizard.",
-      "ar": "نزّل أرشيف WordPress الرسمي وتحقّق من بصمته واستخرجه إلى public/. تبقى إعدادات OSPanel في .osp محفوظة. بعد إعادة تشغيل OSPanel، افتح الموقع لإكمال معالج إعداد WordPress.",
-      "ru": "Официальный архив WordPress будет загружен, проверен по контрольной сумме и распакован в public/. Настройки OSPanel в .osp сохранятся. После перезапуска OSPanel откройте сайт и завершите мастер установки WordPress.",
-      "uk": "Офіційний архів WordPress буде завантажено, перевірено за контрольною сумою й розпаковано в public/. Налаштування OSPanel у .osp збережуться. Після перезапуску OSPanel відкрийте сайт і завершіть майстер встановлення WordPress.",
-      "be": "Афіцыйны архіў WordPress будзе спампаваны, правераны паводле кантрольнай сумы і распакаваны ў public/. Налады OSPanel у .osp захаваюцца. Пасля перазапуску OSPanel адкрыйце сайт і завяршыце майстар усталявання WordPress.",
-      "es": "Se descargará el archivo oficial de WordPress, se verificará su suma de comprobación y se extraerá en public/. Se conserva la configuración de OSPanel en .osp. Reinicia OSPanel y abre el sitio para completar el asistente de WordPress."
+      "en": "Download the official WordPress archive, verify its checksum and extract into public/. OSPanel settings in .osp are preserved. Open the site to finish the WordPress setup wizard.",
+      "ar": "نزّل أرشيف WordPress الرسمي وتحقّق من بصمته واستخرجه إلى public/. تبقى إعدادات OSPanel في .osp محفوظة. افتح الموقع لإكمال معالج إعداد WordPress.",
+      "ru": "Официальный архив WordPress будет загружен, проверен по контрольной сумме и распакован в public/. Настройки OSPanel в .osp сохранятся. Откройте сайт и завершите мастер установки WordPress.",
+      "uk": "Офіційний архів WordPress буде завантажено, перевірено за контрольною сумою й розпаковано в public/. Налаштування OSPanel у .osp збережуться. Відкрийте сайт і завершіть майстер встановлення WordPress.",
+      "be": "Афіцыйны архіў WordPress будзе спампаваны, правераны паводле кантрольнай сумы і распакаваны ў public/. Налады OSPanel у .osp захаваюцца. Адкрыйце сайт і завяршыце майстар усталявання WordPress.",
+      "es": "Se descargará el archivo oficial de WordPress, se verificará su suma de comprobación y se extraerá en public/. Se conserva la configuración de OSPanel en .osp. Abre el sitio para completar el asistente de WordPress."
     },
     "unsaved": {
       "en": "Save or discard your project changes before installing WordPress.",
@@ -118,12 +118,12 @@
       "es": "Guarda o descarta los cambios del proyecto antes de instalar WordPress."
     },
     "done": {
-      "en": "WordPress files installed. Restart OSPanel and open the site to finish setup.",
-      "ar": "ثُبّتت ملفات WordPress. أعد تشغيل OSPanel وافتح الموقع لإكمال الإعداد.",
-      "ru": "Файлы WordPress установлены. Перезапустите OSPanel и откройте сайт, чтобы завершить настройку.",
-      "uk": "Файли WordPress встановлено. Перезапустіть OSPanel і відкрийте сайт, щоб завершити налаштування.",
-      "be": "Файлы WordPress усталяваны. Перазапусціце OSPanel і адкрыйце сайт, каб завяршыць наладжванне.",
-      "es": "Archivos de WordPress instalados. Reinicia OSPanel y abre el sitio para completar la configuración."
+      "en": "WordPress files installed. Open the site to finish setup.",
+      "ar": "ثُبّتت ملفات WordPress. افتح الموقع لإكمال الإعداد.",
+      "ru": "Файлы WordPress установлены. Откройте сайт, чтобы завершить настройку.",
+      "uk": "Файли WordPress встановлено. Відкрийте сайт, щоб завершити налаштування.",
+      "be": "Файлы WordPress усталяваны. Адкрыйце сайт, каб завяршыць наладжванне.",
+      "es": "Archivos de WordPress instalados. Abre el sitio para completar la configuración."
     },
     "log": {
       "en": "Installation output",

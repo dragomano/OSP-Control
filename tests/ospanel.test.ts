@@ -527,6 +527,13 @@ describe('adapter in Tauri mode (invoke mocked)', () => {
     const args = invokeMock.mock.lastCall?.[1] as { onProgress: { onmessage: (message: unknown) => void } };
     args.onProgress.onmessage({ phase: 'installing', output: 'Composer output' });
     expect(progress).toHaveBeenCalledWith({ phase: 'installing', output: 'Composer output' });
+
+    const setupInputs = { 'site-name': 'Example site' };
+    await installProjectStarter(project, 'joomla', progress, undefined, setupInputs, undefined, 'ru-RU');
+    expect(invokeMock).toHaveBeenLastCalledWith(
+      'install_project_starter',
+      expect.objectContaining({ starterId: 'joomla', setupInputs, language: 'ru-RU' }),
+    );
   });
 });
 

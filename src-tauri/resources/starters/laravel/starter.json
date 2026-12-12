@@ -149,12 +149,12 @@
       "es": "Guarda o descarta los cambios del proyecto antes de instalar Laravel."
     },
     "done": {
-      "en": "Laravel installed in the project root. Restart OSPanel to apply the changes.",
-      "ar": "ثُبّت Laravel في جذر المشروع. أعد تشغيل OSPanel لتطبيق التغييرات.",
-      "ru": "Laravel установлен в корень проекта. Перезапустите OSPanel для применения изменений.",
-      "uk": "Laravel встановлено в корінь проєкту. Перезапустіть OSPanel для застосування змін.",
-      "be": "Laravel усталяваны ў корань праекта. Перазапусціце OSPanel для ўжывання змен.",
-      "es": "Laravel instalado en la raíz del proyecto. Reinicia OSPanel para aplicar los cambios."
+      "en": "Laravel installed in the project root. Open the project site.",
+      "ar": "ثُبّت Laravel في جذر المشروع. افتح موقع المشروع.",
+      "ru": "Laravel установлен в корень проекта. Откройте сайт проекта.",
+      "uk": "Laravel встановлено в корінь проєкту. Відкрийте сайт проєкту.",
+      "be": "Laravel усталяваны ў корань праекта. Адкрыйце сайт праекта.",
+      "es": "Laravel instalado en la raíz del proyecto. Abre el sitio del proyecto."
     },
     "log": {
       "en": "Installation output",

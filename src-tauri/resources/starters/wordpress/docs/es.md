@@ -9,7 +9,7 @@ La raíz del proyecto es `{base_dir}`; OSPanel solo publica `public/`.
    correspondiente. El usuario indicado necesita el permiso CREATE DATABASE.
    Las bases existentes con el nombre seleccionado nunca se sobrescriben. La conexión se configura
    en `public/wp-config.php`; si no elegiste una base, configúrala en el asistente del navegador.
-4. Reinicia OSPanel y abre el sitio. Completa el asistente de WordPress para definir el título,
+4. Abre el sitio. Completa el asistente de WordPress para definir el título,
    la cuenta del administrador y el idioma. No se genera una contraseña de administrador automáticamente.
 
 La plantilla original se conserva en `backups/starters`.

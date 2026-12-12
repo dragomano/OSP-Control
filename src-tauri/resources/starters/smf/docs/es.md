@@ -13,7 +13,7 @@ La raíz del proyecto es `{base_dir}`; OSPanel solo sirve `public/`.
    de la base de datos y el usuario en el asistente de SMF. Durante la instalación
    local, deja vacío el campo de contraseña para usar la que está guardada para
    esa conexión. Rellena el campo si usas otra base de datos u otra contraseña.
-4. Reinicia OSPanel y abre el sitio. El asistente de SMF pedirá el idioma del foro,
+4. Abre el sitio. El asistente de SMF pedirá el idioma del foro,
    la conexión a la base de datos y la cuenta de administrador. El asistente solo
    ofrece idiomas cuyos paquetes ya estén descomprimidos en el directorio de
    instalación; este paquete incluye inglés, así que realiza la instalación en

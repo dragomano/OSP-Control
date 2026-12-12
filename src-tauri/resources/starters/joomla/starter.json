@@ -1,0 +1,358 @@
+{
+  "schemaVersion": 1,
+  "id": "joomla",
+  "order": 35,
+  "name": {
+    "en": "Joomla — preparation",
+    "ar": "تجهيز Joomla",
+    "ru": "Joomla — подготовка",
+    "uk": "Joomla — підготовка",
+    "be": "Joomla — падрыхтоўка",
+    "es": "Joomla — preparación"
+  },
+  "description": {
+    "en": "Prepare an OSPanel site and download Joomla 6 from the project overview. Requires PHP 8.3 or later.",
+    "ar": "جهّز موقعًا في OSPanel ونزّل Joomla 6 من نظرة المشروع العامة. يتطلب PHP 8.3 أو أحدث.",
+    "ru": "Подготовьте сайт OSPanel и загрузите Joomla 6 с вкладки «Обзор» проекта. Требуется PHP 8.3 или новее.",
+    "uk": "Підготуйте сайт OSPanel і завантажте Joomla 6 з огляду проєкту. Потрібен PHP 8.3 або новіший.",
+    "be": "Падрыхтуйце сайт OSPanel і спампуйце Joomla 6 з агляду праекта. Патрабуецца PHP 8.3 або навейшы.",
+    "es": "Prepara un sitio de OSPanel y descarga Joomla 6 desde el resumen del proyecto. Requiere PHP 8.3 o posterior."
+  },
+  "nextStep": {
+    "en": "Choose Install Joomla in the project overview. With a saved database, enter the site and administrator details there.",
+    "ar": "اختر «تثبيت Joomla» من نظرة المشروع العامة. إذا حفظت قاعدة بيانات، فأدخل تفاصيل الموقع والمسؤول هناك.",
+    "ru": "На вкладке «Обзор» нажмите «Установить Joomla». Если база сохранена, укажите там данные сайта и администратора.",
+    "uk": "В огляді проєкту натисніть «Встановити Joomla». Якщо базу збережено, вкажіть там дані сайту й адміністратора.",
+    "be": "У аглядзе праекта націсніце «Усталяваць Joomla». Калі база захавана, пазначце там даныя сайта і адміністратара.",
+    "es": "Pulsa «Instalar Joomla» en el resumen del proyecto. Si guardaste una base de datos, introduce allí los datos del sitio y del administrador."
+  },
+  "createdMessage": {
+    "en": "Scaffold for {domain} created. Install Joomla from the project overview.",
+    "ar": "أُنشئ الهيكل الأولي لـ {domain}. ثبّت Joomla من نظرة المشروع العامة.",
+    "ru": "Заготовка {domain} создана. Установите Joomla со страницы проекта.",
+    "uk": "Заготовку {domain} створено. Встановіть Joomla з огляду проєкту.",
+    "be": "Загатоўка {domain} створана. Усталюйце Joomla з агляду праекта.",
+    "es": "Se ha creado la plantilla de {domain}. Instala Joomla desde el resumen del proyecto."
+  },
+  "messages": {
+    "INSTALL_BUTTON": {
+      "en": "Install Joomla",
+      "ar": "تثبيت Joomla",
+      "ru": "Установить Joomla",
+      "uk": "Встановити Joomla",
+      "be": "Усталяваць Joomla",
+      "es": "Instalar Joomla"
+    },
+    "TITLE_HTML": {
+      "en": "Joomla installation",
+      "ar": "تثبيت Joomla",
+      "ru": "Установка Joomla",
+      "uk": "Встановлення Joomla",
+      "be": "Усталяванне Joomla",
+      "es": "Instalación de Joomla"
+    },
+    "INSTRUCTIONS_HTML": {
+      "en": "Open the project overview in OSP Control and choose Install Joomla.",
+      "ar": "افتح نظرة المشروع العامة في OSP Control واختر «تثبيت Joomla».",
+      "ru": "Откройте вкладку «Обзор» проекта в OSP Control и нажмите «Установить Joomla».",
+      "uk": "Відкрийте огляд проєкту в OSP Control і натисніть «Встановити Joomla».",
+      "be": "Адкрыйце агляд праекта ў OSP Control і націсніце «Усталяваць Joomla».",
+      "es": "Abre el resumen del proyecto en OSP Control y pulsa «Instalar Joomla»."
+    }
+  },
+  "install": {
+    "title": {
+      "en": "Joomla installation",
+      "ar": "تثبيت Joomla",
+      "ru": "Установка Joomla",
+      "uk": "Встановлення Joomla",
+      "be": "Усталяванне Joomla",
+      "es": "Instalación de Joomla"
+    },
+    "pending": {
+      "en": "The public directory is ready for Joomla.",
+      "ar": "المجلد public جاهز لتثبيت Joomla.",
+      "ru": "Каталог public готов к установке Joomla.",
+      "uk": "Каталог public готовий до встановлення Joomla.",
+      "be": "Каталог public гатовы да ўсталявання Joomla.",
+      "es": "El directorio public está listo para Joomla."
+    },
+    "button": {
+      "en": "Install Joomla",
+      "ar": "تثبيت Joomla",
+      "ru": "Установить Joomla",
+      "uk": "Встановити Joomla",
+      "be": "Усталяваць Joomla",
+      "es": "Instalar Joomla"
+    },
+    "hint": {
+      "en": "Downloads the official Joomla 6 archive, verifies its SHA-256, and extracts it into public/. Finish the installation in the browser.",
+      "ar": "سينزّل OSP Control أرشيف Joomla 6 الرسمي ويتحقق من بصمة SHA-256 ويفكّه في public/. أكمل التثبيت في المتصفح.",
+      "ru": "OSP Control скачает официальный архив Joomla 6, проверит SHA-256 и распакует его в public/. Завершите установку в браузере.",
+      "uk": "OSP Control завантажить офіційний архів Joomla 6, перевірить SHA-256 і розпакує його в public/. Завершіть встановлення у браузері.",
+      "be": "OSP Control спампуе афіцыйны архіў Joomla 6, праверыць SHA-256 і распакуе яго ў public/. Завяршыце ўсталяванне ў браўзеры.",
+      "es": "OSP Control descargará el archivo oficial de Joomla 6, comprobará el SHA-256 y lo extraerá en public/. Termina la instalación en el navegador."
+    },
+    "unsaved": {
+      "en": "Save or discard your project changes before installing Joomla.",
+      "ar": "احفظ تغييرات المشروع أو تجاهلها قبل تثبيت Joomla.",
+      "ru": "Перед установкой Joomla сохраните или отмените изменения проекта.",
+      "uk": "Перед встановленням Joomla збережіть або скасуйте зміни проєкту.",
+      "be": "Перад усталяваннем Joomla захавайце або скасуйце змены праекта.",
+      "es": "Guarda o descarta los cambios del proyecto antes de instalar Joomla."
+    },
+    "done": {
+      "en": "Joomla files are ready. Open the site to complete setup.",
+      "ar": "ملفات Joomla جاهزة. افتح الموقع لإكمال الإعداد.",
+      "ru": "Файлы Joomla готовы. Откройте сайт, чтобы завершить настройку.",
+      "uk": "Файли Joomla готові. Відкрийте сайт, щоб завершити налаштування.",
+      "be": "Файлы Joomla гатовы. Адкрыйце сайт, каб завяршыць наладжванне.",
+      "es": "Los archivos de Joomla están listos. Abre el sitio para completar la configuración."
+    },
+    "log": {
+      "en": "Installation output",
+      "ar": "سجل التثبيت",
+      "ru": "Журнал установки",
+      "uk": "Журнал встановлення",
+      "be": "Журнал усталявання",
+      "es": "Registro de instalación"
+    },
+    "backup": {
+      "en": "Project backup before installation: {path}",
+      "ar": "النسخة الاحتياطية للمشروع قبل التثبيت: {path}",
+      "ru": "Резервная копия проекта до установки: {path}",
+      "uk": "Резервна копія проєкту до встановлення: {path}",
+      "be": "Рэзервовая копія праекта да ўсталявання: {path}",
+      "es": "Copia de seguridad del proyecto antes de la instalación: {path}"
+    },
+    "phases": {
+      "preparing": {
+        "en": "Checking the Joomla scaffold…",
+        "ar": "جارٍ فحص هيكل Joomla الأولي…",
+        "ru": "Проверяем заготовку Joomla…",
+        "uk": "Перевіряємо заготовку Joomla…",
+        "be": "Правяраем загатоўку Joomla…",
+        "es": "Comprobando la plantilla de Joomla…"
+      },
+      "downloading": {
+        "en": "Downloading Joomla…",
+        "ar": "جارٍ تنزيل Joomla…",
+        "ru": "Загружаем Joomla…",
+        "uk": "Завантажуємо Joomla…",
+        "be": "Спампоўваем Joomla…",
+        "es": "Descargando Joomla…"
+      },
+      "extracting": {
+        "en": "Checking and extracting the archive…",
+        "ar": "جارٍ التحقق من الأرشيف واستخراجه…",
+        "ru": "Проверяем и распаковываем архив…",
+        "uk": "Перевіряємо й розпаковуємо архів…",
+        "be": "Правяраем і распакоўваем архіў…",
+        "es": "Comprobando y extrayendo el archivo…"
+      },
+      "database": {
+        "en": "Preparing the selected database…",
+        "ar": "جارٍ تجهيز قاعدة البيانات المحدّدة…",
+        "ru": "Подготавливаем выбранную базу данных…",
+        "uk": "Готуємо вибрану базу даних…",
+        "be": "Рыхтуем выбраную базу даных…",
+        "es": "Preparando la base de datos seleccionada…"
+      },
+      "configuring": {
+        "en": "Installing Joomla with the saved database…",
+        "ar": "جارٍ تثبيت Joomla باستخدام قاعدة البيانات المحفوظة…",
+        "ru": "Устанавливаем Joomla с выбранной базой данных…",
+        "uk": "Встановлюємо Joomla з вибраною базою даних…",
+        "be": "Усталёўваем Joomla з выбранай базай даных…",
+        "es": "Instalando Joomla con la base de datos guardada…"
+      },
+      "publishing": {
+        "en": "Moving Joomla into public/…",
+        "ar": "جارٍ نقل Joomla إلى public/…",
+        "ru": "Переносим Joomla в public/…",
+        "uk": "Переносимо Joomla до public/…",
+        "be": "Пераносім Joomla ў public/…",
+        "es": "Moviendo Joomla a public/…"
+      }
+    },
+    "phpMinVersion": "8.3",
+    "archive": {
+      "url": "https://github.com/joomla/joomla-cms/releases/download/6.2.2/Joomla_6.2.2-Stable-Full_Package.zip",
+      "sha256": "1866010a481cd5c089ab14c839849dcc345427343f0b372ad402a92a23ef6263",
+      "maxArchiveBytes": 268435456,
+      "extract": {
+        "fromDir": "",
+        "to": "public",
+        "requiredFiles": [
+          "index.php",
+          "installation/index.php",
+          "installation/joomla.php",
+          "administrator/index.php",
+          "api/index.php",
+          "libraries/vendor/autoload.php",
+          "htaccess.txt"
+        ]
+      }
+    },
+    "keep": [
+      ".gitignore"
+    ],
+    "setup": {
+      "databaseHint": {
+        "en": "Saved database: {engine} · {name}",
+        "ar": "قاعدة البيانات المحفوظة: {engine} · {name}",
+        "ru": "Выбранная база: {engine} · {name}",
+        "uk": "Вибрана база: {engine} · {name}",
+        "be": "Выбраная база: {engine} · {name}",
+        "es": "Base de datos elegida: {engine} · {name}"
+      },
+      "done": {
+        "en": "Joomla is installed. Open the site.",
+        "ar": "ثُبّت Joomla. افتح الموقع.",
+        "ru": "Joomla установлена. Откройте сайт.",
+        "uk": "Joomla встановлено. Відкрийте сайт.",
+        "be": "Joomla ўсталявана. Адкрыйце сайт.",
+        "es": "Joomla está instalado. Abre el sitio."
+      },
+      "invalidInput": {
+        "en": "Enter a site name, the administrator’s name, username and email, and a password of at least 12 characters (up to 72 bytes).",
+        "ar": "أدخل اسم الموقع واسم المسؤول واسم المستخدم وبريده الإلكتروني وكلمة مرور من 12 محرفًا على الأقل وبحد أقصى 72 بايت.",
+        "ru": "Укажите название сайта, имя, логин и email администратора, а также пароль от 12 символов до 72 байт.",
+        "uk": "Вкажіть назву сайту, ім’я, логін і електронну адресу адміністратора та пароль від 12 символів до 72 байтів.",
+        "be": "Пазначце назву сайта, імя, лагін і электронную пошту адміністратара, а таксама пароль ад 12 сімвалаў да 72 байтаў.",
+        "es": "Introduce el nombre del sitio, el nombre, el usuario y el correo del administrador y una contraseña de al menos 12 caracteres y hasta 72 bytes."
+      },
+      "fields": [
+        {
+          "id": "site-name",
+          "kind": "text",
+          "label": {
+            "en": "Site name",
+            "ar": "اسم الموقع",
+            "ru": "Название сайта",
+            "uk": "Назва сайту",
+            "be": "Назва сайта",
+            "es": "Nombre del sitio"
+          },
+          "minLength": 1,
+          "maxLength": 150
+        },
+        {
+          "id": "admin-name",
+          "kind": "text",
+          "label": {
+            "en": "Administrator name",
+            "ar": "اسم المسؤول",
+            "ru": "Имя администратора",
+            "uk": "Ім’я адміністратора",
+            "be": "Імя адміністратара",
+            "es": "Nombre del administrador"
+          },
+          "minLength": 1,
+          "maxLength": 150
+        },
+        {
+          "id": "admin-username",
+          "kind": "text",
+          "label": {
+            "en": "Administrator username",
+            "ar": "اسم مستخدم المسؤول",
+            "ru": "Логин администратора",
+            "uk": "Логін адміністратора",
+            "be": "Лагін адміністратара",
+            "es": "Usuario del administrador"
+          },
+          "minLength": 2,
+          "maxLength": 150
+        },
+        {
+          "id": "admin-email",
+          "kind": "email",
+          "label": {
+            "en": "Administrator email",
+            "ar": "بريد المسؤول",
+            "ru": "Email администратора",
+            "uk": "Електронна адреса адміністратора",
+            "be": "Электронная пошта адміністратара",
+            "es": "Correo del administrador"
+          },
+          "minLength": 1,
+          "maxLength": 254,
+          "maxBytes": 254
+        },
+        {
+          "id": "admin-password",
+          "kind": "password",
+          "label": {
+            "en": "Administrator password",
+            "ar": "كلمة مرور المسؤول",
+            "ru": "Пароль администратора",
+            "uk": "Пароль адміністратора",
+            "be": "Пароль адміністратара",
+            "es": "Contraseña del administrador"
+          },
+          "minLength": 12,
+          "maxLength": 72,
+          "maxBytes": 72
+        }
+      ],
+      "drivers": {
+        "mysql": "mysqli",
+        "mariadb": "mysqli",
+        "postgresql": "pgsql"
+      },
+      "packageScript": true,
+      "command": [
+        "setup.php",
+        "{file}"
+      ],
+      "request": {
+        "language": "{language}",
+        "siteName": "{input.site-name}",
+        "adminName": "{input.admin-name}",
+        "adminUsername": "{input.admin-username}",
+        "adminEmail": "{input.admin-email}",
+        "adminPassword": "{input.admin-password}",
+        "dbDriver": "{dbDriver}",
+        "dbHost": "{dbHost}",
+        "dbPort": "{dbPort}",
+        "dbUsername": "{dbUsername}",
+        "dbPassword": "{dbPassword}",
+        "dbName": "{dbDatabase}"
+      },
+      "resultFile": "public/configuration.php"
+    }
+  },
+  "httpPreference": "apache",
+  "php": true,
+  "node": false,
+  "readmePath": ".osp/joomla-readme.md",
+  "database": {
+    "enabled": true,
+    "engines": [
+      "mysql",
+      "mariadb",
+      "postgresql"
+    ],
+    "defaultEngine": "mysql",
+    "missing": {
+      "en": "Install a compatible MySQL, MariaDB or PostgreSQL module to prepare a database automatically, or enter an existing database in the setup wizard.",
+      "ar": "ثبّت وحدة متوافقة من MySQL أو MariaDB أو PostgreSQL لإنشاء قاعدة بيانات تلقائيًا، أو أدخل تفاصيل قاعدة موجودة في معالج التثبيت.",
+      "ru": "Установите совместимый модуль MySQL, MariaDB или PostgreSQL для автоматического создания базы или укажите существующую базу в мастере установки.",
+      "uk": "Встановіть сумісний модуль MySQL, MariaDB або PostgreSQL для автоматичного створення бази або вкажіть наявну базу в майстрі встановлення.",
+      "be": "Усталюйце сумяшчальны модуль MySQL, MariaDB або PostgreSQL для аўтаматычнага стварэння базы або пазначце існуючую базу ў майстры ўсталявання.",
+      "es": "Instala un módulo compatible de MySQL, MariaDB o PostgreSQL para preparar una base de datos automáticamente, o indica una base existente en el asistente."
+    }
+  },
+  "projectRoot": "{base_dir}",
+  "webRoot": "{base_dir}\\public",
+  "settings": {
+    "backend_enabled": "off"
+  },
+  "directories": [
+    "public"
+  ],
+  "applicationFiles": [
+    "configuration.php"
+  ]
+}

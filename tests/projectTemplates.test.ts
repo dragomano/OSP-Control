@@ -28,6 +28,15 @@ describe('project template catalog', () => {
     expect(compatibleStarterPhpEngines(projectTemplate('smf'), installed)).toEqual(installed);
   });
 
+  it('offers PHP modules at or above the Joomla minimum', () => {
+    const installed = ['PHP-8.2', 'PHP-8.3', 'PHP-8.10', 'PHP-9.0', 'auto'];
+    expect(compatibleStarterPhpEngines(projectTemplate('joomla'), installed)).toEqual([
+      'PHP-8.3',
+      'PHP-8.10',
+      'PHP-9.0',
+    ]);
+  });
+
   it('groups the starter packages and keeps scaffold paths safe and unique', () => {
     expect(BUILTIN_STARTERS.map(({ manifest }) => manifest.id)).toEqual([
       'empty',
@@ -40,6 +49,7 @@ describe('project template catalog', () => {
     expect(DEFAULT_STARTERS.map(({ manifest }) => manifest.id)).toEqual([
       'laravel',
       'wordpress',
+      'joomla',
       'smf',
       'symfony',
       'yii3',
@@ -69,9 +79,19 @@ describe('project template catalog', () => {
   });
 
   it.each([
-    ...['static', 'php', 'node', 'rust', 'go', 'laravel', 'wordpress', 'flarum', 'yii3', 'vitepress'].map(
-      (kind) => [kind, 'docs'] as const,
-    ),
+    ...[
+      'static',
+      'php',
+      'node',
+      'rust',
+      'go',
+      'laravel',
+      'wordpress',
+      'joomla',
+      'flarum',
+      'yii3',
+      'vitepress',
+    ].map((kind) => [kind, 'docs'] as const),
   ])('keeps commands and substitutions consistent in every %s translation under %s', (kind, docs) => {
     const assets = projectTemplate(kind).starter?.assets ?? {};
     const source = assets[`${docs}/en.md`];

@@ -537,8 +537,12 @@ fn setup_with_console(
             }
         }
     }
-    // Keep-files carry scaffold routing and similar assets into the application.
-    for relative in &install.keep {
+    keep_scaffold_files(application, project, &install.keep)
+}
+
+// Keep-files carry scaffold routing and similar assets into the application.
+fn keep_scaffold_files(application: &Path, project: &Path, keep: &[String]) -> Result<(), CommandError> {
+    for relative in keep {
         let Ok(content) = fs::read(chain_dir(project, relative)?) else { continue };
         let mut target = application.to_path_buf();
         for part in relative.split('/') {
@@ -942,7 +946,7 @@ fn run_archive(
         url = url.replace("{version}", &version);
         checksum_url = checksum_url.map(|url| url.replace("{version}", &version));
     }
-    let expected = match archive.sha256_by_php_version.get(version) {
+    let expected = match archive.sha256.as_ref().or_else(|| archive.sha256_by_php_version.get(version)) {
         Some(digest) => Some((digest.clone(), "sha256")),
         None => checksum_url.as_deref().map(|url| fetch_checksum(client, url)).transpose()?,
     };
@@ -1116,8 +1120,10 @@ pub(crate) async fn install_project_starter(
     approved_module_starts: Option<Vec<String>>,
     setup_inputs: Option<starter_setup::Inputs>,
     variant: Option<String>,
+    language: Option<String>,
 ) -> Result<Installed, CommandError> {
     let cache_root = app.path().app_cache_dir().ok();
+    let language = language.filter(|code| crate::paths::is_valid_lang(code));
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = crate::module_updates::mutation()?;
         let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
@@ -1182,17 +1188,22 @@ pub(crate) async fn install_project_starter(
             },
             || composer_installer::progress(&on_progress, "publishing", String::new()),
             |application, php, dir| match (install.setup.as_ref(), setup_inputs.as_ref()) {
-                (Some(spec), Some(inputs)) => starter_setup::configure(
-                    &root,
-                    dir,
-                    &domain,
-                    application,
-                    php,
-                    spec,
-                    install.sqlite_dir.as_deref().unwrap_or("var"),
-                    inputs,
-                    &on_progress,
-                ),
+                (Some(spec), Some(inputs)) => {
+                    keep_scaffold_files(application, dir, &install.keep)?;
+                    starter_setup::configure(
+                        &root,
+                        dir,
+                        &domain,
+                        application,
+                        php,
+                        &doc,
+                        spec,
+                        install.sqlite_dir.as_deref().unwrap_or("var"),
+                        language.as_deref().unwrap_or("en"),
+                        inputs,
+                        &on_progress,
+                    )
+                }
                 _ => setup(&root, dir, &domain, application, php, &doc, &on_progress).map(|()| false),
             },
             |application, php| {
@@ -1849,8 +1860,10 @@ mod tests {
                     "site.test",
                     application,
                     php,
+                    &doc,
                     install.setup.as_ref().unwrap(),
                     install.sqlite_dir.as_deref().unwrap(),
+                    "en",
                     &forum,
                     &channel,
                 )
@@ -1864,6 +1877,68 @@ mod tests {
         assert!(fs::metadata(f.project.join("storage/forum.sqlite")).unwrap().len() > 0);
         assert!(!f.project.join("setup-request.json").exists());
         assert_eq!(state(&f.project, &doc.manifest.id).as_deref(), Some("installed"));
+    }
+
+    #[test]
+    fn publishes_a_pinned_archive_only_after_verifying_its_digest() {
+        let f = Fixture::new("joomla", "en");
+        let mut doc = project_starters::load("joomla").unwrap();
+        doc.manifest.id = "example-cms".into();
+        fs::rename(f.project.join(".osp/joomla.json"), f.project.join(".osp/example-cms.json")).unwrap();
+
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let archive = doc.manifest.install.as_mut().unwrap().archive.as_mut().unwrap();
+        for name in &archive.extract.required_files {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(b"CMS package fixture").unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+        archive.sha256 = Some(hex(&Sha256::digest(&bytes)));
+        project_starters::validate(&doc).unwrap();
+
+        let (base, server) = archive_server(vec![
+            ("/cms.zip", 200, "", b"wrong archive".to_vec()),
+            ("/cms.zip", 200, "", bytes),
+        ]);
+        doc.manifest.install.as_mut().unwrap().archive.as_mut().unwrap().url = format!("{base}/cms.zip");
+        let client = Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+        let channel = Channel::<Progress>::new(|_| Ok(()));
+        let stage = composer_installer::ensure_dir(&f.root, "unsupported-php").unwrap();
+        let error = run_archive(&stage, &doc, "PHP-8.2", &client, None, &channel).unwrap_err();
+        assert_eq!(error.code, "err.projectTemplateModule");
+        assert_eq!(error.params["module"], "PHP-8.3+");
+
+        let project_ini = fs::read(f.project.join(".osp/project.ini")).unwrap();
+        let install = || {
+            composer_installer::install_application(
+                &doc.manifest.id,
+                &CODES,
+                &f.root,
+                "site.test",
+                f.project.to_str().unwrap(),
+                |root, domain, base_dir| prepared(root, domain, base_dir, &doc),
+                |stage| payload(stage, &doc),
+                |stage, php| run_archive(stage, &doc, php, &client, None, &channel),
+                || {},
+                |application, php, project| {
+                    setup(&f.root, project, "site.test", application, php, &doc, &channel).map(|()| false)
+                },
+                |_, _| Ok(()),
+            )
+        };
+        assert_eq!(install().unwrap_err().code, "err.installChecksum");
+        assert_eq!(state(&f.project, "example-cms").as_deref(), Some("pending"));
+        assert!(!f.project.join("public/installation/index.php").exists());
+
+        install().unwrap();
+        server.join().unwrap();
+        assert_eq!(state(&f.project, "example-cms").as_deref(), Some("installed"));
+        assert!(f.project.join("public/installation/index.php").is_file());
+        assert!(f.project.join(".osp/joomla-readme.md").is_file());
+        assert_eq!(fs::read(f.project.join(".osp/project.ini")).unwrap(), project_ini);
+        assert!(
+            fs::read_to_string(f.project.join(".gitignore")).unwrap().contains("/public/configuration.php")
+        );
     }
 
     #[test]

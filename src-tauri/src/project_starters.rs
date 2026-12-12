@@ -107,6 +107,8 @@ pub(crate) struct InstallArchive {
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checksum_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
     // Pinned SHA-256 digests for archives whose URL includes {phpVersion}.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sha256_by_php_version: BTreeMap<String, String>,
@@ -154,6 +156,9 @@ pub(crate) struct InstallSetup {
     pub invalid_input: Text,
     pub fields: Vec<SetupField>,
     pub drivers: BTreeMap<String, String>,
+    // Resolve the command's first entry from the starter package and run it in staging.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub package_script: bool,
     pub command: Vec<String>,
     pub request: serde_json::Value,
     pub result_file: String,
@@ -276,6 +281,9 @@ pub(crate) struct InstallConfig {
     // PHP module versions supported by the Composer application.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub php_versions: BTreeSet<String>,
+    // Minimum PHP module version for an installer without a version allowlist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub php_min_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive: Option<InstallArchive>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -332,6 +340,14 @@ pub(crate) struct InstallConfig {
     pub setup: Option<InstallSetup>,
 }
 
+fn php_module_version(version: &str) -> Option<(u8, u8)> {
+    let (major, minor) = version.split_once('.')?;
+    [major, minor]
+        .iter()
+        .all(|part| (1..=2).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit()))
+        .then_some((major.parse().ok()?, minor.parse().ok()?))
+}
+
 impl InstallConfig {
     fn supported_php_versions(&self) -> impl Iterator<Item = &str> {
         self.php_versions
@@ -342,6 +358,9 @@ impl InstallConfig {
 
     pub(crate) fn supports_php(&self, module: &str) -> bool {
         let version = module.strip_prefix("PHP-");
+        if let Some(minimum) = self.php_min_version.as_deref().and_then(php_module_version) {
+            return version.and_then(php_module_version).is_some_and(|version| version >= minimum);
+        }
         let mut supported = self.supported_php_versions().peekable();
         supported.peek().is_none() || supported.any(|candidate| Some(candidate) == version)
     }
@@ -350,9 +369,15 @@ impl InstallConfig {
         if self.supports_php(module) {
             return Ok(());
         }
-        let modules =
-            self.supported_php_versions().map(|version| format!("PHP-{version}")).collect::<Vec<_>>();
-        Err(CommandError::new("err.projectTemplateModule").with("module", modules.join(" / ")))
+        let modules = match &self.php_min_version {
+            Some(minimum) => format!("PHP-{minimum}+"),
+            None => self
+                .supported_php_versions()
+                .map(|version| format!("PHP-{version}"))
+                .collect::<Vec<_>>()
+                .join(" / "),
+        };
+        Err(CommandError::new("err.projectTemplateModule").with("module", modules))
     }
 
     pub(crate) fn web_dir(&self) -> &str {
@@ -612,20 +637,21 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
             && url.len() <= 512
             && url.chars().all(|c| c.is_ascii() && !c.is_control())
     };
-    let php_version_valid = |version: &str| {
-        version.split_once('.').is_some_and(|(major, minor)| {
-            [major, minor]
-                .iter()
-                .all(|part| (1..=2).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit()))
-        })
-    };
+    let sha256_valid = |digest: &str| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit());
     let install_valid = |install: &InstallConfig| {
         let has_composer = !install.create_project.is_empty();
         let engines = [has_composer, install.archive.is_some(), install.node_scaffold.is_some()];
         engines.into_iter().filter(|enabled| *enabled).count() == 1
             && (install.php_versions.is_empty() || (has_composer && m.php && !m.inherit_engines))
             && install.php_versions.len() <= 16
-            && install.php_versions.iter().all(|version| php_version_valid(version))
+            && install.php_versions.iter().all(|version| php_module_version(version).is_some())
+            && install.php_min_version.as_deref().is_none_or(|minimum| {
+                php_module_version(minimum).is_some()
+                    && m.php
+                    && !m.inherit_engines
+                    && install.node_scaffold.is_none()
+                    && install.supported_php_versions().next().is_none()
+            })
             && install.create_project.len() <= 128
             && install.node_build_script.as_deref().is_none_or(valid_id)
             && install
@@ -798,6 +824,7 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                     && (2..=32).contains(&setup.command.len())
                     && relative(&setup.command[0])
                     && !setup.command[0].starts_with('-')
+                    && (!setup.package_script || doc.assets.contains_key(&setup.command[0]))
                     && setup
                         .command
                         .iter()
@@ -810,14 +837,18 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
             && install.archive.as_ref().is_none_or(|a| {
                 url_valid(&a.url)
                     && a.checksum_url.as_deref().is_none_or(url_valid)
+                    && a.sha256.as_deref().is_none_or(|digest| {
+                        sha256_valid(digest)
+                            && a.release.is_none()
+                            && a.checksum_url.is_none()
+                            && a.sha256_by_php_version.is_empty()
+                    })
                     && a.url.contains("{phpVersion}") != a.sha256_by_php_version.is_empty()
                     && (a.sha256_by_php_version.is_empty()
                         || (a.release.is_none() && a.checksum_url.is_none()))
                     && a.sha256_by_php_version.len() <= 16
                     && a.sha256_by_php_version.iter().all(|(version, digest)| {
-                        php_version_valid(version)
-                            && digest.len() == 64
-                            && digest.bytes().all(|b| b.is_ascii_hexdigit())
+                        php_module_version(version).is_some() && sha256_valid(digest)
                     })
                     && (1_000..=1_000_000_000).contains(&a.max_archive_bytes)
                     && (a.extract.from_dir.is_empty() || relative(&a.extract.from_dir))

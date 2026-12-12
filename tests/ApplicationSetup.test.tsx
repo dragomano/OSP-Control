@@ -46,11 +46,12 @@ const setup = (
   database?: WorkspaceDatabase,
   install: StarterInstall | undefined = installConfig(starterId),
   packageManagers?: NodePackageManager[],
+  language = 'en',
 ) => {
   const onInstalled = vi.fn().mockResolvedValue(undefined);
   const onBusyChange = vi.fn();
   render(
-    <I18nContext.Provider value={{ lang: 'en', t, plural: (key) => key }}>
+    <I18nContext.Provider value={{ lang: language, t, plural: (key) => key }}>
       <ApplicationSetup
         project={project}
         starterId={starterId}
@@ -86,13 +87,21 @@ describe('Flarum setup', () => {
     });
     await clickInstall('Install Flarum');
 
-    expect(installProjectStarter).toHaveBeenCalledWith(project, 'flarum', expect.any(Function), [], {
-      title: 'Example Forum',
-      username: 'example_admin',
-      email: 'forum@example.test',
-      password: 'Sample-password-9',
-    });
-    expect(await screen.findByText('Flarum is installed. Restart OSPanel and open the forum.')).toBeVisible();
+    expect(installProjectStarter).toHaveBeenCalledWith(
+      project,
+      'flarum',
+      expect.any(Function),
+      [],
+      {
+        title: 'Example Forum',
+        username: 'example_admin',
+        email: 'forum@example.test',
+        password: 'Sample-password-9',
+      },
+      undefined,
+      'en',
+    );
+    expect(await screen.findByText('Flarum is installed. Open the forum.')).toBeVisible();
   });
 
   it('keeps the browser wizard when the database is deferred', async () => {
@@ -128,9 +137,15 @@ it('renders and submits fields for an arbitrary starter using only its manifest'
   );
   fireEvent.change(screen.getByLabelText('Site label'), { target: { value: 'Example site' } });
   await clickInstall('Set up example');
-  expect(installProjectStarter).toHaveBeenCalledWith(project, 'example-app', expect.any(Function), [], {
-    label: 'Example site',
-  });
+  expect(installProjectStarter).toHaveBeenCalledWith(
+    project,
+    'example-app',
+    expect.any(Function),
+    [],
+    { label: 'Example site' },
+    undefined,
+    'en',
+  );
   expect(await screen.findByText('Example installed')).toBeVisible();
 });
 
@@ -205,6 +220,54 @@ describe('Laravel setup', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('MySQL-8.4 is not ready');
     expect(await screen.findByRole('button', { name: 'Install Laravel' })).toBeEnabled();
     expect(onInstalled).not.toHaveBeenCalled();
+  });
+});
+
+describe('Joomla setup', () => {
+  it('submits the administrator details and current language when a database is saved', async () => {
+    vi.mocked(installProjectStarter).mockResolvedValue({
+      backupPath: 'C:/OSPanel/backups/starters/site.test',
+    });
+    setup(false, 'joomla', { engine: 'MariaDB-11.8', name: 'site_db' }, undefined, undefined, 'ru-RU');
+    expect(screen.getByText('Выбранная база: MariaDB-11.8 · site_db')).toBeVisible();
+    const fields = {
+      'Название сайта': 'Example Site',
+      'Имя администратора': 'Example Operator',
+      'Логин администратора': 'example_operator',
+      'Email администратора': 'operator@example.test',
+      'Пароль администратора': 'Fixture-password-12',
+    };
+    for (const [label, value] of Object.entries(fields)) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    await clickInstall('Установить Joomla');
+    expect(installProjectStarter).toHaveBeenCalledWith(
+      project,
+      'joomla',
+      expect.any(Function),
+      [],
+      {
+        'site-name': 'Example Site',
+        'admin-name': 'Example Operator',
+        'admin-username': 'example_operator',
+        'admin-email': 'operator@example.test',
+        'admin-password': 'Fixture-password-12',
+      },
+      undefined,
+      'ru-RU',
+    );
+    expect(await screen.findByText('Joomla установлена. Откройте сайт.')).toBeVisible();
+  });
+
+  it('leaves setup to the Joomla web wizard when the database is deferred', async () => {
+    vi.mocked(installProjectStarter).mockResolvedValue({
+      backupPath: 'C:/OSPanel/backups/starters/site.test',
+    });
+    setup(false, 'joomla');
+    expect(screen.queryByLabelText('Site name')).not.toBeInTheDocument();
+    await clickInstall('Install Joomla');
+    expect(installProjectStarter).toHaveBeenCalledWith(project, 'joomla', expect.any(Function), []);
+    expect(await screen.findByText('Joomla files are ready. Open the site to complete setup.')).toBeVisible();
   });
 });
 

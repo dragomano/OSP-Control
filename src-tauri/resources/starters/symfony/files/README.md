@@ -12,7 +12,7 @@ public/index.php initially displays an installation placeholder.
    Extra project files or edits to the placeholder must be resolved before installation.
 4. The original scaffold is retained under backups/starters/ in the OSPanel installation.
    Composer failures leave the original scaffold untouched and can be retried.
-5. Restart OSPanel and open the site. Activate its console environment with
+5. Open the site. Activate its console environment with
    `osp project __DOMAIN__`. There is no extra wrapper directory around Symfony's src/.
 6. Review .env and your database according to the requirements of the installed version.
    The installer prepares the selected database and writes DATABASE_URL into .env.

@@ -107,7 +107,7 @@ export function ApplicationSetup({
     starterText(hint, lang);
   const setup = savedDatabase ? install?.setup : undefined;
   const database = setup ? savedDatabase : undefined;
-  const done = starterText(setup?.done, lang) || text('done') || t('workspace.restartNeeded');
+  const done = starterText(setup?.done, lang) || text('done') || t('workspace.applicationInstalled');
   const phaseLabel = (key: StarterInstallProgress['phase']) =>
     key === 'startingModules'
       ? t('projectModules.starting')
@@ -125,10 +125,10 @@ export function ApplicationSetup({
     setDownload(null);
     setPhase(modulesToStart.length ? 'startingModules' : 'preparing');
     try {
-      const options: [StarterSetupInputs?, string?] = variant
-        ? [setupInputs, variant]
-        : setupInputs
-          ? [setupInputs]
+      const options: [StarterSetupInputs?, string?, string?] = setupInputs
+        ? [setupInputs, variant, lang]
+        : variant
+          ? [undefined, variant]
           : [];
       const installed = await installProjectStarter(
         project,

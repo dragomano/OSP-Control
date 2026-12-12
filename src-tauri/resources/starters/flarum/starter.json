@@ -128,12 +128,12 @@
       "es": "Instalar Flarum"
     },
     "hint": {
-      "en": "OSP Control downloads and verifies the official ZIP and extracts the forum. Restart OSPanel and open the site to complete the Flarum wizard.",
-      "ar": "ينزّل OSP Control ملف ZIP الرسمي ويتحقق منه ويستخرج ملفات المنتدى. أعد تشغيل OSPanel وافتح الموقع لإكمال خطوات معالج Flarum.",
-      "ru": "OSP Control загрузит и проверит официальный ZIP и распакует форум. Перезапустите OSPanel и откройте сайт, чтобы завершить установку в мастере Flarum.",
-      "uk": "OSP Control завантажить і перевірить офіційний ZIP та розпакує форум. Перезапустіть OSPanel і відкрийте сайт, щоб завершити встановлення в майстрі Flarum.",
-      "be": "OSP Control спампуе і праверыць афіцыйны ZIP і распакуе форум. Перазапусціце OSPanel і адкрыйце сайт, каб скончыць усталяванне ў майстры Flarum.",
-      "es": "OSP Control descarga y verifica el ZIP oficial y extrae el foro. Reinicia OSPanel y abre el sitio para completar el asistente de Flarum."
+      "en": "OSP Control downloads and verifies the official ZIP and extracts the forum. Open the site to complete the Flarum wizard.",
+      "ar": "ينزّل OSP Control ملف ZIP الرسمي ويتحقق منه ويستخرج ملفات المنتدى. افتح الموقع لإكمال خطوات معالج Flarum.",
+      "ru": "OSP Control загрузит и проверит официальный ZIP и распакует форум. Откройте сайт, чтобы завершить установку в мастере Flarum.",
+      "uk": "OSP Control завантажить і перевірить офіційний ZIP та розпакує форум. Відкрийте сайт, щоб завершити встановлення в майстрі Flarum.",
+      "be": "OSP Control спампуе і праверыць афіцыйны ZIP і распакуе форум. Адкрыйце сайт, каб скончыць усталяванне ў майстры Flarum.",
+      "es": "OSP Control descarga y verifica el ZIP oficial y extrae el foro. Abre el sitio para completar el asistente de Flarum."
     },
     "unsaved": {
       "en": "Save or discard your project changes before installing Flarum.",
@@ -144,12 +144,12 @@
       "es": "Guarda o descarta los cambios del proyecto antes de instalar Flarum."
     },
     "done": {
-      "en": "Flarum files installed. Restart OSPanel and open the site to configure the database and administrator.",
-      "ar": "ثُبّتت ملفات Flarum. أعد تشغيل OSPanel وافتح الموقع لإعداد قاعدة البيانات وحساب المسؤول.",
-      "ru": "Файлы Flarum установлены. Перезапустите OSPanel и откройте сайт, чтобы настроить базу данных и администратора.",
-      "uk": "Файли Flarum встановлено. Перезапустіть OSPanel і відкрийте сайт, щоб налаштувати базу даних та адміністратора.",
-      "be": "Файлы Flarum усталяваны. Перазапусціце OSPanel і адкрыйце сайт, каб наладзіць базу даных і адміністратара.",
-      "es": "Archivos de Flarum instalados. Reinicia OSPanel y abre el sitio para configurar la base de datos y el administrador."
+      "en": "Flarum files installed. Open the site to configure the database and administrator.",
+      "ar": "ثُبّتت ملفات Flarum. افتح الموقع لإعداد قاعدة البيانات وحساب المسؤول.",
+      "ru": "Файлы Flarum установлены. Откройте сайт, чтобы настроить базу данных и администратора.",
+      "uk": "Файли Flarum встановлено. Відкрийте сайт, щоб налаштувати базу даних та адміністратора.",
+      "be": "Файлы Flarum усталяваны. Адкрыйце сайт, каб наладзіць базу даных і адміністратара.",
+      "es": "Archivos de Flarum instalados. Abre el sitio para configurar la base de datos y el administrador."
     },
     "log": {
       "en": "Installation output",
@@ -253,12 +253,12 @@
         "es": "Base de datos elegida: {engine} · {name}"
       },
       "done": {
-        "en": "Flarum is installed. Restart OSPanel and open the forum.",
-        "ar": "ثُبّت Flarum. أعد تشغيل OSPanel وافتح المنتدى.",
-        "ru": "Flarum установлен. Перезапустите OSPanel и откройте форум.",
-        "uk": "Flarum встановлено. Перезапустіть OSPanel і відкрийте форум.",
-        "be": "Flarum усталяваны. Перазапусціце OSPanel і адкрыйце форум.",
-        "es": "Flarum está instalado. Reinicia OSPanel y abre el foro."
+        "en": "Flarum is installed. Open the forum.",
+        "ar": "ثُبّت Flarum. افتح المنتدى.",
+        "ru": "Flarum установлен. Откройте форум.",
+        "uk": "Flarum встановлено. Відкрийте форум.",
+        "be": "Flarum усталяваны. Адкрыйце форум.",
+        "es": "Flarum está instalado. Abre el foro."
       },
       "invalidInput": {
         "en": "Enter a forum title, a username with letters, numbers, underscores or hyphens, a valid email and a password with at least 8 characters and at most 72 bytes.",

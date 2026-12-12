@@ -13,7 +13,7 @@ public/index.php muestra inicialmente una página provisional de instalación.
    deben resolverse antes de la instalación.
 4. La estructura original se conserva en backups/starters/ dentro de la instalación
    de OSPanel. Los fallos de Composer dejan la estructura original intacta y se puede reintentar.
-5. Reinicia OSPanel y abre el sitio. Activa el entorno de consola del proyecto con
+5. Abre el sitio. Activa el entorno de consola del proyecto con
    `osp project __DOMAIN__`. No hay un directorio envolvente extra alrededor de src/.
 6. Revisa .env y tu base de datos según los requisitos de la versión instalada. El
    instalador prepara la base de datos seleccionada y escribe DATABASE_URL en .env. Tras

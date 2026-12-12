@@ -270,7 +270,8 @@ export function CreateProjectDialog({
   const supportsSqlite = database?.engines.includes('sqlite') ?? false;
   const databaseRequired = database?.required ?? false;
   const statuses = options?.moduleStatuses;
-  const hasPhpVersionRestriction = starterPhpVersions(template).length > 0;
+  const hasPhpVersionRestriction =
+    Boolean(template.starter?.manifest.install?.phpMinVersion) || starterPhpVersions(template).length > 0;
   const phpEngine =
     hasPhpVersionRestriction && !phpEngines.includes(phpEngineChoice)
       ? preferredTemplateEngine(preferRunningModules(phpEngines, statuses), globalEngines?.phpEngine)

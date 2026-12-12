@@ -2056,6 +2056,7 @@ export async function installProjectStarter(
   approvedModuleStarts?: string[],
   setupInputs?: StarterSetupInputs,
   variant?: string,
+  language?: string,
 ): Promise<StarterInstalled> {
   if (!isTauri()) {
     if (import.meta.env.VITE_UI_WORKSHOP !== '1') throw new Error('err.desktopOnly');
@@ -2090,6 +2091,7 @@ export async function installProjectStarter(
     ...(approvedModuleStarts?.length ? { approvedModuleStarts } : {}),
     ...(setupInputs ? { setupInputs } : {}),
     ...(variant ? { variant } : {}),
+    ...(language ? { language } : {}),
   });
 }
 

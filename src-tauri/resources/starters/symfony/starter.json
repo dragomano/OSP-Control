@@ -141,12 +141,12 @@
       "es": "Guarda o descarta los cambios del proyecto antes de instalar Symfony."
     },
     "done": {
-      "en": "Symfony installed in the project root. Restart OSPanel to apply the changes.",
-      "ar": "ثُبّت Symfony في جذر المشروع. أعد تشغيل OSPanel لتطبيق التغييرات.",
-      "ru": "Symfony установлен в корень проекта. Перезапустите OSPanel для применения изменений.",
-      "uk": "Symfony встановлено в корінь проєкту. Перезапустіть OSPanel для застосування змін.",
-      "be": "Symfony усталяваны ў корань праекта. Перазапусціце OSPanel для ўжывання змен.",
-      "es": "Symfony instalado en la raíz del proyecto. Reinicia OSPanel para aplicar los cambios."
+      "en": "Symfony installed in the project root. Open the project site.",
+      "ar": "ثُبّت Symfony في جذر المشروع. افتح موقع المشروع.",
+      "ru": "Symfony установлен в корень проекта. Откройте сайт проекта.",
+      "uk": "Symfony встановлено в корінь проєкту. Відкрийте сайт проєкту.",
+      "be": "Symfony усталяваны ў корань праекта. Адкрыйце сайт праекта.",
+      "es": "Symfony instalado en la raíz del proyecto. Abre el sitio del proyecto."
     },
     "log": {
       "en": "Composer output",

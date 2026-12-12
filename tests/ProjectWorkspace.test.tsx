@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   installProjectExample: vi.fn(),
   installProjectExampleTool: vi.fn(),
   openFileExternally: vi.fn(),
+  openInBrowser: vi.fn(),
 }));
 vi.mock('../src/ospanel', async (original) => ({
   ...(await original<typeof import('../src/ospanel')>()),
@@ -728,7 +729,7 @@ describe('project workspace drafts', () => {
         finish = resolve;
       });
     });
-    const { onClose } = setup();
+    const { onClose, notify } = setup();
     const install = await screen.findByRole('button', { name: 'Install Laravel' });
     await waitFor(() => expect(install).toBeEnabled());
     const kit = screen.getByRole('combobox', { name: 'Laravel starter kit' });
@@ -750,12 +751,19 @@ describe('project workspace drafts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
     expect(onClose).not.toHaveBeenCalled();
     finish({ backupPath: 'C:/OSPanel/backups/starters/laravel-site.test' });
-    await screen.findByText('Laravel installed in the project root. Restart OSPanel to apply the changes.');
+    const done = 'Laravel installed in the project root. Open the project site.';
+    await screen.findByText(done);
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Install Laravel' })).not.toBeInTheDocument(),
     );
     expect(screen.getByRole('tab', { name: 'Tasks' })).toBeEnabled();
     expect(mocks.readProjectWorkspace).toHaveBeenCalledTimes(2);
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(done, { label: 'Open', run: expect.any(Function) }),
+    );
+    expect(screen.queryByText(t('workspace.restartNeeded'))).not.toBeInTheDocument();
+    notify.mock.calls[0][1].run();
+    expect(mocks.openInBrowser).toHaveBeenCalledWith('https://shop.test');
   });
 
   it('allows diagnostics even when project settings cannot be loaded', async () => {

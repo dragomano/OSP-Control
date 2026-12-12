@@ -102,6 +102,12 @@ export function StarterSetupEditor({
           return formatMap(drivers);
         }}
       />
+      <StarterOptionSwitch
+        label={t('starter.setupPackageScript')}
+        checked={Boolean(value.packageScript)}
+        disabled={disabled}
+        onChange={(packageScript) => change({ ...value, packageScript })}
+      />
       <DraftTextarea
         label={t('starter.setupCommand')}
         value={formatList(value.command)}

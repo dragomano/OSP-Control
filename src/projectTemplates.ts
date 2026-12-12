@@ -150,6 +150,7 @@ export type StarterInstall = {
   phases: Record<string, StarterText>;
   createProject: string;
   phpVersions?: string[];
+  phpMinVersion?: string;
   projectVariants?: ComposerProjectVariants;
   nodeScaffold?: NodeScaffold;
   nodeBuildScript?: string;
@@ -157,6 +158,7 @@ export type StarterInstall = {
     release?: { url: string; path: string[] };
     url: string;
     checksumUrl?: string;
+    sha256?: string;
     sha256ByPhpVersion?: Record<string, string>;
     maxArchiveBytes: number;
     extract: { fromDir: string; to: string; requiredFiles: string[] };
@@ -189,6 +191,7 @@ export type StarterInstall = {
       maxBytes?: number;
     }[];
     drivers: Record<string, string>;
+    packageScript?: boolean;
     command: string[];
     request: Record<string, unknown>;
     resultFile: string;
@@ -332,6 +335,14 @@ export function starterPhpVersions(template: ProjectTemplate): string[] {
 }
 
 export function compatibleStarterPhpEngines(template: ProjectTemplate, engines: string[]): string[] {
+  const minimum = template.starter?.manifest.install?.phpMinVersion;
+  if (minimum) {
+    const [minMajor, minMinor] = minimum.split('.').map(Number);
+    return engines.filter((module) => {
+      const [, major, minor] = /^PHP-(\d{1,2})\.(\d{1,2})$/.exec(module) ?? [];
+      return Number(major) > minMajor || (Number(major) === minMajor && Number(minor) >= minMinor);
+    });
+  }
   const versions = starterPhpVersions(template);
   if (versions.length === 0) return engines;
   return engines.filter((module) => module.startsWith('PHP-') && versions.includes(module.slice(4)));

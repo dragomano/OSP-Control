@@ -10,7 +10,7 @@ El archivo public/index.php muestra inicialmente una página provisional de inst
    Resuelve los archivos adicionales del proyecto o los cambios en la página provisional antes de instalar.
 4. La plantilla original se conserva en backups/starters/ dentro de la instalación de OSPanel.
    Si Composer falla, la plantilla permanece intacta y puedes volver a intentarlo.
-5. Reinicia OSPanel y abre el sitio. Activa su entorno de consola con
+5. Abre el sitio. Activa su entorno de consola con
    `osp project __DOMAIN__`. No hay una carpeta adicional alrededor del directorio app/ de Laravel.
 6. Revisa .env y la base de datos según los requisitos de la versión instalada.
    El instalador prepara la base de datos seleccionada, descubre los paquetes,

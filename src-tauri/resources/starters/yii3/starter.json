@@ -111,12 +111,12 @@
       "es": "Guarda o descarta los cambios del proyecto antes de instalar Yii 3."
     },
     "done": {
-      "en": "Yii 3 is installed. Restart OSPanel and open the project site.",
-      "ar": "ثُبّت Yii 3. أعد تشغيل OSPanel وافتح موقع المشروع.",
-      "ru": "Yii 3 установлен. Перезапустите OSPanel и откройте сайт проекта.",
-      "uk": "Yii 3 встановлено. Перезапустіть OSPanel і відкрийте сайт проєкту.",
-      "be": "Yii 3 усталяваны. Перазапусціце OSPanel і адкрыйце сайт праекта.",
-      "es": "Yii 3 está instalado. Reinicia OSPanel y abre el sitio del proyecto."
+      "en": "Yii 3 is installed. Open the project site.",
+      "ar": "ثُبّت Yii 3. افتح موقع المشروع.",
+      "ru": "Yii 3 установлен. Откройте сайт проекта.",
+      "uk": "Yii 3 встановлено. Відкрийте сайт проєкту.",
+      "be": "Yii 3 усталяваны. Адкрыйце сайт праекта.",
+      "es": "Yii 3 está instalado. Abre el sitio del proyecto."
     },
     "log": {
       "en": "Composer output",

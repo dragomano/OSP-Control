@@ -102,12 +102,12 @@
       "es": "Instalar SMF"
     },
     "hint": {
-      "en": "Download the latest SMF 2.1 build, verify the archive, extract it into public/ and prepare the selected database. OSPanel settings in .osp are preserved. Restart OSPanel and open the site to finish the SMF setup wizard (database and administrator). The package includes English; other forum languages are installed later from the admin panel.",
-      "ar": "نزّل أحدث إصدار من SMF 2.1 وتحقّق من الأرشيف واستخرجه إلى public/ وجهّز قاعدة البيانات المحدّدة. تبقى إعدادات OSPanel في .osp محفوظة. بعد إعادة تشغيل OSPanel، افتح الموقع لإكمال معالج SMF وإعداد قاعدة البيانات والمسؤول. تتضمّن الحزمة الإنجليزية، ويمكن تثبيت اللغات الأخرى لاحقًا من لوحة الإدارة.",
-      "ru": "Последняя сборка SMF 2.1 будет загружена, архив проверен и распакован в public/, а выбранная база данных подготовлена. Настройки OSPanel в .osp сохранятся. После перезапуска OSPanel откройте сайт и завершите мастер установки SMF (база данных и администратор). В комплект входит английский; другие языки форума устанавливаются позже из админ-панели.",
-      "uk": "Останню збірку SMF 2.1 буде завантажено, архів перевірено й розпаковано в public/, а вибрану базу даних підготовлено. Налаштування OSPanel у .osp збережуться. Після перезапуску OSPanel відкрийте сайт і завершіть майстер встановлення SMF (база даних і адміністратор). До комплекту входить англійська; інші мови форуму встановлюються пізніше з адмін-панелі.",
-      "be": "Апошнюю зборку SMF 2.1 будзе спампавана, архіў правераны і распакаваны ў public/, а выбраная база даных падрыхтавана. Налады OSPanel у .osp захаваюцца. Пасля перазапуску OSPanel адкрыйце сайт і завяршыце майстар усталявання SMF (база даных і адміністратар). У камплект уваходзіць англійская; іншыя мовы форума ўсталёўваюцца пазней з адмін-панэлі.",
-      "es": "Se descargará la última compilación de SMF 2.1, se verificará el archivo, se extraerá en public/ y se preparará la base de datos seleccionada. Se conserva la configuración de OSPanel en .osp. Reinicia OSPanel y abre el sitio para completar el asistente de SMF (base de datos y administrador). El paquete incluye inglés; otros idiomas del foro se instalan más tarde desde el panel de administración."
+      "en": "Download the latest SMF 2.1 build, verify the archive, extract it into public/ and prepare the selected database. OSPanel settings in .osp are preserved. Open the site to finish the SMF setup wizard (database and administrator). The package includes English; other forum languages are installed later from the admin panel.",
+      "ar": "نزّل أحدث إصدار من SMF 2.1 وتحقّق من الأرشيف واستخرجه إلى public/ وجهّز قاعدة البيانات المحدّدة. تبقى إعدادات OSPanel في .osp محفوظة. افتح الموقع لإكمال معالج SMF وإعداد قاعدة البيانات والمسؤول. تتضمّن الحزمة الإنجليزية، ويمكن تثبيت اللغات الأخرى لاحقًا من لوحة الإدارة.",
+      "ru": "Последняя сборка SMF 2.1 будет загружена, архив проверен и распакован в public/, а выбранная база данных подготовлена. Настройки OSPanel в .osp сохранятся. Откройте сайт и завершите мастер установки SMF (база данных и администратор). В комплект входит английский; другие языки форума устанавливаются позже из админ-панели.",
+      "uk": "Останню збірку SMF 2.1 буде завантажено, архів перевірено й розпаковано в public/, а вибрану базу даних підготовлено. Налаштування OSPanel у .osp збережуться. Відкрийте сайт і завершіть майстер встановлення SMF (база даних і адміністратор). До комплекту входить англійська; інші мови форуму встановлюються пізніше з адмін-панелі.",
+      "be": "Апошнюю зборку SMF 2.1 будзе спампавана, архіў правераны і распакаваны ў public/, а выбраная база даных падрыхтавана. Налады OSPanel у .osp захаваюцца. Адкрыйце сайт і завяршыце майстар усталявання SMF (база даных і адміністратар). У камплект уваходзіць англійская; іншыя мовы форума ўсталёўваюцца пазней з адмін-панэлі.",
+      "es": "Se descargará la última compilación de SMF 2.1, se verificará el archivo, se extraerá en public/ y se preparará la base de datos seleccionada. Se conserva la configuración de OSPanel en .osp. Abre el sitio para completar el asistente de SMF (base de datos y administrador). El paquete incluye inglés; otros idiomas del foro se instalan más tarde desde el panel de administración."
     },
     "unsaved": {
       "en": "Save or discard your project changes before installing SMF.",
@@ -118,12 +118,12 @@
       "es": "Guarda o descarta los cambios del proyecto antes de instalar SMF."
     },
     "done": {
-      "en": "SMF files installed. Restart OSPanel and open the site to finish setup (database and administrator). English is included; other forum languages are added later from the admin panel.",
-      "ar": "ثُبّتت ملفات SMF. أعد تشغيل OSPanel وافتح الموقع لإكمال إعداد قاعدة البيانات والمسؤول. تتوفر الإنجليزية، ويمكن إضافة اللغات الأخرى من لوحة الإدارة.",
-      "ru": "Файлы SMF установлены. Перезапустите OSPanel и откройте сайт, чтобы завершить настройку (база данных и администратор). Английский входит в комплект; другие языки форума добавляются позже из админ-панели.",
-      "uk": "Файли SMF встановлено. Перезапустіть OSPanel і відкрийте сайт, щоб завершити налаштування (база даних і адміністратор). Англійська входить у комплект; інші мови форуму додаються пізніше з адмін-панелі.",
-      "be": "Файлы SMF усталяваны. Перазапусціце OSPanel і адкрыйце сайт, каб завяршыць наладжванне (база даных і адміністратар). Англійская ўваходзіць у камплект; іншыя мовы форума дадаюцца пазней з адмін-панэлі.",
-      "es": "Archivos de SMF instalados. Reinicia OSPanel y abre el sitio para completar la configuración (base de datos y administrador). El inglés viene incluido; otros idiomas del foro se añaden más tarde desde el panel de administración."
+      "en": "SMF files installed. Open the site to finish setup (database and administrator). English is included; other forum languages are added later from the admin panel.",
+      "ar": "ثُبّتت ملفات SMF. افتح الموقع لإكمال إعداد قاعدة البيانات والمسؤول. تتوفر الإنجليزية، ويمكن إضافة اللغات الأخرى من لوحة الإدارة.",
+      "ru": "Файлы SMF установлены. Откройте сайт, чтобы завершить настройку (база данных и администратор). Английский входит в комплект; другие языки форума добавляются позже из админ-панели.",
+      "uk": "Файли SMF встановлено. Відкрийте сайт, щоб завершити налаштування (база даних і адміністратор). Англійська входить у комплект; інші мови форуму додаються пізніше з адмін-панелі.",
+      "be": "Файлы SMF усталяваны. Адкрыйце сайт, каб завяршыць наладжванне (база даных і адміністратар). Англійская ўваходзіць у камплект; іншыя мовы форума дадаюцца пазней з адмін-панэлі.",
+      "es": "Archivos de SMF instalados. Abre el sitio para completar la configuración (base de datos y administrador). El inglés viene incluido; otros idiomas del foro se añaden más tarde desde el panel de administración."
     },
     "log": {
       "en": "Installation output",
