@@ -200,24 +200,50 @@
   }
 }
 .node-package-managers {
-  margin-bottom: 16px;
+  margin-block-start: 16px;
 }
 
-.node-package-managers p {
+.node-manager-hint {
   color: var(--muted);
   margin: 0;
-  padding: 0 16px;
+  padding: 0 15px 12px;
 }
 
-.node-package-manager-options {
+.node-package-managers > .notice {
+  margin: 0 15px 12px;
+}
+
+.node-manager-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 15px;
+  border-top: 1px solid var(--line);
+}
+
+.node-manager-row > input {
+  margin: 0;
+}
+
+.node-manager-info label {
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.node-manager-info small {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 24px;
-  padding: 16px;
+  align-items: baseline;
+  gap: 2px 8px;
 }
 
-.node-package-manager-options label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+@container (max-width: 420px) {
+  .node-manager-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-inline: 10px;
+  }
+  .node-manager-actions.row-actions {
+    grid-column: 2;
+  }
 }

@@ -6,10 +6,13 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use node_semver::Version;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     error::CommandError,
+    node_package_manager_install::{managed_entry, managed_version},
+    node_package_manager_update::ExternalManagers,
     paths::{external_path, hidden_command, resolve_installation},
     project_workspace::{base, child, read, sections_at},
     projects::{node_options, read_global_project_engines},
@@ -124,7 +127,7 @@ pub(crate) fn project_engine(
 }
 
 impl PackageManager {
-    const ALL: [Self; 5] = [Self::Npm, Self::Pnpm, Self::Yarn, Self::Bun, Self::Deno];
+    pub(super) const ALL: [Self; 5] = [Self::Npm, Self::Pnpm, Self::Yarn, Self::Bun, Self::Deno];
 
     pub(crate) fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|manager| manager.name() == name)
@@ -203,14 +206,16 @@ fn runtime_required() -> CommandError {
     CommandError::new("err.projectTemplateModule").with("module", "Node.js")
 }
 
-fn user_paths() -> Vec<PathBuf> {
+pub(super) fn user_paths() -> Vec<PathBuf> {
     let mut dirs: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect();
     for (variable, relative) in [
         ("BUN_INSTALL", "bin"),
         ("DENO_INSTALL", "bin"),
         ("PNPM_HOME", ""),
+        ("PNPM_HOME", "bin"),
         ("APPDATA", "npm"),
         ("LOCALAPPDATA", "pnpm"),
+        ("LOCALAPPDATA", "pnpm/bin"),
         ("LOCALAPPDATA", "Yarn/bin"),
         ("USERPROFILE", ".bun/bin"),
         ("USERPROFILE", ".deno/bin"),
@@ -224,7 +229,7 @@ fn user_paths() -> Vec<PathBuf> {
     dirs
 }
 
-fn bundled_npm(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+pub(super) fn bundled_npm(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     let node = child(dir, "node.exe").ok()?;
     let cli =
         child(&child(&child(&child(dir, "node_modules").ok()?, "npm").ok()?, "bin").ok()?, "npm-cli.js")
@@ -232,7 +237,10 @@ fn bundled_npm(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     (node.is_file() && cli.is_file()).then_some((node, cli))
 }
 
-fn on_path(manager: PackageManager, dirs: impl IntoIterator<Item = impl AsRef<Path>>) -> Option<PathBuf> {
+pub(super) fn on_path(
+    manager: PackageManager,
+    dirs: impl IntoIterator<Item = impl AsRef<Path>>,
+) -> Option<PathBuf> {
     dirs.into_iter().find_map(|dir| {
         ["exe", "cmd", "bat"].iter().find_map(|suffix| {
             let path = dir.as_ref().join(format!("{}.{suffix}", manager.name()));
@@ -241,36 +249,114 @@ fn on_path(manager: PackageManager, dirs: impl IntoIterator<Item = impl AsRef<Pa
     })
 }
 
+pub(super) fn node_installations(root: &Path, selected: Option<&str>) -> Vec<(String, PathBuf)> {
+    let mut engines = node_options(root).1;
+    if let Some(engine) = selected {
+        engines.retain(|candidate| candidate == engine);
+    }
+    if selected.is_none_or(|engine| engine == crate::system_runtimes::SYSTEM_NODE_ENGINE) {
+        engines.push(crate::system_runtimes::SYSTEM_NODE_ENGINE.into());
+    }
+    engines.into_iter().filter_map(|engine| Some((engine.clone(), node_dir(root, &engine).ok()?))).collect()
+}
+
+fn node_version(engine: &str, dir: &Path) -> Option<Version> {
+    if engine == crate::system_runtimes::SYSTEM_NODE_ENGINE {
+        let node = child(dir, "node.exe").ok()?;
+        return crate::system_runtimes::Runtime::Node.read_version(&node)?.parse().ok();
+    }
+    engine.strip_prefix("Node-")?.parse().ok()
+}
+
+pub(super) fn node_versions(root: &Path) -> Vec<Version> {
+    node_installations(root, None).iter().filter_map(|(engine, dir)| node_version(engine, dir)).collect()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum ManagerSource {
+    Managed,
+    Bundled,
+    External,
+    Missing,
+}
+
+#[derive(Serialize)]
+pub(crate) struct PackageManagerDetails {
+    manager: PackageManager,
+    source: ManagerSource,
+    version: Option<String>,
+}
+
 #[tauri::command]
-pub(crate) fn get_node_package_managers(
+pub(crate) async fn get_node_package_manager_details(
+    custom_path: Option<String>,
+) -> Result<Vec<PackageManagerDetails>, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = resolve_installation(custom_path.as_deref()).ok();
+        let external = ExternalManagers::discover(root.as_deref());
+        Ok(std::thread::scope(|scope| {
+            PackageManager::ALL
+                .map(|manager| {
+                    let external = &external;
+                    let root = root.as_deref();
+                    (
+                        manager,
+                        scope.spawn(move || {
+                            if let Some(version) = root.and_then(|root| managed_version(root, manager)) {
+                                return (ManagerSource::Managed, Some(version));
+                            }
+                            let Some(tool) = external.find(manager) else {
+                                return (ManagerSource::Missing, None);
+                            };
+                            let source =
+                                if tool.bundled { ManagerSource::Bundled } else { ManagerSource::External };
+                            (source, tool.version(&external))
+                        }),
+                    )
+                })
+                .into_iter()
+                .map(|(manager, work)| {
+                    let (source, version) = work.join().unwrap_or((ManagerSource::External, None));
+                    PackageManagerDetails { manager, source, version }
+                })
+                .collect()
+        }))
+    })
+    .await
+    .map_err(|_| CommandError::new("err.nodeManagerDetect"))?
+}
+
+#[tauri::command]
+pub(crate) async fn get_node_package_managers(
     custom_path: Option<String>,
     node_engine: Option<String>,
-) -> Vec<PackageManager> {
-    let root = resolve_installation(custom_path.as_deref()).ok();
-    installed(root.as_deref(), node_engine.as_deref(), &user_paths())
+) -> Result<Vec<PackageManager>, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = resolve_installation(custom_path.as_deref()).ok();
+        installed(root.as_deref(), node_engine.as_deref(), &user_paths())
+    })
+    .await
+    .map_err(|_| CommandError::new("err.nodeManagerDetect"))
 }
 
 fn installed(root: Option<&Path>, node_engine: Option<&str>, system_dirs: &[PathBuf]) -> Vec<PackageManager> {
-    let mut node_dirs = Vec::new();
-    if let Some(root) = root {
-        if node_engine == Some(crate::system_runtimes::SYSTEM_NODE_ENGINE)
-            && let Ok(dir) = node_dir(root, crate::system_runtimes::SYSTEM_NODE_ENGINE)
-        {
-            node_dirs.push(dir);
-        }
-        node_dirs.extend(
-            node_options(root)
-                .1
-                .into_iter()
-                .filter(|engine| node_engine.is_none_or(|selected| selected == engine))
-                .filter_map(|engine| node_dir(root, &engine).ok()),
-        );
-    }
+    let nodes = root.map(|root| node_installations(root, node_engine)).unwrap_or_default();
+    let managed_nodes = if root.is_some_and(|root| {
+        [PackageManager::Npm, PackageManager::Yarn]
+            .iter()
+            .any(|&manager| managed_version(root, manager).is_some())
+    }) {
+        nodes.iter().filter_map(|(engine, dir)| node_version(engine, dir)).collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
     PackageManager::ALL
         .into_iter()
         .filter(|&manager| {
-            (manager == PackageManager::Npm && node_dirs.iter().any(|dir| bundled_npm(dir).is_some()))
-                || on_path(manager, node_dirs.iter().chain(system_dirs)).is_some()
+            root.is_some_and(|root| managed_entry(root, manager, &managed_nodes).is_some())
+                || (manager == PackageManager::Npm && nodes.iter().any(|(_, dir)| bundled_npm(dir).is_some()))
+                || on_path(manager, nodes.iter().map(|(_, dir)| dir).chain(system_dirs)).is_some()
         })
         .collect()
 }
@@ -352,7 +438,17 @@ impl Runner {
             return Err(runtime_required());
         }
         let node_dir = node_dir(root, engine)?;
-        let (executable, cli) = if let Some((node, cli)) =
+        let managed = managed_version(root, manager).and_then(|_| {
+            let versions = if matches!(manager, PackageManager::Npm | PackageManager::Yarn) {
+                node_version(engine, &node_dir).into_iter().collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
+            managed_entry(root, manager, &versions)
+        });
+        let (executable, cli) = if let Some((path, needs_node)) = managed {
+            if needs_node { (child(&node_dir, "node.exe")?, Some(path)) } else { (path, None) }
+        } else if let Some((node, cli)) =
             (manager == PackageManager::Npm).then(|| bundled_npm(&node_dir)).flatten()
         {
             (node, Some(cli))

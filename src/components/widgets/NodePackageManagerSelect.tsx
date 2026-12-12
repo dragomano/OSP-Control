@@ -28,6 +28,16 @@ export function toggleNodePackageManager(manager: NodePackageManager, visible: b
   window.dispatchEvent(new Event(VISIBILITY_EVENT));
 }
 
+export function useHiddenNodePackageManagers() {
+  const [hidden, setHidden] = useState(hiddenManagers);
+  useEffect(() => {
+    const visibility = () => setHidden(hiddenManagers());
+    window.addEventListener(VISIBILITY_EVENT, visibility);
+    return () => window.removeEventListener(VISIBILITY_EVENT, visibility);
+  }, []);
+  return hidden;
+}
+
 export function useNodePackageManagers(enabled = true, nodeEngine?: string) {
   const [scan, setScan] = useState<{
     engine?: string;
@@ -36,7 +46,7 @@ export function useNodePackageManagers(enabled = true, nodeEngine?: string) {
   }>();
   const installed = scan?.engine === nodeEngine ? (scan?.installed ?? []) : [];
   const status = scan?.engine === nodeEngine ? (scan?.status ?? 'loading') : 'loading';
-  const [hidden, setHidden] = useState(hiddenManagers);
+  const hidden = useHiddenNodePackageManagers();
   useEffect(() => {
     if (!enabled) return;
     let revision = 0;
@@ -52,16 +62,13 @@ export function useNodePackageManagers(enabled = true, nodeEngine?: string) {
           if (current === revision) setScan({ engine: nodeEngine, installed: [], status: 'error' });
         });
     };
-    const visibility = () => setHidden(hiddenManagers());
     update();
     window.addEventListener('focus', update);
     window.addEventListener(PROJECT_ENGINES_UPDATED_EVENT, update);
-    window.addEventListener(VISIBILITY_EVENT, visibility);
     return () => {
       revision++;
       window.removeEventListener('focus', update);
       window.removeEventListener(PROJECT_ENGINES_UPDATED_EVENT, update);
-      window.removeEventListener(VISIBILITY_EVENT, visibility);
     };
   }, [enabled, nodeEngine]);
   return { installed, selectable: installed.filter((manager) => !hidden.includes(manager)), status };

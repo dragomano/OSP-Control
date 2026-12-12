@@ -1,7 +1,6 @@
 import { CircleArrowUp, Download, RotateCcw, Star, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
-import { nodePackageManagerNames } from '../../nodePackageManagers';
 import {
   type AddonsState,
   askConfirm,
@@ -12,8 +11,7 @@ import {
 } from '../../ospanel';
 import { PROJECT_ENGINES_UPDATED_EVENT } from '../../projectWorkspace';
 import type { Notify } from '../shared';
-import { Actions, Aura, Badge, Button, cx, EmptyState, Input, Notice, Panel } from '../ui';
-import { toggleNodePackageManager, useNodePackageManagers } from '../widgets/NodePackageManagerSelect';
+import { Actions, Aura, Badge, Button, cx, EmptyState, Notice, Panel } from '../ui';
 import { AvailableVersion, InstalledVersion, VersionTableHeader } from './VersionTable';
 
 const actionIcons = {
@@ -178,7 +176,6 @@ export function NodeVersions({
 
   return (
     <>
-      <NodePackageManagers />
       {inventoryError != null && (
         <Notice className="notice" role="alert">
           {errorText(t, inventoryError, 'err.nodeOperation')}
@@ -266,38 +263,5 @@ export function NodeVersions({
         <Notice className="notice">{t('err.nodeNvmMissing')}</Notice>
       )}
     </>
-  );
-}
-
-function NodePackageManagers() {
-  const { t } = useI18n();
-  const id = useId();
-  const { installed, selectable, status } = useNodePackageManagers();
-  return (
-    <Panel className="service-list addons-panel node-package-managers" aria-busy={status === 'loading'}>
-      <h2>{t('nodeManager.title')}</h2>
-      <p>{t('nodeManager.hint')}</p>
-      {installed.length > 0 && (
-        <div className="node-package-manager-options">
-          {installed.map((manager) => (
-            <label key={manager} htmlFor={`${id}-${manager}`}>
-              <Input
-                id={`${id}-${manager}`}
-                type="checkbox"
-                checked={selectable.includes(manager)}
-                onChange={(event) => toggleNodePackageManager(manager, event.target.checked)}
-              />
-              {nodePackageManagerNames[manager]}
-            </label>
-          ))}
-        </div>
-      )}
-      {status === 'error' && <Notice role="alert">{t('nodeManager.detectFailed')}</Notice>}
-      {installed.length === 0 && status !== 'error' && (
-        <EmptyState className="empty-note">
-          {t(status === 'loading' ? 'common.loading' : 'nodeManager.empty')}
-        </EmptyState>
-      )}
-    </Panel>
   );
 }

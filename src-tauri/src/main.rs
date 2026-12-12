@@ -28,6 +28,8 @@ mod module_releases;
 mod module_removal;
 mod module_updates;
 mod node_package_manager;
+mod node_package_manager_install;
+mod node_package_manager_update;
 mod node_releases;
 mod offline;
 mod panel_api;
@@ -415,6 +417,9 @@ fn main() {
             rust_addon::change_rust_addon,
             rust_addon::open_rust_addon,
             node_package_manager::get_node_package_managers,
+            node_package_manager::get_node_package_manager_details,
+            node_package_manager_install::get_node_package_manager_releases,
+            node_package_manager_install::change_node_package_manager,
             node_package_manager::save_project_node_package_manager,
             addons::open_addon_folder,
             addons::change_node_version,

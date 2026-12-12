@@ -39,7 +39,7 @@ impl Runtime {
         }
     }
 
-    fn read_version(self, exe: &Path) -> Option<String> {
+    pub(super) fn read_version(self, exe: &Path) -> Option<String> {
         let mut command = hidden_command(external_path(exe));
         command.current_dir(external_path(exe.parent()?)).stdin(Stdio::null());
         match self {

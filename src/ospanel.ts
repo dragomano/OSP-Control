@@ -1,7 +1,12 @@
 import type { HostsDocument, HostsSaveResult } from './hosts';
 import type { OsPanelMenuDocument, OsPanelMenuItem, OsPanelMenuSaveResult } from './menu';
 import type { ModuleProfiles, ProfileDocument, ProfileSave } from './moduleProfiles';
-import type { NodePackageManager } from './nodePackageManagers';
+import type {
+  NodePackageManager,
+  NodePackageManagerAction,
+  NodePackageManagerDetails,
+  NodePackageManagerRelease,
+} from './nodePackageManagers';
 import type { DockerExportOptions, DockerExportPreview } from './projectDocker';
 import { normalizeProjectDomain } from './projectDomain';
 import { matchesProjectSearch, type ProjectTags, tagsForProject } from './projectTags';
@@ -1322,6 +1327,23 @@ export async function getAddons(): Promise<AddonsState> {
 
 export async function getNodePackageManagers(nodeEngine?: string): Promise<NodePackageManager[]> {
   return isTauri() ? invoke('get_node_package_managers', { ...customPathArgs(), nodeEngine }) : [];
+}
+
+export async function getNodePackageManagerDetails(): Promise<NodePackageManagerDetails[]> {
+  return isTauri() ? invoke('get_node_package_manager_details', customPathArgs()) : [];
+}
+
+export async function getNodePackageManagerReleases(): Promise<NodePackageManagerRelease[]> {
+  return isTauri() ? invoke('get_node_package_manager_releases', customPathArgs()) : [];
+}
+
+export async function changeNodePackageManager(
+  manager: NodePackageManager,
+  action: NodePackageManagerAction,
+  release?: string,
+): Promise<string | null> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  return invoke('change_node_package_manager', { ...customPathArgs(), manager, action, release });
 }
 
 export async function openAddonFolder(name: string): Promise<void> {

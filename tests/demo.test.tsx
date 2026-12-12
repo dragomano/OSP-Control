@@ -12,6 +12,7 @@ import {
   discoverOsPanel,
   fetchOverviewMetrics,
   getGlobalProjectEngines,
+  getNodePackageManagers,
   getProjectActivity,
   getProjectModuleOptions,
   installModuleUpdate,
@@ -57,6 +58,12 @@ vi.mock('../src/ospanel', async (importOriginal) => {
     openAddonFolder: vi.fn(),
     openInBrowser: vi.fn().mockResolvedValue(undefined),
     getNodeReleases: async () => (await import('../src/demo/adapter')).getNodeReleases(),
+    getNodePackageManagerDetails: async () =>
+      (await import('../src/demo/adapter')).getNodePackageManagerDetails(),
+    getNodePackageManagerReleases: async () =>
+      (await import('../src/demo/adapter')).getNodePackageManagerReleases(),
+    changeNodePackageManager: async (...args: Parameters<typeof actual.changeNodePackageManager>) =>
+      (await import('../src/demo/adapter')).changeNodePackageManager(...args),
     getGoVersions: async () => (await import('../src/demo/adapter')).getGoVersions(),
     getGoReleases: async () => (await import('../src/demo/adapter')).getGoReleases(),
     getRustAddon: async () => (await import('../src/demo/adapter')).getRustAddon(),
@@ -110,6 +117,39 @@ function renderAddons() {
 }
 
 describe('demo isolation and navigation', () => {
+  it('adds and removes a package manager from project choices and protects the bundled npm', async () => {
+    renderAddons();
+    fireEvent.click(screen.getByRole('tab', { name: 'Node.js' }));
+    const install = await screen.findByRole('button', { name: 'Install Yarn' });
+    const versions = await screen.findByRole('heading', { name: 'Node.js versions' });
+    const managers = screen.getByRole('heading', { name: 'Package managers' });
+    expect(versions.compareDocumentPosition(managers)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await waitFor(() => expect(install).toBeEnabled());
+    expect(screen.getByRole('button', { name: 'Update pnpm' })).toBeEnabled();
+    expect(screen.queryByText('Installed outside OSP Control')).not.toBeInTheDocument();
+    expect(screen.getByText('10.18.3')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove pnpm' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove npm' })).toBeDisabled();
+    expect(await getNodePackageManagers()).not.toContain('yarn');
+
+    fireEvent.click(install);
+    const remove = await screen.findByRole('button', { name: 'Remove Yarn' });
+    expect(screen.getByRole('checkbox', { name: 'Yarn' })).toBeChecked();
+    expect(await getNodePackageManagers()).toContain('yarn');
+
+    fireEvent.click(remove);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    expect(await screen.findByRole('button', { name: 'Install Yarn' })).toBeEnabled();
+    expect(await getNodePackageManagers()).not.toContain('yarn');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Update pnpm' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Update pnpm' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText('10.19.0', { exact: true })).toBeInTheDocument();
+  });
+
   it('offers a newer patch release than the installed application version', async () => {
     const [major, minor, patch] = APP_VERSION.split(/[.+-]/);
     const { version } = await checkAppUpdate();

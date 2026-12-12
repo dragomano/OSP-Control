@@ -8,6 +8,7 @@ import { documentationEntry, type Notify } from '../shared';
 import { Actions, Button, EmptyState, Notice, Panel, Tab, Tabs } from '../ui';
 import { PageHeader } from '../widgets/PageHeader';
 import { GoVersions, useGoVersions } from './GoVersions';
+import { NodePackageManagers, useNodePackageManagerActions } from './NodePackageManagers';
 import { NodeVersions, useNodeVersions } from './NodeVersions';
 import { RUSTUP_URL, RustVersions, useRustAddon } from './RustVersions';
 import { SystemRuntime, useSystemRuntime } from './SystemRuntime';
@@ -80,15 +81,21 @@ export function Addons({
       onPanelChange?.();
     },
   });
-  const go = useGoVersions(isGo, Boolean(blocked || node.working || system.working), notify, async () => {
-    await loadInventory();
-    await system.reload();
-    window.dispatchEvent(new Event(PROJECT_ENGINES_UPDATED_EVENT));
-    onPanelChange?.();
-  });
+  const managers = useNodePackageManagerActions(isNode, notify);
+  const go = useGoVersions(
+    isGo,
+    Boolean(blocked || node.working || managers.working || system.working),
+    notify,
+    async () => {
+      await loadInventory();
+      await system.reload();
+      window.dispatchEvent(new Event(PROJECT_ENGINES_UPDATED_EVENT));
+      onPanelChange?.();
+    },
+  );
   const rust = useRustAddon(
     isRust,
-    Boolean(blocked || node.working || go.working || system.working),
+    Boolean(blocked || node.working || managers.working || go.working || system.working),
     notify,
     async () => {
       await loadInventory();
@@ -96,10 +103,12 @@ export function Addons({
       onPanelChange?.();
     },
   );
-  const portableWorking = Boolean(node.working || go.working || rust.working);
+  const portableWorking = Boolean(node.working || managers.working || go.working || rust.working);
   const working = portableWorking || !!system.working;
   useWindowIdleBlock(working);
-  const refreshing = system.loading || (isRust ? rust.loading : isGo ? go.loading : node.loading);
+  const refreshing =
+    system.loading ||
+    (isRust ? rust.loading : isGo ? go.loading : node.loading || (isNode && managers.loading));
   const installedAddons = inventory?.addons ?? [];
   const addons = installedAddons.some(({ name }) => name.toLowerCase() === 'rust')
     ? installedAddons
@@ -208,15 +217,21 @@ export function Addons({
         ) : isGo ? (
           <GoVersions state={{ ...go, blocked: go.blocked || !!rust.working || !!system.working }} />
         ) : isNode ? (
-          <NodeVersions
-            inventory={inventory}
-            inventoryError={inventoryError}
-            state={node}
-            systemPrimary={system.installations.some(
-              (installed) => installed.primary || installed.herdPrimaryVersion,
-            )}
-            blocked={Boolean(blocked || go.working || rust.working || system.working)}
-          />
+          <>
+            <NodeVersions
+              inventory={inventory}
+              inventoryError={inventoryError}
+              state={node}
+              systemPrimary={system.installations.some(
+                (installed) => installed.primary || installed.herdPrimaryVersion,
+              )}
+              blocked={Boolean(blocked || managers.working || go.working || rust.working || system.working)}
+            />
+            <NodePackageManagers
+              state={managers}
+              blocked={Boolean(blocked || node.working || go.working || rust.working || system.working)}
+            />
+          </>
         ) : (
           <Panel className="service-list addons-panel">
             <h2>{t('addons.all')}</h2>

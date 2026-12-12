@@ -4,7 +4,14 @@ export { requestAppConfirm as askConfirm } from '../ospanel';
 export { getProjectActivity } from './projects';
 
 import { APP_VERSION } from '../brand';
-import { NODE_PACKAGE_MANAGERS, nodePackageManagerScript } from '../nodePackageManagers';
+import {
+  NODE_PACKAGE_MANAGERS,
+  type NodePackageManager,
+  type NodePackageManagerAction,
+  type NodePackageManagerDetails,
+  type NodePackageManagerRelease,
+  nodePackageManagerScript,
+} from '../nodePackageManagers';
 import {
   type AddonsState,
   type AppUpdate,
@@ -346,8 +353,52 @@ export async function listMonospaceFonts(): Promise<string[]> {
   return ['Cascadia Code', 'Consolas', 'Courier New', 'Fira Code', 'Intel One Mono', 'JetBrains Mono'];
 }
 
+const demoManagerVersions: Record<NodePackageManager, string> = {
+  npm: '11.6.2',
+  pnpm: '10.19.0',
+  yarn: '4.10.3',
+  bun: '1.3.2',
+  deno: '2.5.6',
+};
+const demoManagedTools = new Map<NodePackageManager, string>([['bun', '1.3.2']]);
+let demoPnpmVersion = '10.18.3';
+
+export async function getNodePackageManagerDetails(): Promise<NodePackageManagerDetails[]> {
+  return NODE_PACKAGE_MANAGERS.map((manager) => {
+    const version = demoManagedTools.get(manager);
+    if (version) return { manager, source: 'managed', version };
+    if (manager === 'pnpm') return { manager, source: 'external', version: demoPnpmVersion };
+    if (manager === 'npm') return { manager, source: 'bundled', version: demoManagerVersions.npm };
+    return { manager, source: 'missing', version: null };
+  });
+}
+
+export async function getNodePackageManagerReleases(): Promise<NodePackageManagerRelease[]> {
+  return NODE_PACKAGE_MANAGERS.map((manager) => ({
+    manager,
+    version: demoManagerVersions[manager],
+    failed: false,
+  }));
+}
+
+export async function changeNodePackageManager(
+  manager: NodePackageManager,
+  action: NodePackageManagerAction,
+  release?: string,
+): Promise<string | null> {
+  if (action === 'remove' && demoManagedTools.delete(manager)) return null;
+  if (action !== 'remove' && release && release === demoManagerVersions[manager]) {
+    if (manager === 'pnpm') demoPnpmVersion = release;
+    else demoManagedTools.set(manager, release);
+    return release;
+  }
+  throw new Error('err.nodeManagerOperation');
+}
+
 export async function getNodePackageManagers() {
-  return [...NODE_PACKAGE_MANAGERS];
+  return (await getNodePackageManagerDetails())
+    .filter(({ source }) => source !== 'missing')
+    .map(({ manager }) => manager);
 }
 
 export const runStarterNodeAction: typeof runBrowserStarterNodeAction = async (
