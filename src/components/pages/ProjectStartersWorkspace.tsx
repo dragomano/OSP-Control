@@ -255,7 +255,15 @@ export function ProjectStartersWorkspace({
   const save = () =>
     run(async () => {
       if (!draft || invalid) return;
-      const saved = await saveProjectStarter(draft);
+      const install = draft.manifest.install;
+      const manifest =
+        install?.payload?.composerName !== undefined && !install.archive
+          ? {
+              ...draft.manifest,
+              install: { ...install, payload: { ...install.payload, composerName: undefined } },
+            }
+          : draft.manifest;
+      const saved = await saveProjectStarter({ ...draft, manifest });
       setDraft(saved);
       setJson(JSON.stringify(saved.manifest, null, 2));
       setObjects({});
@@ -455,6 +463,7 @@ export function ProjectStartersWorkspace({
         createProject: '',
         phpVersions: undefined,
         projectVariants: undefined,
+        payload: { ...install.payload, composerName: undefined },
       });
     } else if (kind === 'composer' && install.archive) {
       changeInstall({ archive: undefined });
@@ -682,9 +691,6 @@ export function ProjectStartersWorkspace({
                     (versions) => changeInstall({ phpVersions: versions.length ? versions : undefined }),
                   )}
                   {installSwitch('scripts', 'starter.scripts')}
-                  {installField('starter.payloadName', install.payload.composerName ?? '', (value) =>
-                    changeInstall({ payload: { ...install.payload, composerName: value || undefined } }),
-                  )}
                   {collectionArea(
                     'starter.payloadFiles',
                     install.payload.files,
@@ -765,6 +771,9 @@ export function ProjectStartersWorkspace({
                           changeInstall({
                             archive: { ...archive, extract: { ...archive.extract, requiredFiles } },
                           }),
+                      )}
+                      {installField('starter.payloadName', install.payload.composerName ?? '', (value) =>
+                        changeInstall({ payload: { ...install.payload, composerName: value || undefined } }),
                       )}
                     </>
                   );

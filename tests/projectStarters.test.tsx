@@ -179,7 +179,33 @@ describe('ProjectStartersWorkspace', () => {
     );
   });
 
-  it('edits archive checksums and a database setup on a starter with a synthetic ID', async () => {
+  it('edits the Composer source and discards a legacy payload name on save', async () => {
+    const doc = structuredClone(DEFAULT_STARTERS.find((item) => item.manifest.id === 'yii3'));
+    if (!doc?.manifest.install) throw new Error('Missing Composer fixture');
+    doc.manifest.id = 'example-composer';
+    doc.manifest.name = 'Example Composer application';
+    doc.manifest.install.createProject = 'example/application';
+    doc.manifest.install.payload.composerName = 'example/application';
+    mocks.listProjectStarters.mockResolvedValue([{ id: doc.manifest.id, document: doc, error: null }]);
+
+    renderWorkspace();
+    fireEvent.click(await screen.findByRole('button', { name: /Example Composer application/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Install' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Engine' }));
+    expect(screen.queryByLabelText('composer.json package name')).not.toBeInTheDocument();
+    const source = screen.getByLabelText('Composer package (create-project)');
+    expect(source).toHaveValue('example/application');
+    fireEvent.change(source, { target: { value: 'example/replacement' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
+    const { install } = mocks.saveProjectStarter.mock.calls[0][0].manifest;
+    expect(install.createProject).toBe('example/replacement');
+    expect(JSON.parse(JSON.stringify(install.payload))).toEqual({
+      files: doc.manifest.install.payload.files,
+    });
+  });
+
+  it('edits archive checks, checksums and a database setup on a starter with a synthetic ID', async () => {
     const doc = structuredClone(DEFAULT_STARTERS.find((item) => item.manifest.id === 'flarum'));
     if (!doc) throw new Error('Missing archive setup fixture');
     doc.manifest.id = 'example-forum';
@@ -191,6 +217,10 @@ describe('ProjectStartersWorkspace', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Example forum/ }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Install' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Engine' }));
+    expect(screen.queryByLabelText('Composer package (create-project)')).not.toBeInTheDocument();
+    const payloadName = screen.getByLabelText('composer.json package name');
+    expect(payloadName).toHaveValue('flarum/flarum');
+    fireEvent.change(payloadName, { target: { value: 'example/forum' } });
     const checksums = screen.getByLabelText('SHA-256 by PHP version (version=hash)');
     const previous = (checksums as HTMLTextAreaElement).value;
     const hash = 'a'.repeat(64);
@@ -213,6 +243,7 @@ describe('ProjectStartersWorkspace', () => {
     await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
     expect(mocks.saveProjectStarter.mock.calls[0][0].manifest.install).toMatchObject({
       archive: { sha256ByPhpVersion: { '8.6': hash } },
+      payload: { composerName: 'example/forum' },
       nodeBuildScript: 'build-assets',
       setup: {
         packageScript: true,

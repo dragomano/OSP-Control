@@ -515,7 +515,6 @@
     },
     "scripts": false,
     "payload": {
-      "composerName": "laravel/laravel",
       "files": [
         "artisan",
         "public/index.php",
