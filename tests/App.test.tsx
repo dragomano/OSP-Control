@@ -630,6 +630,59 @@ describe('App (browser mode: adapter serves mocks)', () => {
       expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Удалить проект my-shop.test'));
     });
 
+    it('confirms only the subdomain folder and section, and keeps the parent project', async () => {
+      localStorage.setItem('ospanel.lang', 'en');
+      const snapshot = await ospanel.discoverOsPanel();
+      const parent = {
+        php: '8.4',
+        type: 'Nginx',
+        ssl: false,
+        domain: 'example.test',
+        path: 'C:\\Panel\\home\\example.test',
+      };
+      const subdomain = { ...parent, domain: 'shop.example.test' };
+      const folder = `${parent.path}\\store`;
+      ospanelMocks.discoverOsPanel.mockResolvedValueOnce({ ...snapshot, projects: [parent, subdomain] });
+      const preview = vi.spyOn(ospanel, 'previewProjectDeletion').mockResolvedValue({
+        kind: 'subdomain',
+        folder,
+        revision: 'confirmed-revision',
+      });
+      const remove = vi.spyOn(ospanel, 'deleteProject').mockResolvedValue({});
+      const confirm = confirmYes().mockReturnValueOnce(false);
+      try {
+        render(<App />);
+        fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Projects' }));
+        const row = await projectRow(subdomain.domain);
+        const chooseDelete = () => {
+          fireEvent.click(within(row).getByRole('button', { name: 'Actions' }));
+          fireEvent.click(screen.getByRole('menuitem', { name: 'Delete subdomain' }));
+        };
+        chooseDelete();
+        await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining(folder)));
+        expect(confirm.mock.calls[0][0]).toContain(subdomain.domain);
+        expect(confirm.mock.calls[0][0]).toContain('project.ini');
+        expect(remove).not.toHaveBeenCalled();
+        expect(row).toBeVisible();
+
+        chooseDelete();
+        await waitFor(() => expect(row).not.toBeInTheDocument());
+        expect(preview).toHaveBeenCalledTimes(2);
+        expect(remove).toHaveBeenCalledExactlyOnceWith(
+          subdomain.domain,
+          undefined,
+          parent.path,
+          'confirmed-revision',
+        );
+        expect(await projectRow(parent.domain)).toBeVisible();
+        expect(screen.getByRole('button', { name: 'Restart panel' })).toBeInTheDocument();
+      } finally {
+        preview.mockRestore();
+        remove.mockRestore();
+        confirm.mockRestore();
+      }
+    });
+
     it('asks only for project confirmation when the project uses SQLite', async () => {
       const confirm = confirmYes();
       render(<App />);

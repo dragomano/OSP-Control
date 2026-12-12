@@ -14,13 +14,16 @@ use serde::{Deserialize, Serialize};
 use crate::addon_environment::RuntimeAddon;
 use crate::error::{CommandError, spawn_failed};
 use crate::panel_api::{
-    Service, dat_field, dat_node_map, dat_string_value, modules_from_api, parse_osp_json, projects_from_api,
+    Project, Service, dat_field, dat_node_map, dat_string_value, modules_from_api, parse_osp_json,
+    projects_from_api,
 };
 use crate::paths::{
     external_path, hidden_command, is_valid_domain, normalize_project_domain, resolve_installation,
 };
 use crate::project_database::{self, DeletionTarget};
 use crate::project_workspace::child;
+
+mod subdomain;
 
 // --- Per-project module versions (home/<domain>/.osp/project.ini) ---
 // The file is edited by the user: only the values of the needed keys are changed,
@@ -493,7 +496,19 @@ pub(crate) struct DeletedProject {
     cleanup_path: Option<String>,
 }
 
-fn project_to_delete(root: &Path, domain: &str, base_dir: Option<&str>) -> Result<PathBuf, CommandError> {
+fn shared_project_directory(dir: &Path, domain: &str, registered: &[Project]) -> bool {
+    registered.iter().any(|project| {
+        !project.domain.eq_ignore_ascii_case(domain)
+            && fs::canonicalize(&project.path).is_ok_and(|path| path == dir)
+    })
+}
+
+fn project_to_delete(
+    root: &Path,
+    domain: &str,
+    base_dir: Option<&str>,
+    registered: &[Project],
+) -> Result<PathBuf, CommandError> {
     if !is_valid_domain(domain) {
         return Err(CommandError::new("err.invalidDomain"));
     }
@@ -505,18 +520,55 @@ fn project_to_delete(root: &Path, domain: &str, base_dir: Option<&str>) -> Resul
     if base_dir.is_some_and(|path| fs::canonicalize(path).ok().as_ref() != Some(&project)) {
         return Err(CommandError::new("err.accessDenied"));
     }
+    // The panel may still report a shared base_dir after an edit, or not yet know
+    // about a second section added on disk. Either source can veto deletion.
+    let offline = registered.is_empty().then(|| crate::offline::scan_projects(root));
+    let registered = offline.as_deref().unwrap_or(registered);
+    let layout_error = || CommandError::new("err.projectDeleteLayout").with("domain", domain);
+    if shared_project_directory(&project, domain, registered) {
+        return Err(layout_error());
+    }
+    // A standalone home/<domain> project can use panel defaults without an INI.
+    let ini = child(&child(&project, ".osp")?, "project.ini")?;
+    if let Some(content) = crate::project_workspace::read(&ini)? {
+        let sections = crate::project_workspace::parse(&content)?;
+        if sections.len() != 1 || !sections.keys().any(|name| name.eq_ignore_ascii_case(domain)) {
+            return Err(layout_error());
+        }
+    }
     Ok(project)
 }
 
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum ProjectDeletionPreview {
+    Project { database: Option<DeletionTarget> },
+    Subdomain { folder: String, revision: String },
+}
+
+fn deletion_preview(
+    root: &Path,
+    domain: &str,
+    base_dir: &str,
+    registered: &[Project],
+) -> Result<ProjectDeletionPreview, CommandError> {
+    let dir = fs::canonicalize(base_dir)?;
+    if !dir.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(domain)) {
+        return subdomain::preview(root, domain, base_dir, registered);
+    }
+    let project = project_to_delete(root, domain, Some(base_dir), registered)?;
+    let database = project_database::server_for_deletion(&project)?.map(|db| db.deletion_target(root));
+    Ok(ProjectDeletionPreview::Project { database })
+}
+
 #[tauri::command(async)]
-pub(crate) fn project_database_for_deletion(
+pub(crate) fn preview_project_deletion(
     domain: String,
     custom_path: Option<String>,
     base_dir: String,
-) -> Result<Option<DeletionTarget>, CommandError> {
+) -> Result<ProjectDeletionPreview, CommandError> {
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
-    let project = project_to_delete(&root, &domain, Some(&base_dir))?;
-    Ok(project_database::server_for_deletion(&project)?.map(|db| db.deletion_target(&root)))
+    deletion_preview(&root, &domain, &base_dir, &projects_from_api(&root))
 }
 
 fn deletion_recovery(path: &Path) -> CommandError {
@@ -527,11 +579,14 @@ static PROJECT_DELETE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 fn delete_project_on_disk(
     root: &Path,
-    project: &Path,
     domain: &str,
+    base_dir: Option<&str>,
     database: Option<ProjectDatabaseChoice>,
+    registered: &[Project],
 ) -> Result<DeletedProject, CommandError> {
-    let current = project_database::server_for_deletion(project)?;
+    // Recheck the directory after confirmation, before touching logs, files or the database.
+    let project = project_to_delete(root, domain, base_dir, registered)?;
+    let current = project_database::server_for_deletion(&project)?;
     if database.as_ref().map(|choice| &choice.target)
         != current.as_ref().map(|db| db.deletion_target(root)).as_ref()
     {
@@ -544,6 +599,18 @@ fn delete_project_on_disk(
         return Ok(DeletedProject::default());
     };
 
+    with_detached_directory(root, &project, |stage| {
+        remove_project_logs(root, domain)?;
+        project_database::drop_database(root, stage, &db, &choice.target)
+    })
+}
+
+// Keep the directory recoverable until the database or INI change has succeeded.
+fn with_detached_directory(
+    root: &Path,
+    project: &Path,
+    commit: impl FnOnce(&Path) -> Result<(), CommandError>,
+) -> Result<DeletedProject, CommandError> {
     let id = format!(
         "{}-{}-{}",
         crate::paths::unix_now(),
@@ -553,15 +620,12 @@ fn delete_project_on_disk(
     let stage = root.join(format!(".osp-delete-{id}"));
     fs::create_dir(&stage)?;
     let staged = stage.join("project");
-    // Detach the directory first so a failed drop can restore the intact project.
     if let Err(error) = fs::rename(project, &staged) {
         let _ = fs::remove_dir(&stage);
         return Err(error.into());
     }
-    let result = remove_project_logs(root, domain)
-        .and_then(|()| project_database::drop_database(root, &stage, &db, &choice.target));
-    if let Err(error) = result {
-        if fs::rename(&staged, project).is_err() {
+    if let Err(error) = commit(&stage) {
+        if fs::symlink_metadata(project).is_ok() || fs::rename(&staged, project).is_err() {
             return Err(deletion_recovery(&stage));
         }
         let _ = fs::remove_dir_all(&stage);
@@ -577,13 +641,20 @@ pub(crate) async fn delete_project(
     custom_path: Option<String>,
     database: Option<ProjectDatabaseChoice>,
     base_dir: Option<String>,
+    subdomain_revision: Option<String>,
 ) -> Result<DeletedProject, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = crate::module_updates::mutation()?;
         let _project_guard = PROJECT_RENAME_LOCK.lock().unwrap_or_else(|error| error.into_inner());
         let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
-        let project = project_to_delete(&root, &domain, base_dir.as_deref())?;
-        delete_project_on_disk(&root, &project, &domain, database)
+        let registered = projects_from_api(&root);
+        if let Some(revision) = subdomain_revision {
+            let base = base_dir
+                .filter(|_| database.is_none())
+                .ok_or_else(|| CommandError::new("err.accessDenied"))?;
+            return subdomain::remove(&root, &domain, &base, &registered, &revision);
+        }
+        delete_project_on_disk(&root, &domain, base_dir.as_deref(), database, &registered)
     })
     .await
     .map_err(|error| CommandError::new("err.ioFailed").with("detail", error.to_string()))?
@@ -630,7 +701,7 @@ fn rename_project_directory(
     domain: &str,
     new_domain: &str,
     expected_path: &Path,
-    registered: &[crate::panel_api::Project],
+    registered: &[Project],
 ) -> Result<RenamedProject, CommandError> {
     let normalized = normalize_project_domain(new_domain)?;
     let new_domain = normalized.as_str();
@@ -647,10 +718,7 @@ fn rename_project_directory(
         || !source.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(domain))
         || fs::canonicalize(expected_path)? != source
         || !source.is_dir()
-        || registered.iter().any(|project| {
-            fs::canonicalize(&project.path).is_ok_and(|path| path == source)
-                && !project.domain.eq_ignore_ascii_case(domain)
-        })
+        || shared_project_directory(&source, domain, registered)
     {
         return Err(CommandError::new("err.projectRenameLayout"));
     }
@@ -1188,8 +1256,7 @@ mod tests {
         database: Option<ProjectDatabaseChoice>,
     ) -> Result<DeletedProject, CommandError> {
         let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
-        let project = project_to_delete(&root, &domain, None)?;
-        delete_project_on_disk(&root, &project, &domain, database)
+        delete_project_on_disk(&root, &domain, None, database, &[])
     }
 
     // Format and alignment are as in the panel's real home/<domain>/.osp/project.ini.
@@ -1847,7 +1914,7 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(wrong.code, "err.projectRenameLayout");
-        let registered = crate::panel_api::Project {
+        let registered = Project {
             domain: "api.test".into(),
             path: fixture.0.join("home/example.test").to_string_lossy().into_owned(),
             php: "8.2".into(),
@@ -2291,6 +2358,93 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    #[test]
+    fn deletion_rechecks_domain_sections_after_confirmation_before_any_cleanup() {
+        let fixture = RenameFixture::new();
+        fixture.logs(&["example.test_access.log"]);
+        let project = fixture.0.join("home/example.test");
+        let path = project.to_str();
+        let registered = crate::offline::scan_projects(&fixture.0);
+        let metadata = r#"{"engine":"MySQL-8.4","name":"example_db","username":"demo","created":true,"profile":"default"}"#;
+        fs::write(project.join(".osp/database.json"), metadata).unwrap();
+        let preview = project_to_delete(&fixture.0, "example.test", path, &registered).unwrap();
+        let target =
+            project_database::server_for_deletion(&preview).unwrap().unwrap().deletion_target(&fixture.0);
+
+        let shared = format!("{SAMPLE}\r\n[api.example.test] ; another domain\r\n");
+        let ini = project.join(".osp/project.ini");
+        fs::write(&ini, &shared).unwrap();
+        let error = delete_project_on_disk(
+            &fixture.0,
+            "example.test",
+            path,
+            Some(ProjectDatabaseChoice { target, remove: true }),
+            &registered,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "err.projectDeleteLayout");
+        assert_eq!(error.params["domain"], "example.test");
+        assert_eq!(fs::read_to_string(ini).unwrap(), shared);
+        assert_eq!(fs::read_to_string(project.join(".osp/database.json")).unwrap(), metadata);
+        assert_eq!(fs::read_to_string(project.join("index.php")).unwrap(), "<?php echo 'unchanged';");
+        assert_eq!(
+            fs::read_to_string(fixture.0.join("logs/domains/example.test_access.log")).unwrap(),
+            "log contents\n"
+        );
+    }
+
+    #[test]
+    fn deletion_rejects_shared_or_mismatched_sections_offline() {
+        let fixture = RenameFixture::new();
+        let project = fixture.0.join("home/example.test");
+        let ini = project.join(".osp/project.ini");
+        for content in ["[example.test]\n[api.example.test]\n", "[other.test]\n", ""] {
+            fs::write(&ini, content).unwrap();
+            let preview = project_to_delete(&fixture.0, "example.test", project.to_str(), &[]).unwrap_err();
+            assert_eq!(preview.code, "err.projectDeleteLayout");
+            let error = delete_project_on_disk(&fixture.0, "example.test", None, None, &[]).unwrap_err();
+            assert_eq!(error.code, "err.projectDeleteLayout");
+            assert_eq!(fs::read_to_string(&ini).unwrap(), content);
+        }
+    }
+
+    #[test]
+    fn deletion_rejects_another_registered_domain_using_the_same_directory() {
+        let fixture = RenameFixture::new();
+        let project = fixture.0.join("home/example.test");
+        let mut registered = crate::offline::scan_projects(&fixture.0);
+        registered[0].domain = "EXAMPLE.TEST".into();
+        project_to_delete(&fixture.0, "example.test", project.to_str(), &registered).unwrap();
+
+        registered.push(Project {
+            domain: "api.example.test".into(),
+            path: external_path(&project).join(".osp").join("..").to_string_lossy().into_owned(),
+            ..registered[0].clone()
+        });
+        let error = delete_project_on_disk(&fixture.0, "example.test", project.to_str(), None, &registered)
+            .unwrap_err();
+        assert_eq!(error.code, "err.projectDeleteLayout");
+        assert_eq!(fs::read_to_string(project.join(".osp/project.ini")).unwrap(), SAMPLE);
+    }
+
+    #[test]
+    fn deletion_checks_offline_base_dirs_even_for_projects_without_an_ini() {
+        let fixture = RenameFixture::new();
+        let project = fixture.0.join("home/standalone.test");
+        fs::create_dir(&project).unwrap();
+        let ini = fixture.0.join("home/example.test/.osp/project.ini");
+        fs::write(&ini, format!("{SAMPLE}base_dir = {}\r\n", project.display())).unwrap();
+        let error =
+            delete_project_on_disk(&fixture.0, "standalone.test", project.to_str(), None, &[]).unwrap_err();
+        assert_eq!(error.code, "err.projectDeleteLayout");
+        assert!(project.is_dir());
+
+        fs::write(&ini, SAMPLE).unwrap();
+        delete_project_on_disk(&fixture.0, "standalone.test", project.to_str(), None, &[]).unwrap();
+        assert!(!project.exists());
+        assert_eq!(fs::read_to_string(ini).unwrap(), SAMPLE);
+    }
+
     // Project deletion: the directory is wiped, a repeated call and a path escape are errors.
     #[test]
     fn delete_project_removes_directory_and_validates() {
@@ -2331,7 +2485,7 @@ mod tests {
             fs::write(project.join("database/database.sqlite-wal"), "wal fixture").unwrap();
 
             assert!(project_database::server_for_deletion(&project).unwrap().is_none());
-            let result = delete_project_on_disk(&fixture.0, &project, "example.test", None).unwrap();
+            let result = delete_project_on_disk(&fixture.0, "example.test", None, None, &[]).unwrap();
 
             assert!(!project.exists());
             assert!(result.cleanup_path.is_none());
@@ -2349,14 +2503,15 @@ mod tests {
         ).unwrap();
         let target =
             project_database::server_for_deletion(&project).unwrap().unwrap().deletion_target(&fixture.0);
-        let changed = delete_project_on_disk(&fixture.0, &project, "example.test", None).unwrap_err();
+        let changed = delete_project_on_disk(&fixture.0, "example.test", None, None, &[]).unwrap_err();
         assert_eq!(changed.code, "err.projectDeleteDatabaseChanged");
 
         let error = delete_project_on_disk(
             &fixture.0,
-            &project,
             "example.test",
+            None,
             Some(ProjectDatabaseChoice { target, remove: true }),
+            &[],
         )
         .unwrap_err();
         assert_eq!(error.code, "err.projectDatabaseDropStopped");
@@ -2367,9 +2522,10 @@ mod tests {
             project_database::server_for_deletion(&project).unwrap().unwrap().deletion_target(&fixture.0);
         delete_project_on_disk(
             &fixture.0,
-            &project,
             "example.test",
+            None,
             Some(ProjectDatabaseChoice { target, remove: false }),
+            &[],
         )
         .unwrap();
         assert!(!project.exists());

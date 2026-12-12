@@ -92,7 +92,6 @@ import {
   fetchLogTail,
   fetchOverviewMetrics,
   getMailUnreadCount,
-  getProjectDatabaseForDeletion,
   getProjectModuleOptions,
   getUserInfo,
   isDesktopApp,
@@ -108,6 +107,7 @@ import {
   openProjectFolder,
   type ProjectDatabaseChoice,
   panelOnline,
+  previewProjectDeletion,
   readProjectWorkspace,
   refreshService,
   removeModule,
@@ -526,19 +526,23 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
     ]);
   };
 
-  // Project deletion: the home/<domain> directory is wiped entirely, and the panel
-  // learns about it after a restart — until then the domain is kept out of the list locally.
+  // The panel can keep returning the removed domain until its next restart.
   const removeProject = async (domain: string) => {
     const key = domain.toLowerCase();
     const project = projects.find((item) => item.domain.toLowerCase() === key);
     if (!project || deletingProjectsRef.current.has(key)) return;
     deletingProjectsRef.current.add(key);
     try {
-      const target = await getProjectDatabaseForDeletion(project);
-      const message = t('projects.deleteConfirm', { domain: displayProjectDomain(domain) });
+      const preview = await previewProjectDeletion(project);
+      const subdomain = preview.kind === 'subdomain';
+      const displayDomain = displayProjectDomain(domain);
+      const message = subdomain
+        ? t('projects.deleteSubdomainConfirm', { domain: displayDomain, path: preview.folder })
+        : t('projects.deleteConfirm', { domain: displayDomain });
       const title = t('common.confirmTitle');
       let choice: ProjectDatabaseChoice | undefined;
-      if (target) {
+      if (preview.kind === 'project' && preview.database) {
+        const target = preview.database;
         const { name, engine, profile } = target;
         const option = t('projects.deleteDatabaseOption', { name, engine, profile: profile ?? '' });
         const remove = await requestAppConfirmWithOption(message, title, option);
@@ -548,14 +552,23 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
         return;
       }
 
-      const result = await deleteProject(domain, choice, project.path);
+      const result = await deleteProject(
+        domain,
+        choice,
+        project.path,
+        subdomain ? preview.revision : undefined,
+      );
       localDeletedRef.current.add(key);
       localAddedRef.current.delete(key);
+      localSslRef.current.delete(key);
       setProjects((current) => current.filter((item) => item.domain.toLowerCase() !== key));
-      notify(t('projects.toastDeleted', { domain: displayProjectDomain(domain) }), {
-        label: t('projects.restartPanel'),
-        run: () => void restartPanel(),
-      });
+      notify(
+        t(subdomain ? 'projects.toastSubdomainDeleted' : 'projects.toastDeleted', { domain: displayDomain }),
+        {
+          label: t('projects.restartPanel'),
+          run: () => void restartPanel(),
+        },
+      );
       if (result.cleanupPath) notify(t('projects.toastDeleteCleanup', { path: result.cleanupPath }));
     } catch (error) {
       notify(errorText(t, error, 'projects.toastDeleteFailed'));

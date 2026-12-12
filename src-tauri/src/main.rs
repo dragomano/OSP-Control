@@ -435,7 +435,7 @@ fn main() {
             example_install::install_project_example,
             example_install::install_project_example_tool,
             projects::delete_project,
-            projects::project_database_for_deletion,
+            projects::preview_project_deletion,
             projects::rename_project,
             project_activity::project_activity,
             project_activity::open_project_activity_file,

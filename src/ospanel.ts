@@ -2165,25 +2165,31 @@ export async function waitForPanelReady(
 export type ProjectDeletionDatabase = WorkspaceDatabase & { profile?: string };
 export type ProjectDatabaseChoice = { target: ProjectDeletionDatabase; remove: boolean };
 export type ProjectDeletionResult = { cleanupPath?: string | null };
+export type ProjectDeletionPreview =
+  | { kind: 'project'; database: ProjectDeletionDatabase | null }
+  | { kind: 'subdomain'; folder: string; revision: string };
 
-export async function getProjectDatabaseForDeletion(
+export async function previewProjectDeletion(
   project: Pick<OsPanelProject, 'domain' | 'path'>,
-): Promise<ProjectDeletionDatabase | null> {
+): Promise<ProjectDeletionPreview> {
   if (isTauri()) {
-    return invoke('project_database_for_deletion', projectFileArgs(project));
+    return invoke('preview_project_deletion', projectFileArgs(project));
   }
   const database = demoProjectDatabases.get(project.path);
-  if (!database || database.engine === 'sqlite') return null;
-  return { ...database, profile: 'default' };
+  return {
+    kind: 'project',
+    database: database && database.engine !== 'sqlite' ? { ...database, profile: 'default' } : null,
+  };
 }
 
 export async function deleteProject(
   domain: string,
   database?: ProjectDatabaseChoice,
   baseDir?: string,
+  subdomainRevision?: string,
 ): Promise<ProjectDeletionResult> {
   if (isTauri()) {
-    return invoke('delete_project', { domain, database, baseDir, ...customPathArgs() });
+    return invoke('delete_project', { domain, database, baseDir, subdomainRevision, ...customPathArgs() });
   }
 
   throw new Error('err.desktopOnly');

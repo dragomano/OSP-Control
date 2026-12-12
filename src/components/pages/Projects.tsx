@@ -590,6 +590,9 @@ function ProjectsContent({
           activityGroups.flatMap((group) =>
             group.projects.map((project, index) => {
               const displayDomain = displayProjectDomain(project.domain);
+              const isSubdomain = allProjects.some(
+                (other) => other.path === project.path && project.domain.endsWith(`.${other.domain}`),
+              );
               const projectEditors = mergeProjectEditors(editors, customEditors[project.domain] ?? []);
               const entry = activity[project.domain];
               const modified = activityDate(entry);
@@ -766,7 +769,7 @@ function ProjectsContent({
                             onSelect: () => void copyText(t, project.path, 'label.path', notify),
                           },
                           {
-                            label: t('projects.delete'),
+                            label: t(isSubdomain ? 'projects.deleteSubdomain' : 'projects.delete'),
                             separatorBefore: true,
                             icon: Trash2,
                             danger: true,

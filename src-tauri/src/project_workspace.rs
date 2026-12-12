@@ -308,7 +308,7 @@ fn application_path(dir: &Path, file: &str) -> Result<PathBuf, CommandError> {
     Ok(path)
 }
 
-fn configured_directory(base: &Path, project: &Path, value: &str) -> Option<PathBuf> {
+pub(crate) fn configured_directory(base: &Path, project: &Path, value: &str) -> Option<PathBuf> {
     let value = value.replace('\\', "/");
     for (variable, directory) in [("{base_dir}", base), ("{project_root}", project)] {
         if value == variable {
@@ -703,7 +703,7 @@ fn publish_new_file(source: &Path, target: &Path) -> Result<(), CommandError> {
     Ok(())
 }
 
-fn save(
+pub(crate) fn save(
     root: &Path,
     domain: &str,
     base_dir: &str,
