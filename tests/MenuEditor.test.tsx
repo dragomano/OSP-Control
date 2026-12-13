@@ -431,7 +431,8 @@ describe('MenuEditor', () => {
 
   it('moves by pointer and cancels a later drag without modifying the draft', async () => {
     const pointDescriptor = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
-    vi.stubGlobal('PointerEvent', MouseEvent);
+    // jsdom recognizes pointer ID 1 as the mouse when the handle requests pointer capture.
+    const mousePointer = { pointerId: 1, pointerType: 'mouse' };
     try {
       const { container } = mount();
       await screen.findByRole('textbox', { name: 'Name' });
@@ -444,14 +445,14 @@ describe('MenuEditor', () => {
         value: vi.fn(() => destination),
       });
       const handle = screen.getByRole('button', { name: 'Drag My editor' });
-      fireEvent.pointerDown(handle, { button: 0, clientX: 0, clientY: 0 });
-      fireEvent.pointerMove(handle, { clientX: 30, clientY: 40 });
-      fireEvent.pointerUp(handle, { clientX: 30, clientY: 40 });
+      fireEvent.pointerDown(handle, { ...mousePointer, button: 0, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(handle, { ...mousePointer, clientX: 30, clientY: 40 });
+      fireEvent.pointerUp(handle, { ...mousePointer, clientX: 30, clientY: 40 });
       expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('Data');
       const movedHandle = screen.getByRole('button', { name: 'Drag My editor' });
-      fireEvent.pointerDown(movedHandle, { button: 0, clientX: 0, clientY: 0 });
-      fireEvent.pointerMove(movedHandle, { clientX: 30, clientY: 40 });
-      fireEvent.pointerCancel(movedHandle);
+      fireEvent.pointerDown(movedHandle, { ...mousePointer, button: 0, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(movedHandle, { ...mousePointer, clientX: 30, clientY: 40 });
+      fireEvent.pointerCancel(movedHandle, mousePointer);
       expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('Data');
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(writeMenu).toHaveBeenCalledTimes(1));
@@ -462,7 +463,6 @@ describe('MenuEditor', () => {
     } finally {
       if (pointDescriptor) Object.defineProperty(document, 'elementFromPoint', pointDescriptor);
       else Reflect.deleteProperty(document, 'elementFromPoint');
-      vi.unstubAllGlobals();
     }
   });
 });

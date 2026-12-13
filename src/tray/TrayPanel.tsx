@@ -27,9 +27,7 @@ import './tray.css';
 
 export type TrayWindowAction = 'hide' | 'show' | 'create_project' | 'quit';
 export type TrayAction =
-  | TrayAppAction
-  | { type: 'window'; action: TrayWindowAction }
-  | { type: 'program'; id: string };
+  TrayAppAction | { type: 'window'; action: TrayWindowAction } | { type: 'program'; id: string };
 
 type Props = {
   state: TrayAppState;

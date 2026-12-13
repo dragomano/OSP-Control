@@ -35,13 +35,7 @@ export type ModuleConnection = { host: string; port: number };
 export type ProjectModuleStatuses = Record<string, ServiceStatus>;
 export type DocumentationLinks = { english: string | null; russian: string | null };
 export type DocumentationTopic =
-  | 'installation'
-  | 'sysprep'
-  | 'vpn'
-  | 'ssl'
-  | 'projectsCli'
-  | 'modules'
-  | 'xdebug';
+  'installation' | 'sysprep' | 'vpn' | 'ssl' | 'projectsCli' | 'modules' | 'xdebug';
 
 export type OsPanelService = {
   name: string;
