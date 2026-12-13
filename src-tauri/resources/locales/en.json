@@ -577,6 +577,8 @@
   "err.phpState": "Could not confirm module state, processes or port",
   "err.phpUnsupported": "No compatible stable NTS patch build is available for this PHP branch, architecture and compiler",
   "err.popupBlocked": "The browser blocked the new window. Allow popups and try again",
+  "err.postgresImportInterrupted": "PostgreSQL restore was interrupted. Some changes may already have been applied. The safety backup is {backup}",
+  "err.postgresImportPartial": "PostgreSQL stopped at line {line} (SQLSTATE {sqlstate}). Some changes may already have been applied. The safety backup is {backup}",
   "err.profileActivation": "The profile could not be applied or its active state could not be confirmed. Refresh the module state and try again.",
   "err.profileActive": "Activate another profile before renaming or deleting the active one.",
   "err.profileBuiltin": "Built-in profiles can be edited but cannot be renamed or deleted.",

@@ -2354,6 +2354,24 @@ html[dir="rtl"] .menu-item .menu-chevron.open {
 .backup-load-error .text-button {
   flex-shrink: 0;
 }
+.backup-import-warning {
+  color: light-dark(var(--lt-err-text, var(--color-error)), var(--ui-error-ink, var(--color-error)));
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 7%, var(--panel));
+  font-size: 12px;
+  line-height: 1.5;
+}
+.backup-import-warning > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.backup-import-warning b {
+  display: inline-block;
+  max-width: 100%;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
 .backup-row {
   display: flex;
   align-items: center;

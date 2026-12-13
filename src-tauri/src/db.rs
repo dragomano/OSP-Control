@@ -12,6 +12,7 @@ use crate::paths::{external_path, hidden_command, is_valid_module_name, resolve_
 use crate::update_files::{child, child_dir};
 
 mod endpoint;
+mod postgres;
 pub(crate) use endpoint::configured_endpoint;
 
 // --- Logical database dumps (MySQL/MariaDB/PostgreSQL) ---
@@ -243,7 +244,7 @@ pub(crate) fn restore_backup(id: String, custom_path: Option<String>) -> Result<
         &module,
         || running_target(&root, &module),
         |address| make_db_dump(&root, &backups, &module, &safety_id, address),
-        |address| import_sql(&root, &module, engine, &dump, address),
+        |address| import_sql(&root, &module, engine, &dump, address, &safety_id),
     )
 }
 
@@ -268,23 +269,18 @@ fn import_sql(
     engine: DbEngine,
     dump: &Path,
     address: SocketAddr,
+    safety_id: &str,
 ) -> Result<(), CommandError> {
     let tool = match engine {
         DbEngine::Mysql => "mysql.exe",
         DbEngine::Postgres => "psql.exe",
     };
     let mut command = sql_command(root, module, tool, address)?;
-    command.stdin(Stdio::from(fs::File::open(dump)?)).stderr(Stdio::piped());
-    match engine {
-        DbEngine::Mysql => {
-            command.args(["--protocol=TCP", "--user=root"]);
-        }
-        DbEngine::Postgres => {
-            // psql reads SQL from stdin; we connect to the service database postgres,
-            // the pg_dumpall dump switches to the right databases itself (\connect).
-            command.args(["--no-psqlrc", "--username=postgres", "--no-password", "--dbname=postgres"]);
-        }
+    let input = fs::File::open(dump)?;
+    if matches!(engine, DbEngine::Postgres) {
+        return postgres::restore(command, input, safety_id);
     }
+    command.stdin(Stdio::from(input)).stderr(Stdio::piped()).args(["--protocol=TCP", "--user=root"]);
     let output = command.spawn().and_then(|child| child.wait_with_output()).map_err(spawn_failed)?;
     if !output.status.success() {
         return Err(command_failed("err.importFailed", &output));

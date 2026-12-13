@@ -1,4 +1,4 @@
-import { Box, Copy, Database, ListTree, RefreshCw, Trash2 } from 'lucide-react';
+import { Box, Copy, Database, ListTree, RefreshCw, Trash2, TriangleAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, localeTag, useI18n } from '../../i18n';
 import { useModuleUpdates } from '../../moduleUpdates';
@@ -87,6 +87,8 @@ export function Backups({
   const createLabel = (section: string) => `${t('settings.backupsCreate')} — ${t(section)}`;
   const [backups, setBackups] = useState<BackupEntry[]>([]);
   const [loadError, setLoadError] = useState(false);
+  const [importWarning, setImportWarning] = useState<Error | null>(null);
+  const historyRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   useWindowIdleBlock(busy);
   const restoringRef = useRef(false);
@@ -128,6 +130,10 @@ export function Backups({
   useEffect(() => {
     void refreshBackups();
   }, [refreshBackups]);
+
+  useEffect(() => {
+    if (importWarning) historyRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [importWarning]);
 
   const createNewBackup = async () => {
     setBusy(true);
@@ -280,6 +286,7 @@ export function Backups({
       );
       if (!confirmed) return;
       await plan.restore();
+      if (item.kind === 'db') setImportWarning(null);
       if (item.kind === 'menu') {
         onMenuRestored?.();
         notify(
@@ -296,8 +303,14 @@ export function Backups({
       onBackupRestored?.();
       await refreshBackups();
     } catch (error) {
-      notify(errorText(t, error, 'settings.backupsFailed'));
-      if (item.kind === 'menu') await refreshBackups();
+      const interrupted =
+        item.kind === 'db' &&
+        error instanceof Error &&
+        (error.message === 'err.postgresImportPartial' || error.message === 'err.postgresImportInterrupted');
+      // Keep a partial restore visible even when routine notifications are disabled.
+      if (interrupted && historyRef.current) setImportWarning(error);
+      else notify(errorText(t, error, 'settings.backupsFailed'));
+      if (item.kind === 'menu' || interrupted) await refreshBackups();
     } finally {
       restoringRef.current = false;
       setBusy(false);
@@ -494,7 +507,7 @@ export function Backups({
       </Panel>
       <BackupExclusions />
       <Panel className="settings-card backup-history-card">
-        <div className="backup-filter">
+        <div className="backup-filter" ref={historyRef}>
           <span>{t('backups.filter')}</span>
           <Field className="backup-select">
             <Select
@@ -520,6 +533,21 @@ export function Backups({
             {t('settings.backupsDeleteAll')}
           </Button>
         </div>
+        {importWarning && (
+          <div className="backup-load-error backup-import-warning" role="alert">
+            <TriangleAlert size={17} aria-hidden="true" />
+            <PathText text={errorText(t, importWarning, 'settings.backupsFailed')} />
+            <Button
+              variant="ghost"
+              square
+              type="button"
+              aria-label={t('common.close')}
+              onClick={() => setImportWarning(null)}
+            >
+              <X size={15} />
+            </Button>
+          </div>
+        )}
         {loadError && (
           <div className="backup-load-error" role="alert">
             <span>{t('settings.backupsLoadFailed')}</span>

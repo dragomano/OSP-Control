@@ -578,6 +578,8 @@
   "err.phpState": "No se pudo confirmar el estado del módulo, los procesos o el puerto",
   "err.phpUnsupported": "No hay una compilación NTS estable compatible con esta rama, arquitectura y compilador",
   "err.popupBlocked": "El navegador bloqueó la nueva ventana. Permite las ventanas emergentes e inténtalo de nuevo",
+  "err.postgresImportInterrupted": "Se interrumpió la restauración de PostgreSQL. Es posible que se hayan aplicado algunos cambios. La copia de seguridad se guardó en {backup}",
+  "err.postgresImportPartial": "La importación de PostgreSQL se detuvo en la línea {line} (SQLSTATE {sqlstate}). Es posible que se hayan aplicado algunos cambios. La copia de seguridad se guardó en {backup}",
   "err.profileActivation": "No se pudo aplicar el perfil o confirmar su estado activo. Actualice el estado del módulo e inténtelo de nuevo.",
   "err.profileActive": "Active otro perfil antes de renombrar o eliminar el perfil activo.",
   "err.profileBuiltin": "Los perfiles integrados se pueden editar, pero no renombrar ni eliminar.",

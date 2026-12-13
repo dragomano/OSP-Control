@@ -394,6 +394,33 @@ describe('Backups restore', () => {
     expect(mocks.askConfirm).toHaveBeenCalledWith(expect.stringContaining('MySQL-8.0'), 'Confirmation');
   });
 
+  it.each([
+    ['err.postgresImportPartial', 'line 42 (SQLSTATE 42P01)'],
+    ['err.postgresImportInterrupted', 'PostgreSQL restore was interrupted'],
+  ])('shows a persistent warning and the safety backup on %s', async (code, detail) => {
+    const original = { ...dbBackup, subject: 'PostgreSQL-17', id: 'backup-1700000000-db-PostgreSQL-17' };
+    const safety = { ...original, id: 'backup-1700001000-auto-db-PostgreSQL-17', createdAt: 1700001000 };
+    mocks.listBackups.mockResolvedValueOnce([original]).mockResolvedValue([safety, original]);
+    mocks.askConfirm.mockResolvedValue(true);
+    const params = { backup: `${safety.id}.sql`, line: '42', sqlstate: '42P01' };
+    mocks.restoreDbBackup.mockRejectedValue(Object.assign(new Error(code), { params }));
+    const notify = vi.fn();
+    const onBackupRestored = vi.fn();
+    renderBackups(notify, { onBackupRestored });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+
+    const warning = await screen.findByRole('alert');
+    expect(warning).toHaveTextContent(detail);
+    expect(warning).toHaveTextContent('Some changes may already have been applied');
+    expect(warning).toHaveTextContent(params.backup);
+    expect(screen.getAllByRole('button', { name: 'Restore' })).toHaveLength(2);
+    expect(onBackupRestored).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalledWith('Database restored');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('restores a project archive', async () => {
     mocks.listBackups.mockResolvedValue([projectBackup]);
     mocks.askConfirm.mockResolvedValue(true);
