@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "symfony",
+  "domainAliases": ["sym"],
   "order": 40,
   "name": {
     "en": "Symfony",

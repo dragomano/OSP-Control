@@ -1,0 +1,4 @@
+{
+  "id": "import:docker-compose",
+  "domainAliases": ["docker"]
+}

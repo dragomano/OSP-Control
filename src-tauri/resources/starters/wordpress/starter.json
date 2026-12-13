@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "wordpress",
+  "domainAliases": ["wp", "word"],
   "order": 30,
   "name": {
     "en": "WordPress — preparation",

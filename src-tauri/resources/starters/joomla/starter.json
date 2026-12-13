@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "joomla",
+  "domainAliases": ["joom"],
   "order": 35,
   "name": {
     "en": "Joomla — preparation",

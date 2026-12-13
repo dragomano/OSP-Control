@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "laravel",
+  "domainAliases": ["lara"],
   "order": 20,
   "name": {
     "en": "Laravel — preparation",

@@ -1464,6 +1464,8 @@
   "starter.description": "Descripción",
   "starter.directories": "Directorios a crear (uno por línea)",
   "starter.discard": "¿Descartar los cambios sin guardar?",
+  "starter.domainAliases": "Alias para buscar por dominio (uno por línea)",
+  "starter.domainAliasesInvalid": "Usa entre 1 y 48 letras latinas minúsculas, dígitos, guiones o guiones bajos por alias. Empieza con una letra o un dígito.",
   "starter.duplicate": "Duplicar",
   "starter.duplicateNamed": "Duplicar {name}",
   "starter.engine": "Motor",

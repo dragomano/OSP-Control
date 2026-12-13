@@ -438,6 +438,8 @@ pub(crate) struct ExampleTool {
 pub(crate) struct Manifest {
     pub schema_version: u32,
     pub id: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub domain_aliases: Vec<String>,
     #[serde(default)]
     pub order: u32,
     pub name: Text,
@@ -871,6 +873,7 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
             })
     };
     let group_a = !valid_id(&m.id)
+        || m.domain_aliases.iter().any(|alias| !valid_id(alias))
         || m.schema_version != 1
         || !text_valid(&m.name)
         || !text_valid(&m.description)
@@ -1376,6 +1379,19 @@ mod tests {
         doc.manifest.node_tools_disabled = true;
         let doc = save_at(&dir.0, &doc).unwrap();
         assert!(read_at(&dir.0, &doc.manifest.id).unwrap().manifest.node_tools.is_none());
+    }
+
+    #[test]
+    fn domain_aliases_are_validated_and_preserved_in_a_custom_package() {
+        let dir = Dir::new("domain-aliases");
+        let mut doc = sample("example-kit");
+        doc.manifest.domain_aliases = vec!["exk".into(), "example-app".into()];
+        let mut saved = save_at(&dir.0, &doc).unwrap();
+        let loaded = read_at(&dir.0, "example-kit").unwrap();
+        assert_eq!(loaded.manifest.domain_aliases, doc.manifest.domain_aliases);
+
+        saved.manifest.domain_aliases.push("invalid/alias".into());
+        assert_eq!(save_at(&dir.0, &saved).unwrap_err().code, "err.projectTemplateInvalid");
     }
 
     #[test]

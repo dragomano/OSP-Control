@@ -1469,6 +1469,8 @@
   "starter.description": "Опис",
   "starter.directories": "Створювані каталоги (по одному в рядку)",
   "starter.discard": "Скасувати незбережені зміни?",
+  "starter.domainAliases": "Псевдоніми для підбору за доменом (по одному в рядку)",
+  "starter.domainAliasesInvalid": "У кожному псевдонімі використовуйте від 1 до 48 малих латинських літер, цифр, дефісів або підкреслень. Починайте з літери або цифри.",
   "starter.duplicate": "Дублювати",
   "starter.duplicateNamed": "Копіювати «{name}»",
   "starter.engine": "Рушій",

@@ -7,7 +7,8 @@ import { ProjectModulesDialog } from '../src/components/dialogs/ProjectModulesDi
 import type { Notify } from '../src/components/shared';
 import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i18n';
 import type { CreatedProject, ImportedDockerProject, OsPanelProject } from '../src/ospanel';
-import { projectTemplate, starterText } from '../src/projectTemplates';
+import * as projectStarters from '../src/projectStarters';
+import { projectTemplate, type StarterEntry, starterText } from '../src/projectTemplates';
 import { PROJECT_ENGINES_UPDATED_EVENT } from '../src/projectWorkspace';
 import { selectOption } from './selectOption';
 
@@ -190,6 +191,94 @@ describe('CreateProjectDialog', () => {
     return { notify, onCreated, onRestartPanel, onClose };
   };
 
+  it('prepares the matching starter and its defaults from the project domain', async () => {
+    mocks.getProjectModuleOptions.mockResolvedValue({
+      ...moduleOptions,
+      phpEngines: ['PHP-8.2', 'PHP-8.3'],
+      databaseEngines: ['MySQL-8.4'],
+    });
+    mocks.createProject.mockResolvedValue({ ...createdProject, domain: 'shop-joomla.test' });
+    renderDialog();
+    const domain = await screen.findByLabelText('Domain name');
+    fireEvent.change(domain, { target: { value: ' shop-JOOMLA.test ' } });
+
+    expect(screen.getByRole('combobox', { name: 'Project template' })).toHaveValue('joomla');
+    expect(screen.getByRole('combobox', { name: 'Database engine' })).toHaveValue('MySQL-8.4');
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+
+    await waitFor(() =>
+      expect(mocks.createProject).toHaveBeenCalledWith(
+        expect.objectContaining({ domain: 'shop-joomla.test', template: 'joomla', phpEngine: 'PHP-8.3' }),
+      ),
+    );
+  });
+
+  it.each([
+    ['joom.test', 'joomla'],
+    ['WP.test', 'wordpress'],
+    ['shop-word.test', 'wordpress'],
+    ['wp-joom.test', 'joomla'],
+    ['lara.test', 'laravel'],
+    ['fl.test', 'flarum'],
+    ['sym.test', 'symfony'],
+    ['yii.test', 'yii3'],
+    ['1c.test', 'bitrix'],
+    ['1C.test', 'bitrix'],
+    ['vp.test', 'vitepress'],
+  ])('matches a starter alias in %s', async (name, id) => {
+    mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
+    renderDialog();
+    fireEvent.change(await screen.findByLabelText('Domain name'), { target: { value: name } });
+    expect(screen.getByRole('combobox', { name: 'Project template' })).toHaveValue(id);
+  });
+
+  it('prefers matching IDs and updates the choice until a template is chosen manually', async () => {
+    mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
+    renderDialog();
+    const domain = await screen.findByLabelText('Domain name');
+    const template = screen.getByRole('combobox', { name: 'Project template' });
+
+    fireEvent.change(domain, { target: { value: 'wp-vitepress.test' } });
+    expect(template).toHaveValue('vitepress');
+    fireEvent.change(domain, { target: { value: 'rust.test' } });
+    expect(template).toHaveValue('empty');
+    fireEvent.change(domain, { target: { value: 'joomla.test' } });
+    expect(template).toHaveValue('joomla');
+
+    selectOption(template, 'Empty project');
+    fireEvent.change(domain, { target: { value: 'wp.test' } });
+    expect(template).toHaveValue('empty');
+  });
+
+  it('matches a custom starter alias that loads after the domain is entered', async () => {
+    const base = projectTemplate('static').starter;
+    if (!base) throw new Error('Missing built-in static starter');
+    const id = 'example-kit';
+    const document = {
+      ...base,
+      manifest: { ...base.manifest, id, domainAliases: ['exk'], name: 'Example kit' },
+      builtin: false,
+    };
+    let resolveCatalog!: (entries: StarterEntry[]) => void;
+    const catalog = new Promise<StarterEntry[]>((resolve) => {
+      resolveCatalog = resolve;
+    });
+    const list = vi.spyOn(projectStarters, 'listProjectStarters').mockReturnValueOnce(catalog);
+    try {
+      mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
+      renderDialog();
+      const domain = await screen.findByLabelText('Domain name');
+      const template = screen.getByRole('combobox', { name: 'Project template' });
+      fireEvent.change(domain, { target: { value: 'exk.test' } });
+      expect(template).toHaveValue('empty');
+
+      await act(async () => resolveCatalog([{ id, document, error: null }]));
+      expect(template).toHaveValue(id);
+    } finally {
+      list.mockRestore();
+    }
+  });
+
   it.each([
     { runtimeAddons: [], visible: [], hidden: ['Go application', 'Rust application'] },
     { runtimeAddons: ['go'], visible: ['Go application'], hidden: ['Rust application'] },
@@ -321,12 +410,12 @@ describe('CreateProjectDialog', () => {
       await screen.findByText('C:\\Projects\\example-site');
       expect(path).toHaveValue(filename);
       expect(domain).toHaveValue('sample-app.test');
-      fireEvent.change(domain, { target: { value: 'shop.test' } });
+      fireEvent.change(domain, { target: { value: 'joomla.test' } });
       fireEvent.click(create);
       await waitFor(() =>
         expect(mocks.importDockerProject).toHaveBeenCalledWith(
           filename,
-          'shop.test',
+          'joomla.test',
           'preview-revision',
           expect.any(Function),
           undefined,
@@ -337,6 +426,41 @@ describe('CreateProjectDialog', () => {
       expect(mocks.createProject).not.toHaveBeenCalled();
     },
   );
+
+  it('selects Compose import from the domain and keeps it after a Compose file is chosen', async () => {
+    const filename = 'C:\\Projects\\example-site\\development.yaml';
+    mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
+    mocks.pickDockerComposeFile.mockResolvedValue(filename);
+    mocks.previewDockerImport.mockResolvedValue(composePreview);
+    mocks.importDockerProject.mockResolvedValue({
+      ...createdProject,
+      dependencyDirectories: [],
+      startCommand: null,
+      hasPackageJson: false,
+    });
+    const { onClose } = renderDialog();
+    const domain = await screen.findByLabelText('Domain name');
+    fireEvent.change(domain, { target: { value: 'docker.test' } });
+    const template = screen.getByRole('combobox', { name: 'Project template' });
+    expect(template).toHaveValue('import:docker-compose');
+    fireEvent.change(domain, { target: { value: 'shop.test' } });
+    expect(template).toHaveValue('empty');
+
+    fireEvent.change(domain, { target: { value: 'docker.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Choose file…' }));
+    await screen.findByText(composePreview.source);
+    fireEvent.change(domain, { target: { value: 'shop.test' } });
+    expect(template).toHaveValue('import:docker-compose');
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(mocks.importDockerProject).toHaveBeenCalledWith(
+      filename,
+      'shop.test',
+      composePreview.revision,
+      expect.any(Function),
+      undefined,
+    );
+  });
 
   it('requires source files for a named volume and uses the selected application directory', async () => {
     const filename = 'C:\\Projects\\example-site\\development.yaml';

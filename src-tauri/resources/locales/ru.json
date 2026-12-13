@@ -1469,6 +1469,8 @@
   "starter.description": "Описание",
   "starter.directories": "Создаваемые каталоги (по одному в строке)",
   "starter.discard": "Отменить несохранённые изменения?",
+  "starter.domainAliases": "Псевдонимы для подбора по домену (по одному в строке)",
+  "starter.domainAliasesInvalid": "В каждом псевдониме используйте от 1 до 48 строчных латинских букв, цифр, дефисов или подчёркиваний. Начинайте с буквы или цифры.",
   "starter.duplicate": "Дублировать",
   "starter.duplicateNamed": "Копировать «{name}»",
   "starter.engine": "Движок",

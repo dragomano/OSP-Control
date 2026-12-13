@@ -41,6 +41,7 @@ export type ScaffoldExample = {
 export type StarterManifest = {
   schemaVersion: number;
   id: string;
+  domainAliases?: string[];
   order?: number;
   name: StarterText;
   description: StarterText;
@@ -198,8 +199,7 @@ export type StarterInstall = {
   };
 };
 export type StarterEntry = { id: string; document: ProjectStarterDocument | null; error: unknown };
-export type ProjectTemplate = {
-  id: string;
+export type ProjectTemplate = Pick<StarterManifest, 'id' | 'domainAliases'> & {
   name?: StarterText;
   description?: StarterText;
   nextStep?: StarterText;
@@ -320,6 +320,27 @@ export const PROJECT_TEMPLATES = [
   ...BUILTIN_TEMPLATES,
   ...DEFAULT_STARTERS.map((starter) => starterTemplate(starter)),
 ];
+export function projectTemplateForDomain(
+  domain: string | null,
+  templates: readonly Pick<ProjectTemplate, 'id' | 'domainAliases'>[],
+): ProjectTemplateId {
+  if (!domain) return DEFAULT_TEMPLATE_ID;
+
+  let matchedId = '';
+  let matchByAlias: { id: string; length: number } | undefined;
+  for (const { id, domainAliases } of templates) {
+    if (id.length > matchedId.length && domain.includes(id)) matchedId = id;
+    if (matchedId) continue;
+
+    for (const alias of domainAliases ?? []) {
+      if (alias.length > (matchByAlias?.length ?? 0) && domain.includes(alias)) {
+        matchByAlias = { id, length: alias.length };
+      }
+    }
+  }
+  return matchedId || matchByAlias?.id || DEFAULT_TEMPLATE_ID;
+}
+
 export function missingRuntimeAddon(
   manifest: StarterManifest | undefined,
   available: readonly RuntimeAddon[] = [],

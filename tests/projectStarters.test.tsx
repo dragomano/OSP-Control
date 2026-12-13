@@ -118,6 +118,30 @@ describe('ProjectStartersWorkspace', () => {
     });
   });
 
+  it('edits and saves domain aliases on a custom starter', async () => {
+    const entry = editablePhpEntry();
+    entry.document.manifest.domainAliases = ['ex'];
+    mocks.listProjectStarters.mockResolvedValue([entry]);
+    renderWorkspace();
+    fireEvent.click(await screen.findByRole('button', { name: /Example PHP application/ }));
+    const aliases = await screen.findByLabelText('Domain aliases (one per line)');
+    const save = screen.getByRole('button', { name: 'Save' });
+
+    expect(aliases).toHaveValue('ex');
+    fireEvent.change(aliases, { target: { value: 'ex\ninvalid/alias' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(aliases, { target: { value: 'ex\nexample-app' } });
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(mocks.saveProjectStarter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          manifest: expect.objectContaining({ id: entry.id, domainAliases: ['ex', 'example-app'] }),
+        }),
+      ),
+    );
+  });
+
   it('edits and saves the required add-ons on a duplicate starter', async () => {
     renderWorkspace();
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate Rust application' }));

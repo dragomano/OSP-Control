@@ -1469,6 +1469,8 @@
   "starter.description": "Апісанне",
   "starter.directories": "Ствараемыя каталогі (па аднаму ў радку)",
   "starter.discard": "Скасаваць незахаваныя змены?",
+  "starter.domainAliases": "Псеўданімы для падбору паводле дамена (па адным у радку)",
+  "starter.domainAliasesInvalid": "У кожным псеўданіме выкарыстоўвайце ад 1 да 48 малых лацінскіх літар, лічбаў, злучкоў або падкрэсліванняў. Пачынайце з літары або лічбы.",
   "starter.duplicate": "Дубляваць",
   "starter.duplicateNamed": "Капіяваць «{name}»",
   "starter.engine": "Рухавік",

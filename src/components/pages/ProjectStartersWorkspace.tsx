@@ -83,6 +83,7 @@ const INSTALL_SECTIONS = [
 type InstallSection = (typeof INSTALL_SECTIONS)[number][0];
 const ENGINES = ['nginx', 'apache', 'caddy'] as const;
 const DB_ENGINES = ['sqlite', 'mysql', 'mariadb', 'postgresql'] as const;
+const STARTER_IDENTIFIER = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 // Placeholders the creation engine substitutes in starter files and configurations.
 const TOKENS: [string, string][] = [
   ['__DOMAIN__', 'starter.token.domain'],
@@ -122,10 +123,11 @@ export function ProjectStartersWorkspace({
   const [jsonInvalid, setJsonInvalid] = useState(false);
   const [objects, setObjects] = useState<Partial<Record<string, { text: string; invalid: boolean }>>>({});
   const [language, setLanguage] = useState(() => starterLanguage(lang));
+  const domainAliases = draft?.manifest.domainAliases;
+  const domainAliasesInvalid = domainAliases?.some((alias) => !STARTER_IDENTIFIER.test(alias));
   const projectVariants = draft?.manifest.install?.projectVariants;
   const nodeBuildScript = draft?.manifest.install?.nodeBuildScript;
-  const nodeBuildScriptInvalid =
-    nodeBuildScript !== undefined && !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(nodeBuildScript);
+  const nodeBuildScriptInvalid = nodeBuildScript !== undefined && !STARTER_IDENTIFIER.test(nodeBuildScript);
   const variantItems = projectVariants?.items;
   const variantsInvalid =
     !!projectVariants &&
@@ -135,6 +137,7 @@ export function ProjectStartersWorkspace({
       new Set(variantItems.map(composerProjectSelection)).size !== variantItems.length);
   const invalid =
     jsonInvalid ||
+    domainAliasesInvalid ||
     variantsInvalid ||
     nodeBuildScriptInvalid ||
     Boolean(
@@ -273,7 +276,7 @@ export function ProjectStartersWorkspace({
       notify(t('starter.saved'));
     });
   const m = draft?.manifest;
-  const idValid = m === undefined || /^[a-z0-9][a-z0-9_-]{0,47}$/.test(m.id);
+  const idValid = m === undefined || STARTER_IDENTIFIER.test(m.id);
   const catalog = (
     <div className="starter-catalog">
       <h3>{t('starter.builtin')}</h3>
@@ -1008,7 +1011,7 @@ export function ProjectStartersWorkspace({
         )}
         {invalid && (
           <NoticeText className="workspace-error" role="alert">
-            {t('starter.invalidJson')}
+            {t(domainAliasesInvalid ? 'starter.domainAliasesInvalid' : 'starter.invalidJson')}
           </NoticeText>
         )}
 
@@ -1024,6 +1027,9 @@ export function ProjectStartersWorkspace({
               </NoticeText>
             )}
             {field('id', m.id, (id) => change({ id }), !!draft.revision)}
+            {collectionArea('starter.domainAliases', domainAliases ?? [], listText, parseList, (aliases) =>
+              change({ domainAliases: aliases.length ? aliases : undefined }),
+            )}
             {field('name', editableStarterText(m.name, language), (value) =>
               change({ name: editStarterText(m.name, language, value) }),
             )}
@@ -1477,6 +1483,9 @@ export function ProjectStartersWorkspace({
                     typeof manifest.id !== 'string' ||
                     !manifest.database ||
                     !Array.isArray(manifest.directories) ||
+                    (manifest.domainAliases !== undefined &&
+                      (!Array.isArray(manifest.domainAliases) ||
+                        manifest.domainAliases.some((alias: unknown) => typeof alias !== 'string'))) ||
                     (manifest.examples !== undefined &&
                       (!Array.isArray(manifest.examples) ||
                         !manifest.examples.every(

@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "bitrix",
+  "domainAliases": ["1c"],
   "order": 50,
   "name": {
     "en": "1C-Bitrix",

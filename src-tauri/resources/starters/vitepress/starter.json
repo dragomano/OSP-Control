@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "vitepress",
+  "domainAliases": ["vp"],
   "order": 70,
   "name": {
     "en": "VitePress site",

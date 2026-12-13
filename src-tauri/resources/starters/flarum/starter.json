@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "flarum",
+  "domainAliases": ["fl"],
   "order": 45,
   "name": {
     "en": "Flarum — preparation",

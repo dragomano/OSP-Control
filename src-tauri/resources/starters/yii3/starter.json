@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "yii3",
+  "domainAliases": ["yii"],
   "order": 42,
   "name": "Yii 3",
   "description": {

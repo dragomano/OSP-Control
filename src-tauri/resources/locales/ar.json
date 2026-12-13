@@ -1479,6 +1479,8 @@
   "starter.description": "الوصف",
   "starter.directories": "المجلدات المطلوب إنشاؤها (مجلد في كل سطر)",
   "starter.discard": "هل تريد تجاهل التغييرات غير المحفوظة؟",
+  "starter.domainAliases": "أسماء بديلة للمطابقة مع النطاق (اسم واحد في كل سطر)",
+  "starter.domainAliasesInvalid": "استخدم لكل اسم بديل من 1 إلى 48 محرفًا من الحروف اللاتينية الصغيرة أو الأرقام أو الشرطات أو الشرطات السفلية. ابدأ بحرف أو رقم.",
   "starter.duplicate": "تكرار القالب",
   "starter.duplicateNamed": "تكرار {name}",
   "starter.engine": "محرك التثبيت",

@@ -1,5 +1,6 @@
 import { Copy, FileCode2, FolderOpen, RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import dockerComposeImporter from '../../../src-tauri/resources/project-importers/docker-compose/starter.json';
 import { errorText, useI18n } from '../../i18n';
 import {
   type CreatedProject,
@@ -41,6 +42,7 @@ import {
   preferredTemplateEngine,
   preferredTemplateHttpEngine,
   projectTemplate,
+  projectTemplateForDomain,
   type RuntimeAddon,
   starterFilePaths,
   starterPhpVersions,
@@ -75,7 +77,7 @@ import { defaultEngineLabel, ModuleSelect } from './ModuleSelect';
 import './createProject.css';
 
 // A starter ID cannot contain a colon.
-const DOCKER_IMPORT = 'import:docker-compose';
+const DOCKER_IMPORT = dockerComposeImporter.id;
 
 async function readRuntimeAddonVersion(addon: RuntimeAddon): Promise<string | undefined> {
   if (addon === 'go') return (await getGoVersions()).activeVersion ?? undefined;
@@ -195,6 +197,7 @@ export function CreateProjectDialog({
   const [templateId, setTemplateId] = useState<ProjectTemplateId>(
     startWithDockerImport ? DOCKER_IMPORT : DEFAULT_TEMPLATE_ID,
   );
+  const [templateChosenManually, setTemplateChosenManually] = useState(startWithDockerImport);
   const importing = templateId === DOCKER_IMPORT;
   const composePathId = useId();
   const [composeFile, setComposeFile] = useState({ path: '', source: '', delay: 0 });
@@ -229,6 +232,9 @@ export function CreateProjectDialog({
   const [databaseUser, setDatabaseUser] = useState('root');
   const [databasePassword, setDatabasePassword] = useState('');
   const [templates, setTemplates] = useState(PROJECT_TEMPLATES);
+  const availableTemplates = templates.filter(
+    ({ starter }) => !missingRuntimeAddon(starter?.manifest, options?.runtimeAddons),
+  );
   const [exampleId, setExampleId] = useState('');
   const baseTemplate =
     templates.find((item) => item.id === templateId) ?? projectTemplate(DEFAULT_TEMPLATE_ID);
@@ -425,6 +431,11 @@ export function CreateProjectDialog({
     );
   };
 
+  if (options && !busy && !templateChosenManually) {
+    const nextId = projectTemplateForDomain(normalizedDomain, [...availableTemplates, dockerComposeImporter]);
+    if (nextId !== templateId) selectTemplate(nextId);
+  }
+
   useEffect(() => {
     if (!importing || !composePath) return;
     let active = true;
@@ -450,6 +461,7 @@ export function CreateProjectDialog({
   }, [composeFile, composePath, importing]);
 
   const changeComposePath = (path: string, delay = 0) => {
+    if (path.trim()) setTemplateChosenManually(true);
     setComposeFile((current) => ({
       path,
       source: current.path.trim() === path.trim() ? current.source : '',
@@ -699,15 +711,16 @@ export function CreateProjectDialog({
                   value={templateId}
                   disabled={refreshing}
                   options={[
-                    ...templates
-                      .filter(({ starter }) => !missingRuntimeAddon(starter?.manifest, options.runtimeAddons))
-                      .map((template) => ({
-                        value: template.id,
-                        label: starterText(template.name, lang),
-                      })),
+                    ...availableTemplates.map((template) => ({
+                      value: template.id,
+                      label: starterText(template.name, lang),
+                    })),
                     { value: DOCKER_IMPORT, label: t('dockerImport.title') },
                   ]}
-                  onChange={selectTemplate}
+                  onChange={(id) => {
+                    setTemplateChosenManually(true);
+                    selectTemplate(id);
+                  }}
                 />
               </div>
               {importing ? (

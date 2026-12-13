@@ -1459,6 +1459,8 @@
   "starter.description": "Description",
   "starter.directories": "Directories to create (one per line)",
   "starter.discard": "Discard the unsaved changes?",
+  "starter.domainAliases": "Domain aliases (one per line)",
+  "starter.domainAliasesInvalid": "Use 1–48 lowercase Latin letters, digits, hyphens or underscores per alias. Start with a letter or digit.",
   "starter.duplicate": "Duplicate",
   "starter.duplicateNamed": "Duplicate {name}",
   "starter.engine": "Engine",
