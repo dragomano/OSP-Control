@@ -25,17 +25,17 @@ export function BackupExclusions() {
     setFolders(next);
   };
   const add = () => {
-    const name = draft.trim();
-    if (!name) return;
-    if (!validBackupFolder(name)) {
+    const path = draft.trim();
+    if (!path) return;
+    if (!validBackupFolder(path)) {
       setError('invalid');
       return;
     }
-    if (folders.some((folder) => folder.toLowerCase() === name.toLowerCase())) {
+    if (folders.some((folder) => folder.toLowerCase() === path.toLowerCase())) {
       setError('duplicate');
       return;
     }
-    update([...folders, name]);
+    update([...folders, path]);
     setDraft('');
     setError('');
   };
@@ -87,7 +87,6 @@ export function BackupExclusions() {
             placeholder={t('backups.exclusions.placeholder')}
             aria-describedby={`backup-exclusions-hint${error ? ' backup-exclusion-error' : ''}`}
             aria-invalid={!!error}
-            maxLength={255}
             onChange={(event) => {
               setDraft(event.target.value);
               setError('');

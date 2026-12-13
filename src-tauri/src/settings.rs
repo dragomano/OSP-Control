@@ -608,14 +608,29 @@ mod tests {
     fn backup_exclusions_round_trip_and_keep_explicit_empty() {
         let f = Fixture::new();
         assert_eq!(crate::backups::saved_exclusions(&f.store).unwrap(), ["node_modules", "vendor"]);
-        f.save(crate::backups::EXCLUSIONS_KEY, "[\".git\",\"cache\"]");
-        assert!(f.text().contains("excluded_folders = [\".git\", \"cache\"]"));
-        assert_eq!(crate::backups::saved_exclusions(&f.store).unwrap(), [".git", "cache"]);
+        f.save(crate::backups::EXCLUSIONS_KEY, r#"[".git","test/xxx","yyyy/blablabla"]"#);
+        assert!(f.text().contains(r#"excluded_folders = [".git", "test/xxx", "yyyy/blablabla"]"#));
+        assert_eq!(
+            crate::backups::saved_exclusions(&f.store).unwrap(),
+            [".git", "test/xxx", "yyyy/blablabla"]
+        );
         f.save(crate::backups::EXCLUSIONS_KEY, "[]");
         assert!(crate::backups::saved_exclusions(&f.store).unwrap().is_empty());
         assert_eq!(f.store.load().unwrap().values[crate::backups::EXCLUSIONS_KEY], "[]");
         let before = f.text();
-        for text in ["null", "[1]", "[\"../cache\"]", "[\"NUL\"]", "[\"cache\",\"CACHE\"]"] {
+        for text in [
+            "null",
+            "[1]",
+            r#"["../cache"]"#,
+            r#"["cache/./logs"]"#,
+            r#"["/cache"]"#,
+            r#"["C:/cache"]"#,
+            r#"["cache//logs"]"#,
+            r#"["cache/"]"#,
+            r#"["cache/NUL"]"#,
+            r#"["cache","CACHE"]"#,
+            r#"["test/xxx","TEST/XXX"]"#,
+        ] {
             assert!(
                 f.store.save([(crate::backups::EXCLUSIONS_KEY.into(), text.into())].into(), false).is_err()
             );

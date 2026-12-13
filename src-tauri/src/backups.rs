@@ -156,23 +156,24 @@ pub(crate) fn backup_target(
 pub(crate) const EXCLUSIONS_KEY: &str = "ospanel.backupExcludedFolders";
 const PROJECT_BACKUP_EXCLUDES: &[&str] = &["node_modules", "vendor"];
 
+fn valid_exclusion_component(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").to_ascii_lowercase();
+    let reserved = ["con", "prn", "aux", "nul"].contains(&stem.as_str())
+        || ["com", "lpt"].iter().any(|prefix| {
+            stem.strip_prefix(prefix).is_some_and(|n| n.len() == 1 && matches!(n.as_bytes()[0], b'1'..=b'9'))
+        });
+    !name.is_empty()
+        && name.trim() == name
+        && name.encode_utf16().count() <= 255
+        && !name.ends_with(['.', ' '])
+        && !reserved
+        && !name.chars().any(|c| c < '\u{20}' || "<>:\"\\|?*".contains(c))
+}
+
 pub(crate) fn validate_exclusions(folders: &[String]) -> Result<(), CommandError> {
     let mut seen = std::collections::BTreeSet::new();
-    for name in folders {
-        let stem = name.split('.').next().unwrap_or("").to_ascii_lowercase();
-        let reserved = ["con", "prn", "aux", "nul"].contains(&stem.as_str())
-            || ["com", "lpt"].iter().any(|prefix| {
-                stem.strip_prefix(prefix)
-                    .is_some_and(|n| n.len() == 1 && matches!(n.as_bytes()[0], b'1'..=b'9'))
-            });
-        if name.is_empty()
-            || name.trim() != name
-            || name.encode_utf16().count() > 255
-            || name.ends_with(['.', ' '])
-            || reserved
-            || name.chars().any(|c| c < '\u{20}' || "<>:\"/\\|?*".contains(c))
-            || !seen.insert(name.to_lowercase())
-        {
+    for path in folders {
+        if !path.split('/').all(valid_exclusion_component) || !seen.insert(path.to_lowercase()) {
             return Err(CommandError::new("err.settingsInvalid"));
         }
     }
@@ -205,7 +206,8 @@ pub(crate) fn zip_error(error: zip::result::ZipError) -> CommandError {
 fn zip_dir(src: &Path, top: &str, out: &Path, skip: &[&str]) -> Result<(u64, u64), CommandError> {
     let file = fs::File::create(out)?;
     let mut writer = zip::ZipWriter::new(file);
-    let files = zip_add_dir(&mut writer, src, top, skip, 0)?;
+    let excluded_folders: Vec<String> = skip.iter().map(|path| path.to_lowercase()).collect();
+    let files = zip_add_dir(&mut writer, src, top, &excluded_folders, 0)?;
     writer.finish().map_err(zip_error)?;
     let size_bytes = fs::metadata(out).map(|meta| meta.len()).unwrap_or(0);
     Ok((size_bytes, files))
@@ -215,7 +217,7 @@ pub(crate) fn zip_add_dir(
     writer: &mut zip::ZipWriter<fs::File>,
     dir: &Path,
     prefix: &str,
-    skip: &[&str],
+    excluded_folders: &[String],
     depth: usize,
 ) -> Result<u64, CommandError> {
     if depth > ZIP_MAX_DEPTH {
@@ -231,13 +233,23 @@ pub(crate) fn zip_add_dir(
         let name = entry.file_name().to_string_lossy().into_owned();
         let path = entry.path();
         if path.is_dir() {
-            if skip.iter().any(|excluded| excluded.to_lowercase() == name.to_lowercase()) {
+            let child = format!("{}/{}", prefix, name);
+            // Match complete directory components below the archive's top-level folder.
+            if !excluded_folders.is_empty()
+                && child.split_once('/').is_some_and(|(_, relative)| {
+                    let relative = relative.to_lowercase();
+                    excluded_folders.iter().any(|excluded| {
+                        relative
+                            .strip_suffix(excluded.as_str())
+                            .is_some_and(|parent| parent.is_empty() || parent.ends_with('/'))
+                    })
+                })
+            {
                 continue;
             }
             // A directory entry also preserves empty folders on restore.
-            let child = format!("{}/{}", prefix, name);
             writer.add_directory(&child, options).map_err(zip_error)?;
-            files += zip_add_dir(writer, &path, &child, skip, depth + 1)?;
+            files += zip_add_dir(writer, &path, &child, excluded_folders, depth + 1)?;
         } else {
             // The entry path is the file name inside the current directory (prefix
             // already contains all the levels above it).
@@ -593,7 +605,7 @@ fn restore_project_backup_at(
     }
 
     // Extract <domain>/... into home/, replacing matching files regardless of Git state.
-    // The safety archive above preserves the previous files, except excluded dependencies.
+    // The safety archive above preserves the previous files, except files in excluded folders.
     unzip_to(&archive, &home, &domain)?;
     Ok(())
 }
@@ -709,6 +721,42 @@ mod tests {
         assert!(restored.join("example.test/node_modules/data.txt").is_file());
         let (_, files) = zip_dir(&project, "example.test", &root.join("all.zip"), &[]).unwrap();
         assert_eq!(files, 4);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn path_exclusions_match_complete_folder_paths_at_any_depth() {
+        let root = std::env::temp_dir().join(format!("osp-path-exclusions-{}", std::process::id()));
+        let project = root.join("project");
+        let skipped = ["storage/logs", "nested/STORAGE/LOGS", "apps/packages/test/xxx"];
+        let kept = ["logs", "other/logs", "mystorage/logs", "storage/logs-old", "storage/nested/logs"];
+        for dir in skipped.iter().chain(&kept) {
+            fs::create_dir_all(project.join(dir)).unwrap();
+            fs::write(project.join(dir).join("data.txt"), "data").unwrap();
+        }
+        fs::create_dir_all(project.join("example/storage")).unwrap();
+        fs::write(project.join("example/storage/logs"), "file").unwrap();
+
+        let archive = root.join("custom.zip");
+        let (_, files) = zip_dir(
+            &project,
+            "example.test",
+            &archive,
+            &["storage/logs", "packages/test/xxx", "example.test/logs"],
+        )
+        .unwrap();
+        assert_eq!(files, kept.len() as u64 + 1);
+
+        let restored = root.join("restored");
+        unzip_to(&archive, &restored, "example.test").unwrap();
+        let restored_project = restored.join("example.test");
+        for dir in skipped {
+            assert!(!restored_project.join(dir).exists(), "{dir} should be excluded");
+        }
+        for dir in kept {
+            assert!(restored_project.join(dir).join("data.txt").is_file(), "{dir} should be archived");
+        }
+        assert!(restored_project.join("example/storage/logs").is_file());
         fs::remove_dir_all(root).unwrap();
     }
 

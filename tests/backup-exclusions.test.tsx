@@ -14,7 +14,7 @@ function renderEditor() {
   );
 }
 const enter = (value: string) => {
-  fireEvent.change(screen.getByRole('textbox', { name: 'Folder name' }), { target: { value } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Folder name or path' }), { target: { value } });
   const button = screen.getByRole('button', { name: 'Add' });
   button.focus();
   fireEvent.click(button);
@@ -48,7 +48,7 @@ describe('backup exclusion settings', () => {
 
   it('adds trimmed folder names by button and Enter, and rejects duplicates', () => {
     renderEditor();
-    const input = screen.getByRole('textbox', { name: 'Folder name' });
+    const input = screen.getByRole('textbox', { name: 'Folder name or path' });
     enter(' .git ');
     expect(screen.getByRole('button', { name: 'Remove .git' })).toBeInTheDocument();
     expect(input).toHaveFocus();
@@ -64,22 +64,49 @@ describe('backup exclusion settings', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('stores custom folder paths and rejects case-insensitive duplicates after remounting', () => {
+    const view = renderEditor();
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'node_modules',
+      'vendor',
+    ]);
+    enter(' test/xxx ');
+    enter('yyyy/blablabla');
+    view.unmount();
+    renderEditor();
+    expect(screen.getByRole('button', { name: 'Remove test/xxx' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove yyyy/blablabla' })).toBeInTheDocument();
+    enter('TEST/XXX');
+    expect(screen.getByRole('alert')).toHaveTextContent('already in the list');
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
+  });
+
   it.each(['', '   '])('focuses the folder field without adding a blank name (%j)', (name) => {
     renderEditor();
     enter(name);
     expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
-    expect(screen.getByRole('textbox', { name: 'Folder name' })).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: 'Folder name or path' })).toHaveFocus();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(localStorage.getItem(BACKUP_EXCLUSIONS_KEY)).toBeNull();
   });
 
-  it.each(['../cache', 'C:\\cache', '..', '.', 'cache*', 'NUL', 'cache.'])(
-    'rejects invalid name %s',
-    (name) => {
-      renderEditor();
-      enter(name);
-      expect(screen.getByRole('alert')).toHaveTextContent('without a path');
-      expect(screen.getAllByRole('listitem')).toHaveLength(2);
-    },
-  );
+  it.each([
+    '../cache',
+    'cache/./logs',
+    '/cache',
+    'C:/cache',
+    'C:\\cache',
+    'cache//logs',
+    'cache/',
+    '..',
+    '.',
+    'cache*',
+    'cache/NUL',
+    'cache.',
+  ])('rejects invalid folder exclusion %s', (path) => {
+    renderEditor();
+    enter(path);
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid folder name or relative path');
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
 });
