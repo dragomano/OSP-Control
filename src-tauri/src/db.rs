@@ -1,13 +1,18 @@
 //! SQL dumps and routing for database profile archives in backups/.
 
 use std::fs;
+use std::net::SocketAddr;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use crate::backups::{BackupEntry, BackupKind, backup_target, backups_root, parse_backup_id};
+use crate::backups::{BackupEntry, BackupKind, backup_target, backups_at, parse_backup_id};
 use crate::error::{CommandError, command_failed, spawn_failed};
-use crate::panel_api::{api_json, dat_node_map, dat_string_value};
-use crate::paths::{is_valid_module_name, resolve_installation, unix_now};
+use crate::panel_api::{api_json, dat_field, dat_string_value, profile_port};
+use crate::paths::{external_path, hidden_command, is_valid_module_name, resolve_installation, unix_now};
+use crate::update_files::{child, child_dir};
+
+mod endpoint;
+pub(crate) use endpoint::configured_endpoint;
 
 // --- Logical database dumps (MySQL/MariaDB/PostgreSQL) ---
 
@@ -27,20 +32,54 @@ fn db_engine(module: &str) -> Option<DbEngine> {
     }
 }
 
-// Module state from /getmodules: (process running, active profile).
-// handle — the process descriptor inside the panel; -1 means not running. With the
-// panel stopped or the module missing, the module is considered not running.
+fn module_state(node: &serde_json::Value) -> Option<(bool, String)> {
+    // A stopped module may still have an active profile for offline maintenance.
+    let handle = dat_field(node, "handle").and_then(|v| v.get("_value")).and_then(|v| v.as_i64());
+    let enabled = dat_field(node, "enabled").and_then(|v| v.get("_value")).and_then(|v| v.as_bool());
+    let profile = dat_field(node, "profile")?.get("_value")?.as_str()?;
+    Some((handle.is_some_and(|h| h != -1) && enabled != Some(false), profile.to_owned()))
+}
+
 pub(crate) fn db_module_state(root: &Path, module: &str) -> Option<(bool, String)> {
-    let json = api_json(root, "/getmodules")?;
-    let node = dat_node_map(&json)?.get(module).copied()?;
-    let fields = dat_node_map(node)?;
-    let handle = fields
-        .get("handle")
-        .and_then(|field| field.get("_value"))
-        .and_then(serde_json::Value::as_i64)
-        .unwrap_or(-1);
-    let profile = fields.get("profile").map(|field| dat_string_value(field)).unwrap_or_default();
-    Some((handle != -1, profile))
+    module_state(dat_field(&api_json(root, "/getmodules")?, module)?)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct DbTarget {
+    profile: String,
+    address: SocketAddr,
+}
+
+fn running_target(root: &Path, module: &str) -> Result<DbTarget, CommandError> {
+    let stopped = || CommandError::new("err.dbNotRunning").with("module", module);
+    let json = api_json(root, "/getmodules").ok_or_else(stopped)?;
+    let node = dat_field(&json, module).ok_or_else(stopped)?;
+    target_from_module(root, module, node)
+}
+
+fn target_from_module(root: &Path, module: &str, node: &serde_json::Value) -> Result<DbTarget, CommandError> {
+    let invalid = || endpoint::invalid(module);
+    let (running, profile) = module_state(node).ok_or_else(invalid)?;
+    if !running {
+        return Err(CommandError::new("err.dbNotRunning").with("module", module));
+    }
+    let address = configured_endpoint(root, module, &profile)?;
+    // The generated file resolves OSPanel's "auto" IP. Explicit profile settings must agree.
+    if let Some(profiles) = dat_field(node, "profiles") {
+        let settings = dat_field(profiles, &profile).ok_or_else(invalid)?;
+        if let Some(port) = dat_field(settings, "port")
+            && profile_port(&dat_string_value(port)) != Some(address.port())
+        {
+            return Err(invalid());
+        }
+        if let Some(ip) = dat_field(settings, "ip") {
+            let ip = dat_string_value(ip);
+            if ip != "auto" && ip.parse().ok() != Some(address.ip()) {
+                return Err(invalid());
+            }
+        }
+    }
+    Ok(DbTarget { profile, address })
 }
 
 // A key's value in an ini-like file: the first "key = value" line;
@@ -66,69 +105,43 @@ pub(crate) fn ini_first_value(text: &str, key: &str) -> Option<String> {
     None
 }
 
-// Normalizing a bind/listen address to a connect address: for PostgreSQL it is
-// a list ("localhost, 127.0.1.49") or "*"; empty/0.0.0.0 → 127.0.0.1.
-pub(crate) fn normalize_bind_host(value: &str, is_list: bool) -> String {
-    if !is_list {
-        return if value == "0.0.0.0" { "127.0.0.1".into() } else { value.to_string() };
+fn sql_command(root: &Path, module: &str, tool: &str, address: SocketAddr) -> Result<Command, CommandError> {
+    let dir = child_dir(&child_dir(root, "modules")?, module)?;
+    let executable = child_dir(&dir, "bin")
+        .and_then(|bin| child(&bin, tool))
+        .ok()
+        .filter(|path| path.is_file())
+        .ok_or_else(|| CommandError::new("err.dumpToolNotFound").with("module", module))?;
+    let mut command = hidden_command(external_path(&executable));
+    command.arg(format!("--host={}", address.ip())).arg(format!("--port={}", address.port()));
+    if matches!(db_engine(module), Some(DbEngine::Postgres)) {
+        // libpq can route to hostaddr even when the command line specifies a host.
+        for key in ["PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE", "PGHOST", "PGPORT"] {
+            command.env_remove(key);
+        }
     }
-    if value.contains('*') || value.contains("localhost") {
-        return "127.0.0.1".into();
-    }
-    value.split(',').map(str::trim).find(|part| !part.is_empty()).unwrap_or("127.0.0.1").to_string()
-}
-
-// Address of the running DBMS: bind/listen and port come from the module's own
-// config (modules/<module>/my.ini or data/<module>/<profile>/postgresql.conf) —
-// OSPanel assigns modules local addresses of the 127.0.1.x form.
-pub(crate) struct DbEndpoint {
-    pub(crate) host: String,
-    pub(crate) port: u16,
-}
-
-pub(crate) fn db_endpoint(root: &Path, module: &str) -> DbEndpoint {
-    let is_postgres = matches!(db_engine(module), Some(DbEngine::Postgres));
-    let default_port = if is_postgres { 5432 } else { 3306 };
-
-    let (_, profile) = db_module_state(root, module).unwrap_or((false, String::new()));
-    let profile = if is_valid_module_name(&profile) { profile } else { "default".into() };
-
-    let path = if is_postgres {
-        root.join("data").join(module).join(profile).join("postgresql.conf")
-    } else {
-        root.join("modules").join(module).join("my.ini")
-    };
-    let text = fs::read_to_string(path).unwrap_or_default();
-    let port = ini_first_value(&text, "port")
-        .and_then(|value| value.parse::<u16>().ok())
-        .filter(|port| *port != 0)
-        .unwrap_or(default_port);
-    let host = ini_first_value(&text, if is_postgres { "listen_addresses" } else { "bind_address" })
-        .map(|value| normalize_bind_host(&value, is_postgres))
-        .unwrap_or_else(|| "127.0.0.1".into());
-    DbEndpoint { host, port }
+    Ok(command)
 }
 
 // Logical DB dump: the utility's stdout is written to the future backup file. The dump
 // is taken only from a running server (in a stream of consistent data —
 // mysqldump --single-transaction), usually hundreds of megabytes instead of gigabytes.
-fn make_db_dump(root: &Path, backups: &Path, module: &str, id: &str) -> Result<u64, CommandError> {
+fn make_db_dump(
+    root: &Path,
+    backups: &Path,
+    module: &str,
+    id: &str,
+    address: SocketAddr,
+) -> Result<u64, CommandError> {
     let engine =
         db_engine(module).ok_or_else(|| CommandError::new("err.dumpUnsupported").with("module", module))?;
-    let bin = root.join("modules").join(module).join("bin");
     let tool = match engine {
-        DbEngine::Mysql => bin.join("mysqldump.exe"),
-        DbEngine::Postgres => bin.join("pg_dumpall.exe"),
+        DbEngine::Mysql => "mysqldump.exe",
+        DbEngine::Postgres => "pg_dumpall.exe",
     };
-    if !tool.is_file() {
-        return Err(CommandError::new("err.dumpToolNotFound").with("module", module));
-    }
-
-    let endpoint = db_endpoint(root, module);
+    let mut command = sql_command(root, module, tool, address)?;
     let out = backups.join(format!("{}.sql", id));
     let output_file = fs::File::create(&out)?;
-    let mut command = Command::new(&tool);
-    command.arg(format!("--host={}", endpoint.host)).arg(format!("--port={}", endpoint.port));
     match engine {
         DbEngine::Mysql => {
             command.args([
@@ -185,16 +198,12 @@ pub(crate) fn create_backup(
         return Err(CommandError::new("err.dumpUnsupported").with("module", module));
     }
 
-    let root = resolve_installation(custom_path.as_deref())?;
-    let (running, _) = db_module_state(&root, &module).unwrap_or((false, String::new()));
-    if !running {
-        return Err(CommandError::new("err.dbNotRunning").with("module", module));
-    }
-
-    let backups = backups_root(custom_path.as_deref())?;
+    let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+    let target = running_target(&root, &module)?;
+    let backups = backups_at(&root)?;
     let secs = unix_now();
     let id = format!("backup-{}-db-{}", secs, module);
-    let size_bytes = make_db_dump(&root, &backups, &module, &id)?;
+    let size_bytes = make_db_dump(&root, &backups, &module, &id, target.address)?;
     Ok(BackupEntry {
         id,
         created_at: secs,
@@ -226,37 +235,46 @@ pub(crate) fn restore_backup(id: String, custom_path: Option<String>) -> Result<
     let engine = db_engine(&module)
         .ok_or_else(|| CommandError::new("err.dumpUnsupported").with("module", module.as_str()))?;
 
-    let root = resolve_installation(custom_path.as_deref())?;
-    let (running, _) = db_module_state(&root, &module).unwrap_or((false, String::new()));
-    if !running {
-        return Err(CommandError::new("err.dbNotRunning").with("module", module));
-    }
-
-    let backups = backups_root(custom_path.as_deref())?;
-    let backups_canonical = fs::canonicalize(&backups)?;
-    let dump = backup_target(backups.join(format!("{}.sql", id)), &backups_canonical, &id)?;
-
-    // Before importing, the current server state is dumped automatically.
+    let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+    let backups = backups_at(&root)?;
+    let dump = backup_target(backups.join(format!("{id}.sql")), &backups, &id)?;
     let safety_id = format!("backup-{}-auto-db-{}", unix_now(), module);
-    make_db_dump(&root, &backups, &module, &safety_id)?;
+    restore_checked(
+        &module,
+        || running_target(&root, &module),
+        |address| make_db_dump(&root, &backups, &module, &safety_id, address),
+        |address| import_sql(&root, &module, engine, &dump, address),
+    )
+}
 
-    let endpoint = db_endpoint(&root, &module);
-    let bin = root.join("modules").join(&module).join("bin");
-    let tool = match engine {
-        DbEngine::Mysql => bin.join("mysql.exe"),
-        DbEngine::Postgres => bin.join("psql.exe"),
-    };
-    if !tool.is_file() {
-        return Err(CommandError::new("err.dumpToolNotFound").with("module", module));
+fn restore_checked(
+    module: &str,
+    mut resolve: impl FnMut() -> Result<DbTarget, CommandError>,
+    save: impl FnOnce(SocketAddr) -> Result<u64, CommandError>,
+    import: impl FnOnce(SocketAddr) -> Result<(), CommandError>,
+) -> Result<(), CommandError> {
+    let target = resolve()?;
+    save(target.address)?;
+    // Dumping all databases can take minutes. Never follow a profile switch into the import.
+    if !resolve().is_ok_and(|current| current == target) {
+        return Err(CommandError::new("err.dbTargetChanged").with("module", module));
     }
+    import(target.address)
+}
 
-    let input = fs::File::open(&dump)?;
-    let mut command = Command::new(&tool);
-    command
-        .arg(format!("--host={}", endpoint.host))
-        .arg(format!("--port={}", endpoint.port))
-        .stdin(Stdio::from(input))
-        .stderr(Stdio::piped());
+fn import_sql(
+    root: &Path,
+    module: &str,
+    engine: DbEngine,
+    dump: &Path,
+    address: SocketAddr,
+) -> Result<(), CommandError> {
+    let tool = match engine {
+        DbEngine::Mysql => "mysql.exe",
+        DbEngine::Postgres => "psql.exe",
+    };
+    let mut command = sql_command(root, module, tool, address)?;
+    command.stdin(Stdio::from(fs::File::open(dump)?)).stderr(Stdio::piped());
     match engine {
         DbEngine::Mysql => {
             command.args(["--protocol=TCP", "--user=root"]);
@@ -264,7 +282,7 @@ pub(crate) fn restore_backup(id: String, custom_path: Option<String>) -> Result<
         DbEngine::Postgres => {
             // psql reads SQL from stdin; we connect to the service database postgres,
             // the pg_dumpall dump switches to the right databases itself (\connect).
-            command.args(["--username=postgres", "--no-password", "--dbname=postgres"]);
+            command.args(["--no-psqlrc", "--username=postgres", "--no-password", "--dbname=postgres"]);
         }
     }
     let output = command.spawn().and_then(|child| child.wait_with_output()).map_err(spawn_failed)?;
@@ -278,24 +296,149 @@ pub(crate) fn restore_backup(id: String, custom_path: Option<String>) -> Result<
 mod tests {
     use super::*;
 
-    // Values from module configs: bind/listen and port (with comments,
-    // quotes and the PostgreSQL address list).
     #[test]
-    fn ini_values_read_from_module_configs() {
-        let mysql = "[mysqld]\nbind_address = 127.0.1.30\nport = 3306\n";
-        assert_eq!(ini_first_value(mysql, "bind_address").as_deref(), Some("127.0.1.30"));
-        assert_eq!(ini_first_value(mysql, "port").as_deref(), Some("3306"));
-        assert_eq!(ini_first_value(mysql, "missing"), None);
+    fn ini_values_read_non_listener_settings() {
+        let ini = "[settings]\nprofile = 'testing' # active profile\n";
+        assert_eq!(ini_first_value(ini, "profile").as_deref(), Some("testing"));
+        assert_eq!(ini_first_value(ini, "missing"), None);
+    }
 
-        let pg = "listen_addresses = '127.0.1.49'    # comment\nport = 5432\n";
-        assert_eq!(ini_first_value(pg, "listen_addresses").as_deref(), Some("127.0.1.49"));
-        assert_eq!(ini_first_value(pg, "port").as_deref(), Some("5432"));
+    fn module_node(profile: &str, ip: &str, port: u16) -> serde_json::Value {
+        serde_json::json!({"_children":[
+            {"key":"handle","value":{"_value":42}},
+            {"key":"profile","value":{"_value":profile}},
+            {"key":"profiles","value":{"_children":[
+                {"key":"test","value":{"_children":[
+                    {"key":"ip","value":{"_value":ip}},
+                    {"key":"port","value":{"_value":port}}
+                ]}}
+            ]}}
+        ]})
+    }
 
-        assert_eq!(normalize_bind_host("0.0.0.0", false), "127.0.0.1");
-        assert_eq!(normalize_bind_host("127.0.1.30", false), "127.0.1.30");
-        assert_eq!(normalize_bind_host("localhost, 127.0.1.49", true), "127.0.0.1");
-        assert_eq!(normalize_bind_host("*", true), "127.0.0.1");
-        assert_eq!(normalize_bind_host("127.0.1.49", true), "127.0.1.49");
+    #[test]
+    fn active_profile_and_server_configuration_must_agree() {
+        let root = tempfile::tempdir().unwrap();
+        let module = "MySQL-8.4";
+        let dir = root.path().join("modules").join(module);
+        fs::create_dir_all(&dir).unwrap();
+        let resolve =
+            |profile, ip, port| target_from_module(root.path(), module, &module_node(profile, ip, port));
+        assert_eq!(resolve("test", "auto", 4306).unwrap_err().code, "err.dbEndpoint");
+        fs::write(dir.join("my.ini"), "[mysqld]\nbind_address=127.0.1.30\nport=4306").unwrap();
+        let target = resolve("test", "auto", 4306).unwrap();
+        assert_eq!(target.address, "127.0.1.30:4306".parse().unwrap());
+        assert_eq!(target, resolve("test", "127.0.1.30", 4306).unwrap());
+        assert!(resolve("test", "127.0.1.31", 4306).is_err());
+        assert!(resolve("test", "auto", 3306).is_err());
+        assert!(resolve("other", "auto", 4306).is_err());
+        assert!(resolve("", "auto", 4306).is_err());
+        let mut stopped = module_node("test", "auto", 4306);
+        stopped["_children"][0]["value"]["_value"] = (-1).into();
+        assert_eq!(target_from_module(root.path(), module, &stopped).unwrap_err().code, "err.dbNotRunning");
+    }
+
+    #[test]
+    fn dump_and_import_commands_pin_the_verified_address_without_running_tools() {
+        let root = tempfile::tempdir().unwrap();
+        for (module, tools) in
+            [("PostgreSQL-17", ["pg_dumpall.exe", "psql.exe"]), ("MySQL-8.4", ["mysqldump.exe", "mysql.exe"])]
+        {
+            let bin = root.path().join("modules").join(module).join("bin");
+            fs::create_dir_all(&bin).unwrap();
+            for tool in tools {
+                fs::write(bin.join(tool), b"fixture").unwrap();
+                let command =
+                    sql_command(root.path(), module, tool, "127.0.1.30:4321".parse().unwrap()).unwrap();
+                assert_eq!(command.get_args().collect::<Vec<_>>(), ["--host=127.0.1.30", "--port=4321"]);
+                if module == "PostgreSQL-17" {
+                    for key in ["PGHOSTADDR", "PGSERVICE"] {
+                        assert!(command.get_envs().any(|(name, value)| name == key && value.is_none()));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn restore_never_imports_after_a_profile_address_port_or_state_change() {
+        let target = |profile: &str, address: &str| {
+            Ok(DbTarget { profile: profile.into(), address: address.parse().unwrap() })
+        };
+        for after in [
+            target("other", "127.0.1.30:4306"),
+            target("test", "127.0.1.31:4306"),
+            target("test", "127.0.1.30:3306"),
+            Err(CommandError::new("err.dbNotRunning")),
+            Err(CommandError::new("err.dbEndpoint")),
+        ] {
+            let mut responses = [target("test", "127.0.1.30:4306"), after].into_iter();
+            let mut saved = false;
+            let result = restore_checked(
+                "MySQL-8.4",
+                || responses.next().unwrap(),
+                |address| {
+                    assert_eq!(address, "127.0.1.30:4306".parse().unwrap());
+                    saved = true;
+                    Ok(100)
+                },
+                |_| panic!("import after target change"),
+            );
+            assert!(saved);
+            assert_eq!(result.unwrap_err().code, "err.dbTargetChanged");
+        }
+    }
+
+    #[test]
+    fn restore_rechecks_the_profile_after_the_backup_and_uses_the_same_address() {
+        let root = tempfile::tempdir().unwrap();
+        let module = "PostgreSQL-17";
+        let profile = root.path().join("data").join(module).join("test");
+        fs::create_dir_all(&profile).unwrap();
+        let config = profile.join("postgresql.conf");
+        let resolve = || target_from_module(root.path(), module, &module_node("test", "auto", 5544));
+        let failure = restore_checked(
+            module,
+            resolve,
+            |_| panic!("dump with no configuration"),
+            |_| panic!("import with no configuration"),
+        );
+        assert_eq!(failure.unwrap_err().code, "err.dbEndpoint");
+        fs::write(&config, "listen_addresses='127.0.1.49'\nport=5544").unwrap();
+        let failed_dump = restore_checked(
+            module,
+            resolve,
+            |_| Err(CommandError::new("err.dumpFailed")),
+            |_| panic!("import after failed safety backup"),
+        );
+        assert_eq!(failed_dump.unwrap_err().code, "err.dumpFailed");
+        let expected = "127.0.1.49:5544".parse().unwrap();
+        let mut imported = false;
+        restore_checked(
+            module,
+            resolve,
+            |address| {
+                assert_eq!(address, expected);
+                Ok(100)
+            },
+            |address| {
+                assert_eq!(address, expected);
+                imported = true;
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(imported);
+        let failure = restore_checked(
+            module,
+            resolve,
+            |_| {
+                fs::remove_file(&config).unwrap();
+                Ok(100)
+            },
+            |_| panic!("import without rechecking the server configuration"),
+        );
+        assert_eq!(failure.unwrap_err().code, "err.dbTargetChanged");
     }
 
     // DB commands: name whitelist, supported engine, running module.

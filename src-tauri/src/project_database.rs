@@ -297,35 +297,6 @@ pub(crate) fn provision(
     connection.db = db;
     Ok(Some(connection))
 }
-// Resolves the listening endpoint of a running database module from its own config.
-pub(crate) fn module_endpoint(
-    root: &Path,
-    db: &Database,
-    profile: &str,
-) -> Result<crate::db::DbEndpoint, CommandError> {
-    let pg = db.engine.starts_with("PostgreSQL-");
-    let config = if pg {
-        let profile = if is_valid_module_name(profile) { profile } else { "default" };
-        child(&child(&child(&child(root, "data")?, &db.engine)?, profile)?, "postgresql.conf")?
-    } else {
-        child(&child(&child(root, "modules")?, &db.engine)?, "my.ini")?
-    };
-    let text = fs::read_to_string(config).map_err(|_| error("err.projectDatabaseModule"))?;
-    let host = crate::db::ini_first_value(&text, if pg { "listen_addresses" } else { "bind_address" })
-        .ok_or_else(|| error("err.projectDatabaseInvalid"))?;
-    let port = crate::db::ini_first_value(&text, "port")
-        .and_then(|s| s.parse::<u16>().ok())
-        .filter(|p| *p != 0)
-        .ok_or_else(|| error("err.projectDatabaseInvalid"))?;
-    let endpoint = crate::db::DbEndpoint { host: crate::db::normalize_bind_host(&host, pg), port };
-    if endpoint.host != "localhost"
-        && !endpoint.host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
-    {
-        return Err(error("err.projectDatabaseInvalid"));
-    }
-    Ok(endpoint)
-}
-
 // Creates the database of a scaffold project during creation (no installer follows).
 // Fails before any project file is written when the module is stopped or unreachable.
 pub(crate) fn create_database(root: &Path, db: &mut Database) -> Result<(), CommandError> {
@@ -351,7 +322,7 @@ fn active_profile(root: &Path, engine: &str) -> (bool, String) {
 }
 
 fn running_connection(root: &Path, db: &Database) -> Result<(Connection, String), CommandError> {
-    let (running, profile) = active_profile(root, &db.engine);
+    let (running, profile) = crate::db::db_module_state(root, &db.engine).unwrap_or_default();
     if !running {
         return Err(error("err.projectDatabaseStopped").with("module", &db.engine));
     }
@@ -360,8 +331,8 @@ fn running_connection(root: &Path, db: &Database) -> Result<(Connection, String)
             .with("module", &db.engine)
             .with("profile", db.profile.as_deref().unwrap_or_default()));
     }
-    let endpoint = module_endpoint(root, db, &profile)?;
-    Ok((Connection { db: db.clone(), host: endpoint.host, port: endpoint.port }, profile))
+    let endpoint = crate::db::configured_endpoint(root, &db.engine, &profile)?;
+    Ok((Connection { db: db.clone(), host: endpoint.ip().to_string(), port: endpoint.port() }, profile))
 }
 
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]

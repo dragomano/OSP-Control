@@ -253,11 +253,7 @@ pub(crate) fn verify(
         let endpoint = mongo_config(root, name, module, &active_profile(root, name)?)?;
         return wait_ready(|| TcpStream::connect_timeout(&endpoint, Duration::from_secs(2)).is_ok());
     }
-    let db::DbEndpoint { host, port } = db::db_endpoint(root, name);
-    let ip = host.parse::<std::net::IpAddr>().map_err(|_| CommandError::new("err.updateState"))?;
-    if !ip.is_loopback() {
-        return Err(CommandError::new("err.updateState"));
-    }
+    let endpoint = db::configured_endpoint(root, name, &active_profile(root, name)?)?;
     let dir = paths::external_path(module);
     wait_ready(|| {
         if kind == Kind::Postgres {
@@ -265,9 +261,9 @@ pub(crate) fn verify(
                 paths::hidden_command(dir.join("bin/pg_isready.exe"))
                     .args([
                         "-h",
-                        &host,
+                        &endpoint.ip().to_string(),
                         "-p",
-                        &port.to_string(),
+                        &endpoint.port().to_string(),
                         "-d",
                         "postgres",
                         "-U",
@@ -275,13 +271,14 @@ pub(crate) fn verify(
                         "-t",
                         "2",
                     ])
+                    .env_remove("PGHOSTADDR")
                     .env_remove("PGSERVICE")
                     .env_remove("PGPASSWORD")
                     .current_dir(&dir),
             )
             .is_ok()
         } else {
-            mysql_ready(SocketAddr::new(ip, port), version)
+            mysql_ready(endpoint, version)
         }
     })
 }

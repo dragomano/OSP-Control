@@ -3,12 +3,12 @@ use crate::{
     error::CommandError,
     panel_api::{Service, api_json, services_from_json},
     paths::{external_path, hidden_command, is_valid_module_name},
-    project_database::{Database, module_endpoint},
+    project_database::Database,
     project_workspace::child,
 };
 use std::{
     collections::BTreeMap,
-    net::{SocketAddr, TcpStream},
+    net::TcpStream,
     path::Path,
     process::Stdio,
     thread,
@@ -96,18 +96,9 @@ fn ready(root: &Path, service: &Service, db: Option<&Database>) -> Result<bool, 
     }
     let Some(db) = db.filter(|db| db.engine == service.name) else { return Ok(true) };
     // The database process can appear in the API before its socket accepts connections.
-    let endpoint = module_endpoint(root, db, service.profile.as_deref().unwrap_or_default())?;
-    let timeout = Duration::from_millis(250);
-    if endpoint.host == "localhost" {
-        return Ok([
-            SocketAddr::from(([127, 0, 0, 1], endpoint.port)),
-            SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, endpoint.port)),
-        ]
-        .into_iter()
-        .any(|addr| TcpStream::connect_timeout(&addr, timeout).is_ok()));
-    }
-    let address = endpoint.host.parse().map_err(|_| module_error("err.projectModuleNotReady", &db.engine))?;
-    Ok(TcpStream::connect_timeout(&SocketAddr::new(address, endpoint.port), timeout).is_ok())
+    let endpoint =
+        crate::db::configured_endpoint(root, &db.engine, service.profile.as_deref().unwrap_or_default())?;
+    Ok(TcpStream::connect_timeout(&endpoint, Duration::from_millis(250)).is_ok())
 }
 
 pub(crate) fn ensure_ready(
