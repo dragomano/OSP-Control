@@ -14,6 +14,7 @@ import { errorText, useI18n } from '../../i18n';
 import {
   askConfirm,
   changeRustAddon,
+  type DownloadProgress,
   getRustAddon,
   getRustReleases,
   openInBrowser,
@@ -23,7 +24,7 @@ import {
   type RustReleases,
 } from '../../ospanel';
 import type { Notify } from '../shared';
-import { Actions, Aura, Badge, Button, EmptyState, Input, Notice, Panel } from '../ui';
+import { Actions, Aura, Badge, Button, EmptyState, Input, Notice, OperationProgress, Panel } from '../ui';
 import { AvailableVersion, InstalledVersion, VersionTableHeader } from './VersionTable';
 
 export const RUSTUP_URL = 'https://rustup.rs/';
@@ -43,6 +44,7 @@ export function useRustAddon(
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
   const [working, setWorking] = useState<RustAction | null>(null);
+  const [download, setDownload] = useState<DownloadProgress | null>(null);
   const pending = useRef(false);
 
   const load = useCallback(async () => {
@@ -114,7 +116,8 @@ export function useRustAddon(
         return;
       }
       setWorking(action);
-      const next = await changeRustAddon(action, toolchain);
+      setDownload(null);
+      const next = await changeRustAddon(action, toolchain, setDownload);
       setInventory(next);
       await onChange();
       notify(t(action === 'updateSystem' ? 'addons.rust.systemUpdated' : 'addons.rust.done'));
@@ -137,15 +140,25 @@ export function useRustAddon(
     }
   }
 
-  return { inventory, releases, error, catalogError, loading, working, reload, run, open, blocked };
+  return { inventory, releases, error, catalogError, loading, working, download, reload, run, open, blocked };
 }
 
 export function RustVersions({ state }: { state: ReturnType<typeof useRustAddon> }) {
   const { t } = useI18n();
   const [channel, setChannel] = useState('stable');
-  const { inventory, releases, error, catalogError, loading, working, run, open, blocked } = state;
+  const { inventory, releases, error, catalogError, loading, working, download, run, open, blocked } = state;
   const busy = loading || !!working;
   const disabled = busy || blocked;
+  const updatingSystem = working === 'updateSystem';
+  const changingSystemPrimary = working === 'primarySystem' || working === 'clearSystemPrimary';
+  const progress = working && (
+    <OperationProgress
+      className="addons-progress"
+      label={t(`addons.rust.progress.${changingSystemPrimary ? 'primary' : working}`)}
+      detail={download ? t('starter.phase.downloading') : undefined}
+      {...download}
+    />
+  );
 
   if (!inventory) {
     return error != null ? (
@@ -215,6 +228,7 @@ export function RustVersions({ state }: { state: ReturnType<typeof useRustAddon>
               </Button>
             )}
           </span>
+          {(updatingSystem || changingSystemPrimary) && progress}
         </Notice>
       )}
       {!inventory.buildTools && (
@@ -239,8 +253,9 @@ export function RustVersions({ state }: { state: ReturnType<typeof useRustAddon>
           {errorText(t, catalogError, 'err.rustCatalog')}
         </Notice>
       )}
-      <Panel className="service-list addons-panel" aria-busy={busy}>
+      <Panel className="service-list addons-panel" aria-busy={loading && !working}>
         <h2>{t('addons.rust.versions')}</h2>
+        {!updatingSystem && !changingSystemPrimary && progress}
         {inventory.ready ? (
           <>
             <form
@@ -346,12 +361,6 @@ export function RustVersions({ state }: { state: ReturnType<typeof useRustAddon>
           </div>
         )}
       </Panel>
-      <p className="addons-progress" role="status">
-        {working &&
-          t(
-            `addons.rust.progress.${working === 'primarySystem' || working === 'clearSystemPrimary' ? 'primary' : working}`,
-          )}
-      </p>
       {inventory.ready && !inventory.systemPrimary && (
         <p className="rust-activation">{t('addons.rust.activation')}</p>
       )}

@@ -128,12 +128,6 @@
 .app-update-notes input[type="checkbox"] {
   accent-color: var(--k-eda75f);
 }
-.app-update-dialog progress {
-  width: 100%;
-  display: block;
-  margin: 14px 0 6px;
-  accent-color: var(--k-eda75f);
-}
 .app-update-dialog h4 {
   margin: 18px 0 10px;
 }

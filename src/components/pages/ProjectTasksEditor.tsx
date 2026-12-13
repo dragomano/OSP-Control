@@ -21,6 +21,7 @@ import {
   Field,
   Input,
   Notice,
+  OperationProgress,
   SectionPanel,
   Select,
   Textarea,
@@ -37,7 +38,7 @@ export type TaskRun = Pick<ProjectTask, 'command' | 'domain' | 'name'> &
     | { state: 'error'; error: unknown }
   );
 
-export function TaskRunOutput({ run }: { run: TaskRun }) {
+export function TaskRunOutput({ run, showProgress }: { run: TaskRun; showProgress?: boolean }) {
   const { t } = useI18n();
   const result = run.state === 'finished' ? run.result : null;
   const status = result
@@ -47,18 +48,21 @@ export function TaskRunOutput({ run }: { run: TaskRun }) {
     : t(run.state === 'running' ? 'tasks.runRunning' : 'tasks.runError');
   const stdout = result ? stripTerminalColors(result.stdout) : '';
   const stderr = result ? stripTerminalColors(result.stderr) : '';
+  const progress = showProgress && run.state === 'running';
 
   return (
     <section className="tasks-run" aria-label={t('tasks.runResult')}>
       <div className="tasks-run-head">
         <strong>{t('tasks.runResult')}</strong>
-        <Badge
-          className="tasks-run-status"
-          role="status"
-          tone={run.state === 'running' ? 'info' : result?.exitCode === 0 ? 'success' : 'error'}
-        >
-          {status}
-        </Badge>
+        {!progress && (
+          <Badge
+            className="tasks-run-status"
+            role="status"
+            tone={run.state === 'running' ? 'info' : result?.exitCode === 0 ? 'success' : 'error'}
+          >
+            {status}
+          </Badge>
+        )}
       </div>
       <p className="tasks-run-target">
         {t('tasks.runTarget', {
@@ -67,6 +71,7 @@ export function TaskRunOutput({ run }: { run: TaskRun }) {
         })}
       </p>
       {run.command && <code className="tasks-run-command">{run.command}</code>}
+      {progress && <OperationProgress label={status} />}
       {run.state === 'error' && (
         <Notice className="workspace-error" role="alert">
           {errorText(t, run.error, 'err.taskRunFailed')}

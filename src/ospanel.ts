@@ -512,6 +512,8 @@ export async function refreshService(
 export type PhpComponent = 'composer' | 'xdebug' | 'imagick' | 'apcu' | 'pcov';
 export type PhpComponentUpdateProgress = {
   phase: 'preparing' | 'download' | 'stopping' | 'install' | 'starting' | 'rollback';
+  received?: number;
+  total?: number;
 };
 export type PhpComponents = {
   profile: string;
@@ -1251,6 +1253,16 @@ export type SystemRuntime = {
 };
 export type SystemRuntimeUpdate = 'current' | 'updated' | 'restartRequired';
 
+export type DownloadProgress = { received: number; total: number | null };
+type DownloadListener = (progress: DownloadProgress | null) => void;
+
+async function downloadChannel(listener?: DownloadListener) {
+  const { Channel } = await import('@tauri-apps/api/core');
+  const channel = new Channel<DownloadProgress | null>();
+  if (listener) channel.onmessage = listener;
+  return channel;
+}
+
 export async function getSystemRuntime(runtime: SystemRuntimeId): Promise<SystemRuntime[]> {
   if (!isTauri()) return [];
   return invoke('get_system_runtime', { runtime, ...customPathArgs() });
@@ -1259,9 +1271,15 @@ export async function getSystemRuntime(runtime: SystemRuntimeId): Promise<System
 export async function updateSystemRuntime(
   runtime: SystemRuntimeId,
   version: string,
+  onProgress?: DownloadListener,
 ): Promise<SystemRuntimeUpdate> {
   if (!isTauri()) throw new Error('err.desktopOnly');
-  return invoke('update_system_runtime', { runtime, version, ...customPathArgs() });
+  return invoke('update_system_runtime', {
+    runtime,
+    version,
+    ...customPathArgs(),
+    onProgress: await downloadChannel(onProgress),
+  });
 }
 
 export async function setSystemNodePrimary(enabled: boolean, version: string, herd: boolean): Promise<void> {
@@ -1303,9 +1321,18 @@ export async function getRustReleases(): Promise<RustReleases> {
   return invoke('get_rust_releases', customPathArgs());
 }
 
-export async function changeRustAddon(action: RustAction, toolchain?: string): Promise<RustAddon> {
+export async function changeRustAddon(
+  action: RustAction,
+  toolchain?: string,
+  onProgress?: DownloadListener,
+): Promise<RustAddon> {
   if (!isTauri()) throw new Error('err.desktopOnly');
-  return invoke('change_rust_addon', { action, toolchain: toolchain ?? null, ...customPathArgs() });
+  return invoke('change_rust_addon', {
+    action,
+    toolchain: toolchain ?? null,
+    ...customPathArgs(),
+    onProgress: await downloadChannel(onProgress),
+  });
 }
 
 export async function openRustAddon(terminal: boolean): Promise<void> {
@@ -1323,9 +1350,20 @@ export async function getGoReleases(): Promise<string[]> {
   return invoke('get_go_releases', customPathArgs());
 }
 
-export async function changeGoVersion(action: GoVersionAction, version: string, primary: string) {
+export async function changeGoVersion(
+  action: GoVersionAction,
+  version: string,
+  primary: string,
+  onProgress?: DownloadListener,
+) {
   if (!isTauri()) throw new Error('err.desktopOnly');
-  await invoke('change_go_version', { action, version, primary, ...customPathArgs() });
+  await invoke('change_go_version', {
+    action,
+    version,
+    primary,
+    ...customPathArgs(),
+    onProgress: await downloadChannel(onProgress),
+  });
 }
 
 export async function getAddons(): Promise<AddonsState> {
@@ -1349,9 +1387,16 @@ export async function changeNodePackageManager(
   manager: NodePackageManager,
   action: NodePackageManagerAction,
   release?: string,
+  onProgress?: DownloadListener,
 ): Promise<string | null> {
   if (!isTauri()) throw new Error('err.desktopOnly');
-  return invoke('change_node_package_manager', { ...customPathArgs(), manager, action, release });
+  return invoke('change_node_package_manager', {
+    ...customPathArgs(),
+    manager,
+    action,
+    release,
+    onProgress: await downloadChannel(onProgress),
+  });
 }
 
 export async function openAddonFolder(name: string): Promise<void> {

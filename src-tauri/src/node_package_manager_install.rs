@@ -17,6 +17,7 @@ use sha2::{Digest, Sha512};
 
 use crate::{
     composer_installer::ensure_dir,
+    download_progress::{self, DownloadChannel},
     error::CommandError,
     node_package_manager::{PackageManager, node_versions},
     node_package_manager_update::ExternalManagers,
@@ -342,6 +343,7 @@ fn download(
     package: Package,
     release: &Manifest,
     stage: &Path,
+    on_progress: &DownloadChannel,
 ) -> Result<PathBuf, CommandError> {
     let invalid = operation_error;
     let url = package.archive_url(&release.local.version);
@@ -351,15 +353,12 @@ fn download(
     let expected = STANDARD
         .decode(release.dist.integrity.strip_prefix("sha512-").ok_or_else(invalid)?)
         .map_err(|_| invalid())?;
-    let mut response = client
-        .get(url)
-        .send()
-        .and_then(Response::error_for_status)
-        .map_err(|_| invalid())?
-        .take(MAX_DOWNLOAD + 1);
+    let response = client.get(url).send().and_then(Response::error_for_status).map_err(|_| invalid())?;
+    let total = response.content_length().filter(|size| *size <= MAX_DOWNLOAD);
     let path = stage.join("download.tgz");
     let mut output = fs::File::create_new(&path)?;
-    let size = io::copy(&mut response, &mut output).map_err(|_| invalid())?;
+    let size = download_progress::transfer(response.take(MAX_DOWNLOAD + 1), &mut output, total, on_progress)
+        .map_err(|_| invalid())?;
     drop(output);
     let mut hash = Sha512::new();
     io::copy(&mut fs::File::open(&path)?, &mut hash)?;
@@ -389,6 +388,7 @@ pub(crate) async fn change_node_package_manager(
     manager: PackageManager,
     action: ManagerAction,
     release: Option<String>,
+    on_progress: DownloadChannel,
 ) -> Result<Option<String>, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = crate::module_updates::mutation()?;
@@ -442,7 +442,7 @@ pub(crate) async fn change_node_package_manager(
         let addons = ensure_dir(&root, "addons")?;
         let directory = ensure_dir(&addons, STORE)?;
         let stage = tempfile::TempDir::with_prefix_in(".install-", &directory)?;
-        let incoming = download(&client, package, &release, stage.path())?;
+        let incoming = download(&client, package, &release, stage.path(), &on_progress)?;
         let previous = stage.path().join("previous");
         if replacing {
             safe_tree(&target)?;

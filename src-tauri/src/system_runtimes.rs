@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
+    download_progress::{self, DownloadChannel},
     error::{CommandError, command_failed, spawn_failed},
     paths::{external_path, hidden_command, resolve_installation},
     php_releases::version,
@@ -517,16 +518,22 @@ impl Drop for Installer {
     }
 }
 
-fn download_msi(client: &reqwest::blocking::Client, release: &MsiRelease) -> Result<Installer, CommandError> {
+fn download_msi(
+    client: &reqwest::blocking::Client,
+    release: &MsiRelease,
+    on_progress: &DownloadChannel,
+) -> Result<Installer, CommandError> {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     let path = env::temp_dir().join(format!("osp-runtime-{}-{stamp}", std::process::id()));
     fs::create_dir(&path)?;
     let installer = Installer(path);
     let path = installer.0.join("runtime.msi");
     let limit = release.size.unwrap_or(MAX_INSTALLER).min(MAX_INSTALLER);
-    let mut body = response(client, &release.url)?.take(limit + 1);
+    let body = response(client, &release.url)?;
+    let total = release.size.or_else(|| body.content_length()).filter(|size| *size <= limit);
     let mut target = fs::File::create_new(&path)?;
-    let size = io::copy(&mut body, &mut target).map_err(|_| download_error())?;
+    let size = download_progress::transfer(body.take(limit + 1), &mut target, total, on_progress)
+        .map_err(|_| download_error())?;
     drop(target);
     let mut sha = Sha256::new();
     io::copy(&mut fs::File::open(&path)?, &mut sha)?;
@@ -544,6 +551,7 @@ fn update_msi(
     runtime: Runtime,
     installed: &Installed,
     arch: Architecture,
+    on_progress: &DownloadChannel,
 ) -> Result<UpdateResult, CommandError> {
     let client = client()?;
     let release = match runtime {
@@ -559,7 +567,7 @@ fn update_msi(
     if version(&release.version) <= version(&installed.version) {
         return Ok(UpdateResult::Current);
     }
-    let installer = download_msi(&client, &release)?;
+    let installer = download_msi(&client, &release, on_progress)?;
     if runtime.read_version(&installed.exe).as_deref() != Some(&installed.version) {
         return Err(unavailable());
     }
@@ -849,6 +857,7 @@ pub(crate) async fn update_system_runtime(
     runtime: Runtime,
     version: String,
     custom_path: Option<String>,
+    on_progress: DownloadChannel,
 ) -> Result<UpdateResult, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = UPDATE.lock().map_err(|_| failed())?;
@@ -861,7 +870,7 @@ pub(crate) async fn update_system_runtime(
             })
             .ok_or_else(unavailable)?;
         match installed.provider.as_ref() {
-            Some(Provider::Msi(arch)) => update_msi(runtime, &installed, *arch),
+            Some(Provider::Msi(arch)) => update_msi(runtime, &installed, *arch, &on_progress),
             Some(Provider::Nvm(nvm)) => nvm.update(&installed.version),
             _ => Err(unavailable()),
         }

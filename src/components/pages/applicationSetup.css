@@ -65,8 +65,6 @@
   overflow-wrap: anywhere;
 }
 
-.application-download {
-  width: 100%;
+.application-setup-progress {
   margin-top: 12px;
-  accent-color: var(--accent);
 }

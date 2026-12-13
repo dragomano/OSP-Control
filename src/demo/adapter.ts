@@ -21,6 +21,7 @@ import {
   createProject,
   type DockerImportPreview,
   type DockerImportProgress,
+  type DownloadProgress,
   type deleteProject as deleteBrowserProject,
   discoverOsPanel as discoverBrowserPanel,
   fetchOverviewMetrics as fetchBrowserMetrics,
@@ -61,6 +62,8 @@ import { demoNodeReleases, getDemoNodeVersions, updateDemoNodeVersions } from '.
 import { getDemoProjects } from './projects';
 
 const nodeEngine = (version: string) => `Node-${version}`;
+const waitForDemoOperation = (ms: number) =>
+  import.meta.env.VITE_UI_WORKSHOP === '1' ? wait(ms) : Promise.resolve();
 
 let demoConsolePhp: ConsolePhp = { configured: false, selected: null, active: null, conflict: null };
 
@@ -102,10 +105,26 @@ export async function getRustReleases(): Promise<RustReleases> {
   return releases;
 }
 
-export async function changeRustAddon(action: RustAction, toolchain = 'stable'): Promise<RustAddon> {
+async function demoDownload(onProgress?: (progress: DownloadProgress | null) => void) {
+  if (import.meta.env.VITE_UI_WORKSHOP !== '1') return;
+  const total = 8_000_000;
+  for (const received of [0, 2_000_000, 4_000_000, 6_000_000, total]) {
+    onProgress?.({ received, total });
+    await wait(300);
+  }
+  onProgress?.(null);
+  await wait(600);
+}
+
+export async function changeRustAddon(
+  action: RustAction,
+  toolchain = 'stable',
+  onProgress?: (progress: DownloadProgress | null) => void,
+): Promise<RustAddon> {
   const native = (channel: string) => `${channel}-x86_64-pc-windows-msvc`;
   switch (action) {
     case 'bootstrap':
+      await demoDownload(onProgress);
       demoRust = {
         ...demoRust,
         ready: true,
@@ -115,6 +134,7 @@ export async function changeRustAddon(action: RustAction, toolchain = 'stable'):
       };
       break;
     case 'install':
+      await waitForDemoOperation(1400);
       demoRust = {
         ...demoRust,
         installed: [...new Set([...demoRust.installed, native(toolchain)])],
@@ -137,6 +157,7 @@ export async function changeRustAddon(action: RustAction, toolchain = 'stable'):
       };
       break;
     case 'update': {
+      await waitForDemoOperation(1400);
       const releases = await getRustReleases();
       demoRust = {
         ...demoRust,
@@ -148,6 +169,7 @@ export async function changeRustAddon(action: RustAction, toolchain = 'stable'):
       break;
     }
     case 'updateSystem':
+      await waitForDemoOperation(2200);
       demoRust = { ...demoRust, system: { version: '1.95.0', canUpdate: true, canMakePrimary: true } };
       break;
     case 'primarySystem':
@@ -183,10 +205,13 @@ export async function getSystemRuntime(runtime: SystemRuntimeId): Promise<System
 export async function updateSystemRuntime(
   runtime: SystemRuntimeId,
   installedVersion: string,
+  onProgress?: (progress: DownloadProgress | null) => void,
 ): Promise<SystemRuntimeUpdate> {
   const version = runtime === 'go' ? '1.26.2' : '24.4.0';
   if (demoSystem[runtime].version !== installedVersion) throw new Error('err.systemRuntimeUnavailable');
   if (demoSystem[runtime].version === version) return 'current';
+  if (runtime === 'go') await demoDownload(onProgress);
+  else await waitForDemoOperation(1000);
   demoSystem[runtime] = { ...demoSystem[runtime], version };
   return 'updated';
 }
@@ -257,6 +282,14 @@ export async function updatePhpComponent(
   if (demoPhpComponents.has(key)) return null;
   onProgress({ phase: 'preparing' });
   const { running } = await listPhpComponents(name);
+  if (component === 'composer') {
+    onProgress({ phase: 'download' });
+    await waitForDemoOperation(1000);
+  } else {
+    await demoDownload((progress) =>
+      onProgress({ phase: 'download', ...progress, total: progress?.total ?? undefined }),
+    );
+  }
   const restart = component !== 'composer' && running;
   if (restart) {
     onProgress({ phase: 'stopping' });
@@ -385,9 +418,12 @@ export async function changeNodePackageManager(
   manager: NodePackageManager,
   action: NodePackageManagerAction,
   release?: string,
+  onProgress?: (progress: DownloadProgress | null) => void,
 ): Promise<string | null> {
   if (action === 'remove' && demoManagedTools.delete(manager)) return null;
   if (action !== 'remove' && release && release === demoManagerVersions[manager]) {
+    if (manager !== 'pnpm') await demoDownload(onProgress);
+    else await waitForDemoOperation(1000);
     if (manager === 'pnpm') demoPnpmVersion = release;
     else demoManagedTools.set(manager, release);
     return release;
@@ -438,7 +474,12 @@ export async function getGoReleases(): Promise<string[]> {
   return demoGoReleases;
 }
 
-export async function changeGoVersion(action: GoVersionAction, version: string, primary: string) {
+export async function changeGoVersion(
+  action: GoVersionAction,
+  version: string,
+  primary: string,
+  onProgress?: (progress: DownloadProgress | null) => void,
+) {
   const installed = demoGo.installed.includes(version);
   if (
     demoGo.primary !== primary ||
@@ -448,6 +489,7 @@ export async function changeGoVersion(action: GoVersionAction, version: string, 
     throw new Error('err.goChanged');
 
   if (action === 'install') {
+    await demoDownload(onProgress);
     demoGo = { ...demoGo, installed: [...demoGo.installed, version] };
   } else if (action === 'primary') {
     demoGo = { ...demoGo, primary: version, systemPrimary: false };

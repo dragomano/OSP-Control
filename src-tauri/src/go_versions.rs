@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     addon_environment,
     composer_installer::ensure_dir,
+    download_progress::{self, DownloadChannel},
     error::CommandError,
     offline::ini_sections,
     paths::{resolve_installation, unix_now},
@@ -295,7 +296,13 @@ impl Drop for Stage {
     }
 }
 
-fn install(store: &Path, target: &Path, wanted: &str, arch: &str) -> Result<(), CommandError> {
+fn install(
+    store: &Path,
+    target: &Path,
+    wanted: &str,
+    arch: &str,
+    on_progress: &DownloadChannel,
+) -> Result<(), CommandError> {
     let client = client()?;
     let (_, file) =
         releases(&client, arch)?.into_iter().find(|(tag, _)| tag == wanted).ok_or_else(changed)?;
@@ -308,8 +315,9 @@ fn install(store: &Path, target: &Path, wanted: &str, arch: &str) -> Result<(), 
         .map_err(|_| archive_error())?;
     let mut output = fs::File::create_new(&zip)?;
     let mut hash = Sha256::new();
-    let mut response = response.take(file.size + 1);
-    let size = io::copy(&mut response, &mut output).map_err(|_| archive_error())?;
+    let size =
+        download_progress::transfer(response.take(file.size + 1), &mut output, Some(file.size), on_progress)
+            .map_err(|_| archive_error())?;
     drop(output);
     io::copy(&mut fs::File::open(&zip)?, &mut hash)?;
     if size != file.size || !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&file.sha256) {
@@ -465,6 +473,7 @@ pub async fn change_go_version(
     version: String,
     primary: String,
     custom_path: Option<String>,
+    on_progress: DownloadChannel,
 ) -> Result<(), CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = OPERATIONS.try_lock().map_err(|_| CommandError::new("err.updateBusy"))?;
@@ -491,7 +500,7 @@ pub async fn change_go_version(
         let installed = current.installed.contains(&version);
         match action {
             GoVersionAction::Install if !installed && !target.try_exists()? => {
-                install(&store, &target, &version, architecture(&ini)?)
+                install(&store, &target, &version, architecture(&ini)?, &on_progress)
             }
             GoVersionAction::Primary if installed => {
                 if current.system_primary || primary.is_empty() {

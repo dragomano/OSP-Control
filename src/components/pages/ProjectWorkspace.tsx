@@ -69,6 +69,7 @@ import {
   Input,
   Notice,
   NoticeText,
+  OperationProgress,
   Panel,
   SectionHeader,
   Select,
@@ -167,6 +168,7 @@ export function ProjectWorkspace({
   const [fileRetry, setFileRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [installingApplication, setInstallingApplication] = useState(false);
+  const [exampleProgress, setExampleProgress] = useState<StarterInstallProgress | null>(null);
   const [exampleInstallOutput, setExampleInstallOutput] = useState('');
   const [exampleInstallError, setExampleInstallError] = useState<unknown>(null);
   const [error, setError] = useState('');
@@ -326,11 +328,13 @@ export function ProjectWorkspace({
   ) => {
     if (!exampleInstaller || exampleInstaller.installed || locked || dirty) return;
     setInstallingApplication(true);
+    setExampleProgress(null);
     setExampleInstallOutput('');
     setExampleInstallError(null);
     try {
-      await operation(({ output }) => {
-        if (output) setExampleInstallOutput((current) => (current + output).slice(-20000));
+      await operation((progress) => {
+        setExampleProgress(progress);
+        if (progress.output) setExampleInstallOutput((current) => (current + progress.output).slice(-20000));
       });
       if (restart) setRestartNeeded(true);
     } catch (error) {
@@ -1058,7 +1062,7 @@ export function ProjectWorkspace({
                           {doc?.hasPackageJson && <ProjectApplicationNotice application={application} />}
                           {nodeActionRun && (
                             <Suspense fallback={null}>
-                              <TaskRunOutput run={nodeActionRun} />
+                              <TaskRunOutput run={nodeActionRun} showProgress />
                             </Suspense>
                           )}
                         </Panel>
@@ -1086,11 +1090,11 @@ export function ProjectWorkspace({
                             <NoticeText role="alert">
                               {errorText(t, composerUpdate.error, 'err.composerUpdateFailed')}
                             </NoticeText>
+                          ) : composerUpdate?.running ? (
+                            <OperationProgress label={t('composerUpdate.running')} />
                           ) : (
                             composerUpdate && (
-                              <NoticeText role="status">
-                                {t(composerUpdate.running ? 'composerUpdate.running' : 'composerUpdate.done')}
-                              </NoticeText>
+                              <NoticeText role="status">{t('composerUpdate.done')}</NoticeText>
                             )
                           )}
                           {composerUpdate?.output && (
@@ -1164,7 +1168,17 @@ export function ProjectWorkspace({
                             </NoticeText>
                           )}
                           {installingApplication && (
-                            <NoticeText role="status">{t('common.loading')}</NoticeText>
+                            <OperationProgress
+                              label={t(
+                                exampleProgress?.phase === 'startingModules'
+                                  ? 'projectModules.starting'
+                                  : exampleProgress?.phase === 'frontend'
+                                    ? 'nodeManager.building'
+                                    : `starter.phase.${exampleProgress?.phase ?? 'installing'}`,
+                              )}
+                              received={exampleProgress?.downloaded}
+                              total={exampleProgress?.total}
+                            />
                           )}
                           {exampleInstallError != null && (
                             <NoticeText role="alert">

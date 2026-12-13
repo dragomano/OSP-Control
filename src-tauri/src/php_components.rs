@@ -507,8 +507,9 @@ fn update(
     runtime: &Runtime,
     component: Component,
     expected_profile: &str,
-    progress: impl Fn(&'static str),
+    channel: &Channel<module_updates::Progress>,
 ) -> Result<Option<String>, CommandError> {
+    let progress = |phase| module_updates::progress(channel, phase);
     if runtime.profile != expected_profile {
         return Err(CommandError::new("err.phpComponentChanged"));
     }
@@ -527,11 +528,20 @@ fn update(
     let candidate = if let Some(url) = archive_url {
         let archive = stage.0.join("download.zip");
         let mut file = fs::File::create_new(&archive)?;
-        let size = io::copy(&mut get(&client, &url)?.take(ARCHIVE_LIMIT + 1), &mut file).map_err(network)?;
+        let response = get(&client, &url)?;
+        let total = response.content_length().filter(|size| *size <= ARCHIVE_LIMIT);
+        let size = crate::download_progress::copy(
+            response.take(ARCHIVE_LIMIT + 1),
+            &mut file,
+            total,
+            |received, total| module_updates::download_progress(channel, received, total),
+        )
+        .map_err(network)?;
         drop(file);
         if size == 0 || size > ARCHIVE_LIMIT {
             return Err(CommandError::new("err.updateArchive"));
         }
+        progress("preparing");
         let extracted = stage.0.join("extracted");
         extract_selected(&archive, &extracted, 1_000, 20_000_000, |file| {
             file == Path::new(component.file())
@@ -644,7 +654,7 @@ pub async fn update_php_component(
             &Runtime::resolve(module_updates::root(custom_path.as_deref())?, name)?,
             component,
             &profile,
-            |phase| module_updates::progress(&on_progress, phase),
+            &on_progress,
         )
     })
     .await
@@ -810,7 +820,7 @@ mod tests {
             let before = runtime.installed(component, &target).unwrap();
             let original = fs::read(&target).unwrap();
             let available = check_update(runtime, component, &runtime.profile).unwrap();
-            let after = update(runtime, component, &runtime.profile, |_| {})
+            let after = update(runtime, component, &runtime.profile, &Channel::new(|_| Ok(())))
                 .unwrap()
                 .expect("Fixture must start with an older release");
             assert!(newer_version(&after, &before));

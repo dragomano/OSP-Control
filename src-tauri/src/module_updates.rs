@@ -201,6 +201,11 @@ fn save(root: &Path, j: &Journal) -> Result<(), CommandError> {
 pub(crate) fn progress(channel: &Channel<Progress>, phase: &'static str) {
     let _ = channel.send(Progress { phase, ..Default::default() });
 }
+
+pub(crate) fn download_progress(channel: &Channel<Progress>, received: u64, total: Option<u64>) {
+    let _ =
+        channel.send(Progress { phase: "download", received: Some(received), total, ..Default::default() });
+}
 fn phase(
     channel: &Channel<Progress>,
     root: &Path,

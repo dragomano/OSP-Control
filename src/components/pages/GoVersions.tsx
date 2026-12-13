@@ -4,12 +4,13 @@ import { errorText, useI18n } from '../../i18n';
 import {
   askConfirm,
   changeGoVersion,
+  type DownloadProgress,
   type GoVersionAction,
   getGoReleases,
   getGoVersions,
 } from '../../ospanel';
 import type { Notify } from '../shared';
-import { Actions, Aura, Button, cx, EmptyState, Notice, Panel } from '../ui';
+import { Actions, Aura, Button, cx, EmptyState, Notice, OperationProgress, Panel } from '../ui';
 import { AvailableVersion, InstalledVersion, VersionTableHeader } from './VersionTable';
 
 const compare = (left: string, right: string) => left.localeCompare(right, 'en', { numeric: true });
@@ -49,6 +50,7 @@ export function useGoVersions(
   const [catalogError, setCatalogError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
   const [working, setWorking] = useState<{ action: GoVersionAction; version: string } | null>(null);
+  const [download, setDownload] = useState<DownloadProgress | null>(null);
   const pending = useRef(false);
 
   const loadInventory = useCallback(async () => {
@@ -104,7 +106,8 @@ export function useGoVersions(
       )
         return;
       setWorking({ action, version });
-      await changeGoVersion(action, version, inventory.primary);
+      setDownload(null);
+      await changeGoVersion(action, version, inventory.primary, setDownload);
       notify(t(`addons.go.done.${action}`, { version }));
     } catch (error) {
       notify(errorText(t, error, 'err.goOperation'));
@@ -123,6 +126,7 @@ export function useGoVersions(
     catalogError,
     loading,
     working,
+    download,
     run,
     reload,
     loadInventory,
@@ -134,7 +138,8 @@ const icons = { install: Download, primary: Star, remove: Trash2 };
 
 export function GoVersions({ state }: { state: ReturnType<typeof useGoVersions> }) {
   const { t } = useI18n();
-  const { inventory, catalog, loading, working, inventoryError, catalogError, blocked, run } = state;
+  const { inventory, catalog, loading, working, download, inventoryError, catalogError, blocked, run } =
+    state;
   const rows = versionRows(inventory?.installed ?? [], catalog);
 
   function button(action: GoVersionAction, version: string) {
@@ -196,8 +201,19 @@ export function GoVersions({ state }: { state: ReturnType<typeof useGoVersions> 
           {errorText(t, catalogError, 'err.goCatalog')}
         </Notice>
       )}
-      <Panel className="service-list addons-panel" aria-busy={loading || !!working}>
+      <Panel className="service-list addons-panel" aria-busy={loading && !working}>
         <h2>{t('addons.go.versions')}</h2>
+        {working && (
+          <OperationProgress
+            className="addons-progress"
+            label={t(`addons.progress.${working.action}`, {
+              runtime: t('addons.go.title'),
+              version: working.version,
+            })}
+            detail={download ? t('starter.phase.downloading') : undefined}
+            {...download}
+          />
+        )}
         <VersionTableHeader />
         <ul className="node-versions" aria-label={t('addons.go.versions')}>
           {rows.map(({ branch, version, available }) => {
@@ -227,10 +243,6 @@ export function GoVersions({ state }: { state: ReturnType<typeof useGoVersions> 
           })}
         </ul>
       </Panel>
-      <p className="addons-progress" role="status">
-        {working &&
-          t(`addons.progress.${working.action}`, { runtime: t('addons.go.title'), version: working.version })}
-      </p>
     </>
   );
 }

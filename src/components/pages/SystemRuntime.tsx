@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
 import {
   askConfirm,
+  type DownloadProgress,
   getSystemRuntime,
   type SystemRuntime as Runtime,
   type SystemRuntimeId,
@@ -11,7 +12,7 @@ import {
   updateSystemRuntime,
 } from '../../ospanel';
 import type { Notify } from '../shared';
-import { Badge, Button, Notice } from '../ui';
+import { Badge, Button, Notice, OperationProgress } from '../ui';
 
 export function useSystemRuntime(
   runtime: SystemRuntimeId | null,
@@ -22,6 +23,7 @@ export function useSystemRuntime(
   const [inventory, setInventory] = useState<Partial<Record<SystemRuntimeId, Runtime[]>>>({});
   const [loading, setLoading] = useState<Partial<Record<SystemRuntimeId, boolean>>>({});
   const [working, setWorking] = useState<{ id: SystemRuntimeId; action: 'update' | 'primary' } | null>(null);
+  const [download, setDownload] = useState<DownloadProgress | null>(null);
   const pending = useRef(false);
   const requests = useRef({ go: 0, node: 0 });
   const title = t(runtime === 'go' ? 'addons.go.title' : 'addons.nodeTitle');
@@ -57,7 +59,8 @@ export function useSystemRuntime(
       if (!(await askConfirm(t('addons.system.confirm', { runtime: title }), t('common.confirmTitle'))))
         return;
       setWorking({ id: runtime, action: 'update' });
-      const result = await updateSystemRuntime(runtime, installed.version);
+      setDownload(null);
+      const result = await updateSystemRuntime(runtime, installed.version, setDownload);
       await load(runtime);
       notify(t(`addons.system.result.${result}`, { runtime: title }));
     } catch (error) {
@@ -126,6 +129,7 @@ export function useSystemRuntime(
     loading: runtime !== null && !!loading[runtime],
     working,
     updating: working?.id === runtime && working.action === 'update',
+    download,
     reload,
     update,
     togglePrimary,
@@ -142,7 +146,7 @@ export function SystemRuntime({
   blocked: boolean;
 }) {
   const { t } = useI18n();
-  const { title, working, loading, updating, update, togglePrimary } = state;
+  const { title, working, loading, updating, download, update, togglePrimary } = state;
   const label = installed.herd
     ? 'addons.system.herdTitle'
     : installed.updater
@@ -201,10 +205,18 @@ export function SystemRuntime({
               onClick={() => void update(installed)}
             >
               <RefreshCw size={15} aria-hidden="true" className={updating ? 'spin' : undefined} />
-              {t(updating ? 'addons.system.updating' : 'addons.system.update', { runtime: title })}
+              {t('addons.system.update', { runtime: title })}
             </Button>
           )}
         </span>
+      )}
+      {installed.updater && updating && (
+        <OperationProgress
+          className="addons-progress"
+          label={t('addons.system.updating', { runtime: title })}
+          detail={download ? t('starter.phase.downloading') : undefined}
+          {...download}
+        />
       )}
     </Notice>
   );

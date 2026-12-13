@@ -13,6 +13,7 @@ mod database_update;
 mod db;
 mod db_profile_backup;
 mod documentation;
+mod download_progress;
 mod error;
 mod example_install;
 mod go_versions;

@@ -1,6 +1,48 @@
 import { type ComponentPropsWithoutRef, type CSSProperties, forwardRef, type ReactNode } from 'react';
+import { localeTag, useI18n } from '../../i18n';
 
 export const cx = (...values: (string | false | null | undefined)[]) => values.filter(Boolean).join(' ');
+
+export function OperationProgress({
+  label,
+  ariaLabel = label,
+  received,
+  total,
+  detail,
+  className,
+}: {
+  label: string;
+  ariaLabel?: string;
+  received?: number | null;
+  total?: number | null;
+  detail?: string;
+  className?: string;
+}) {
+  const { lang } = useI18n();
+  const value = received != null && total && total > 0 ? Math.min(received, total) : undefined;
+  const percent =
+    value !== undefined && total
+      ? new Intl.NumberFormat(localeTag(lang), { style: 'percent' }).format(
+          Math.floor((100 * value) / total) / 100,
+        )
+      : undefined;
+  return (
+    <div className={cx('ui-operation-progress', className)}>
+      <div className="ui-operation-progress-label">
+        <span role="status">{label}</span>
+        {percent && <b aria-hidden="true">{percent}</b>}
+      </div>
+      <progress
+        className="progress progress-primary"
+        aria-label={ariaLabel}
+        max={total || undefined}
+        value={value}
+      />
+      {detail && <span className="ui-operation-progress-detail">{detail}</span>}
+    </div>
+  );
+}
+
 type Tone = 'default' | 'neutral' | 'primary' | 'success' | 'warning' | 'error' | 'info';
 const tones = {
   default: '',

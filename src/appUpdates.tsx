@@ -6,6 +6,7 @@ import {
   DialogPanel,
   FormRow,
   NoticeText,
+  OperationProgress,
   Toggle,
 } from './components/ui';
 import { settingsStorage } from './settingsStorage';
@@ -208,7 +209,7 @@ function UpdateDialog({
       if (previous instanceof HTMLElement) previous.focus();
     };
   }, []);
-  const percent = progress?.total ? Math.min(100, Math.floor((progress.received / progress.total) * 100)) : 0;
+  const download = progress?.phase === 'download' ? progress : null;
   return (
     <DialogOverlay className="modal-overlay">
       <DialogPanel
@@ -289,14 +290,15 @@ function UpdateDialog({
         ) : (
           <p className="modal-hint">{t(checked ? 'appUpdates.current' : 'appUpdates.checkHint')}</p>
         )}
-        {busy && progress && (
-          <div role="status">
-            <b>{t(`appUpdates.phase.${progress.phase}`)}</b>
-            <progress max={100} value={percent} aria-label={t('appUpdates.progress')} />
-            <span>
-              {formatSize(progress.received)} / {formatSize(progress.total)}
-            </span>
-          </div>
+        {busy && (
+          <OperationProgress
+            label={t(`appUpdates.phase.${progress?.phase ?? 'prepare'}`)}
+            ariaLabel={download ? t('appUpdates.progress') : undefined}
+            detail={
+              download?.total ? `${formatSize(download.received)} / ${formatSize(download.total)}` : undefined
+            }
+            {...download}
+          />
         )}
         {message && (
           <NoticeText className="notice" role="alert">

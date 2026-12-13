@@ -4,7 +4,6 @@
 @source "./index.tsx";
 @source "../dialogs/DockerExportDialog.tsx";
 @source "../pages/Settings.tsx";
-@source "../../moduleUpdates.tsx";
 @plugin "daisyui" {
   themes: false;
   exclude: rootscrollgutter, themecontroller;
@@ -13,6 +12,37 @@
 
 /* DaisyUI supplies control defaults. The unlayered original CSS owns composition,
    sizing and responsive behavior, identically for every palette. */
+.ui-operation-progress {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  background: color-mix(in srgb, var(--k-eda75f) 8%, var(--panel2));
+  color: var(--text);
+  font-size: 12px;
+}
+.ui-operation-progress-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.ui-operation-progress-label > b {
+  font-variant-numeric: tabular-nums;
+}
+.ui-operation-progress > .progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  --color-primary: var(--k-eda75f);
+}
+.ui-operation-progress-detail {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 @layer components {
   :root {
     --radius-field: 0.45rem;

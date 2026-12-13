@@ -16,7 +16,7 @@ import type { StarterInstall } from '../../projectTemplates';
 import { composerProjectSelection, starterText } from '../../projectTemplates';
 import type { WorkspaceDatabase } from '../../projectWorkspace';
 import { stripTerminalColors } from '../shared';
-import { Button, Field, Input, NoticeText, SectionPanel, Select } from '../ui';
+import { Button, Field, Input, NoticeText, OperationProgress, SectionPanel, Select } from '../ui';
 import { NodePackageManagerSelect } from '../widgets/NodePackageManagerSelect';
 import { PathText } from '../widgets/PathText';
 import './applicationSetup.css';
@@ -55,9 +55,8 @@ export function ApplicationSetup({
   const { t, lang } = useI18n();
   const formId = useId();
   const [running, setRunning] = useState(false);
-  const [phase, setPhase] = useState<StarterInstallProgress['phase']>('preparing');
+  const [progress, setProgress] = useState<StarterInstallProgress>({ phase: 'preparing', output: '' });
   const [output, setOutput] = useState('');
-  const [download, setDownload] = useState<{ received: number; total: number } | null>(null);
   const [error, setError] = useState('');
   const [result, setResult] = useState<StarterInstalled | null>(null);
   const [moduleStatuses, setModuleStatuses] = useState<ProjectModuleStatuses | null>(null);
@@ -113,7 +112,7 @@ export function ApplicationSetup({
       ? t('projectModules.starting')
       : key === 'frontend'
         ? t('nodeManager.building')
-        : starterText(install?.phases[key] ?? '', lang);
+        : starterText(install?.phases[key], lang) || t(`starter.phase.${key}`);
   if (status !== 'pending' && !running && !result) return null;
   const start = async (setupInputs?: StarterSetupInputs) => {
     if (disabled || pending.current || !moduleStatuses || awaitingManager) return;
@@ -122,8 +121,7 @@ export function ApplicationSetup({
     onBusyChange(true);
     setError('');
     setOutput('');
-    setDownload(null);
-    setPhase(modulesToStart.length ? 'startingModules' : 'preparing');
+    setProgress({ phase: modulesToStart.length ? 'startingModules' : 'preparing', output: '' });
     try {
       const options: [StarterSetupInputs?, string?, string?] = setupInputs
         ? [setupInputs, variant, lang]
@@ -134,9 +132,7 @@ export function ApplicationSetup({
         project,
         starterId,
         (progress) => {
-          if (progress.downloaded != null && progress.total)
-            setDownload({ received: progress.downloaded, total: progress.total });
-          setPhase(progress.phase);
+          setProgress(progress);
           if (progress.output) setOutput((current) => (current + progress.output).slice(-20000));
         },
         modulesToStart,
@@ -283,13 +279,12 @@ export function ApplicationSetup({
           {t('projectModules.toStart', { modules: modulesToStart.join(', ') })}
         </p>
       )}
-      {running && <p role="status">{phaseLabel(phase)}</p>}
-      {running && download && (
-        <progress
-          className="application-download"
-          value={download.received}
-          max={download.total}
-          aria-label={phaseLabel('downloading')}
+      {running && (
+        <OperationProgress
+          className="application-setup-progress"
+          label={phaseLabel(progress.phase)}
+          received={progress.downloaded}
+          total={progress.total}
         />
       )}
       {error && (

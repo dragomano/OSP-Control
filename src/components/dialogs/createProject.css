@@ -24,17 +24,8 @@
   height: auto;
 }
 .compose-import-progress {
-  display: grid;
-  gap: 6px;
   flex-shrink: 0;
   margin-block: 8px;
-}
-.compose-import-progress .modal-hint {
-  margin: 0;
-}
-.compose-import-progress progress {
-  width: 100%;
-  accent-color: var(--accent);
 }
 .compose-import-result {
   display: grid;

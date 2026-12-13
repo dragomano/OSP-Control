@@ -279,8 +279,10 @@ describe('WordPress setup', () => {
 
   it('reports download progress through the generic starter adapter', async () => {
     let finish: (value: { backupPath: string }) => void = () => {};
+    let extracting = () => {};
     vi.mocked(installProjectStarter).mockImplementation((_project, _starterId, progress) => {
       progress({ phase: 'downloading', output: '', downloaded: 50, total: 100 });
+      extracting = () => progress({ phase: 'extracting', output: '' });
       return new Promise((resolve) => {
         finish = resolve;
       });
@@ -289,12 +291,17 @@ describe('WordPress setup', () => {
     await clickInstall('Install WordPress');
     expect(await screen.findByRole('status')).toHaveTextContent('Downloading WordPress');
     expect(screen.getByRole('progressbar')).toHaveAttribute('value', '50');
+    expect(screen.getByText('50%')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Install WordPress' })).toBeDisabled();
     expect(onInstalled).not.toHaveBeenCalled();
+    act(extracting);
+    expect(screen.getByRole('status')).toHaveTextContent(/extract/i);
+    expect(screen.getByRole('progressbar')).not.toHaveAttribute('value');
     await act(async () => {
       finish({ backupPath: 'C:/OSPanel/backups/starters/wordpress-site.test' });
     });
     expect(onInstalled).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Install WordPress' })).not.toBeInTheDocument();
     expect(onBusyChange.mock.calls).toEqual([[true], [false]]);
   });

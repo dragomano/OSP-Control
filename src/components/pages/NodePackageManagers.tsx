@@ -12,12 +12,13 @@ import {
 import {
   askConfirm,
   changeNodePackageManager,
+  type DownloadProgress,
   getNodePackageManagerDetails,
   getNodePackageManagerReleases,
 } from '../../ospanel';
 import { PROJECT_ENGINES_UPDATED_EVENT } from '../../projectWorkspace';
 import type { Notify } from '../shared';
-import { Actions, Aura, Button, EmptyState, Input, Notice, Panel } from '../ui';
+import { Actions, Aura, Button, EmptyState, Input, Notice, OperationProgress, Panel } from '../ui';
 import { toggleNodePackageManager, useHiddenNodePackageManagers } from '../widgets/NodePackageManagerSelect';
 
 const icons = { install: Download, update: CircleArrowUp, remove: Trash2 };
@@ -34,6 +35,7 @@ export function useNodePackageManagerActions(enabled: boolean, notify: Notify) {
     action: NodePackageManagerAction;
     version?: string;
   }>();
+  const [download, setDownload] = useState<DownloadProgress | null>(null);
   const pending = useRef(false);
   const catalogRevision = useRef(0);
   const inventoryRevision = useRef(0);
@@ -97,7 +99,8 @@ export function useNodePackageManagerActions(enabled: boolean, notify: Notify) {
       )
         return;
       setWorking({ manager, action, version });
-      const installedVersion = await changeNodePackageManager(manager, action, version);
+      setDownload(null);
+      const installedVersion = await changeNodePackageManager(manager, action, version, setDownload);
       updated = action === 'update';
       const completedVersion = installedVersion ?? version;
       notify(
@@ -114,7 +117,7 @@ export function useNodePackageManagerActions(enabled: boolean, notify: Notify) {
     }
   }
 
-  return { installed, releases, inventoryError, catalogError, loading, working, run };
+  return { installed, releases, inventoryError, catalogError, loading, working, download, run };
 }
 
 export function NodePackageManagers({
@@ -127,7 +130,7 @@ export function NodePackageManagers({
   const { t } = useI18n();
   const id = useId();
   const hidden = useHiddenNodePackageManagers();
-  const { installed, releases, inventoryError, catalogError, loading, working, run } = state;
+  const { installed, releases, inventoryError, catalogError, loading, working, download, run } = state;
 
   function button(
     manager: NodePackageManager,
@@ -163,10 +166,7 @@ export function NodePackageManagers({
   }
 
   return (
-    <Panel
-      className="service-list addons-panel node-package-managers"
-      aria-busy={loading || Boolean(working)}
-    >
+    <Panel className="service-list addons-panel node-package-managers" aria-busy={loading && !working}>
       <h2 id={id}>{t('nodeManager.title')}</h2>
       <p className="node-manager-hint">{t('nodeManager.hint')}</p>
       {inventoryError && (
@@ -214,14 +214,6 @@ export function NodePackageManagers({
                       <span>{t('nodeManager.compatibleNodeRequired')}</span>
                     )}
                   </small>
-                  {busy && (
-                    <small role="status">
-                      {t(`addons.progress.${working.action}`, {
-                        runtime: name,
-                        version: working.version ?? '',
-                      })}
-                    </small>
-                  )}
                 </div>
                 <Actions className="row-actions node-version-actions node-manager-actions">
                   {present ? (
@@ -244,6 +236,17 @@ export function NodePackageManagers({
                     )
                   )}
                 </Actions>
+                {busy && (
+                  <OperationProgress
+                    className="addons-progress"
+                    label={t(`addons.progress.${working.action}`, {
+                      runtime: name,
+                      version: working.version ?? '',
+                    })}
+                    detail={download ? t('starter.phase.downloading') : undefined}
+                    {...download}
+                  />
+                )}
               </li>
             );
           })}

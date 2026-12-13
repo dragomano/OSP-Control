@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Button } from './components/ui';
+import { Button, OperationProgress } from './components/ui';
 import { errorText, useI18n } from './i18n';
 import {
   askConfirm,
@@ -278,18 +278,7 @@ export function ModuleUpdateAction({ name, disabled = false }: { name: string; d
   return (
     <div className="module-update-action">
       {progress ? (
-        <>
-          <span role="status">
-            {phaseText}
-            {result ? ` ${result}` : ''}
-          </span>
-          <progress
-            className="progress progress-primary"
-            max={progress.total}
-            value={progress.received}
-            aria-label={phaseText}
-          />
-        </>
+        <OperationProgress label={phaseText} detail={result} {...progress} />
       ) : update.recovery ? (
         <>
           <span role={result ? 'status' : undefined}>

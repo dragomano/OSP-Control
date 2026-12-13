@@ -9,7 +9,7 @@ import {
   type PhpComponentUpdateProgress,
   updatePhpComponent,
 } from '../../ospanel';
-import { Button, Notice } from '../ui';
+import { Button, Notice, OperationProgress } from '../ui';
 import './phpComponents.css';
 
 const names: Record<PhpComponent, string> = {
@@ -37,7 +37,7 @@ export function PhpComponentsDialog({
   const [loadError, setLoadError] = useState<unknown>(null);
   const [checks, setChecks] = useState<Partial<Record<PhpComponent, UpdateCheck>>>({});
   const [updating, setUpdating] = useState<PhpComponent | null>(null);
-  const [phase, setPhase] = useState<PhpComponentUpdateProgress['phase']>('preparing');
+  const [progress, setProgress] = useState<PhpComponentUpdateProgress>({ phase: 'preparing' });
   const [result, setResult] = useState<{ id: PhpComponent; version: string | null } | null>(null);
   const [updateError, setUpdateError] = useState<unknown>(null);
 
@@ -79,11 +79,11 @@ export function PhpComponentsDialog({
     const checked = checks[id];
     if (updating || !data || checked?.status !== 'done' || !checked.available) return;
     setUpdating(id);
-    setPhase('preparing');
+    setProgress({ phase: 'preparing' });
     setResult(null);
     setUpdateError(null);
     try {
-      const version = await updatePhpComponent(name, id, data.profile, ({ phase }) => setPhase(phase));
+      const version = await updatePhpComponent(name, id, data.profile, setProgress);
       setResult({ id, version });
       setChecks((previous) => ({ ...previous, [id]: { status: 'done', available: null } }));
       if (version) {
@@ -125,7 +125,7 @@ export function PhpComponentsDialog({
           <X size={16} aria-hidden="true" />
         </Button>
       </header>
-      <div className="modal-body" aria-busy={Boolean(updating) || (!data && !loadError)}>
+      <div className="modal-body" aria-busy={!data && !loadError}>
         {Boolean(loadError) && (
           <div className="php-components-feedback">
             <Notice className="alert-error" role="alert">
@@ -197,9 +197,13 @@ export function PhpComponentsDialog({
         )}
         {!updating && data?.running && <p className="modal-hint">{t('phpComponents.restartHint')}</p>}
         {updating && (
-          <p className="modal-hint" role="status">
-            {t(phase === 'starting' ? 'phpComponents.starting' : `updates.phase.${phase}`)}
-          </p>
+          <OperationProgress
+            label={t(
+              progress.phase === 'starting' ? 'phpComponents.starting' : `updates.phase.${progress.phase}`,
+            )}
+            received={progress.received}
+            total={progress.total}
+          />
         )}
         {Boolean(updateError) && (
           <Notice className="alert-error" role="alert">

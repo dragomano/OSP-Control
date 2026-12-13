@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     addon_environment,
     composer_installer::ensure_dir,
+    download_progress::{self, DownloadChannel},
     error::{CommandError, command_failed, spawn_failed},
     offline::ini_sections,
     paths::{explorer_open, external_path, hidden_command, resolve_installation, unix_now},
@@ -357,13 +358,24 @@ impl Drop for InstallerStage {
     }
 }
 
-fn fetch(client: &reqwest::blocking::Client, url: &str, limit: u64) -> Result<Vec<u8>, CommandError> {
+fn fetch(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    limit: u64,
+    on_progress: Option<&DownloadChannel>,
+) -> Result<Vec<u8>, CommandError> {
     let response = client.get(url).send().map_err(|_| download_error())?;
     if response.status() != reqwest::StatusCode::OK {
         return Err(download_error());
     }
     let mut data = Vec::new();
-    response.take(limit + 1).read_to_end(&mut data).map_err(|_| download_error())?;
+    if let Some(channel) = on_progress {
+        let total = response.content_length().filter(|size| *size <= limit);
+        download_progress::transfer(response.take(limit + 1), &mut data, total, channel)
+    } else {
+        response.take(limit + 1).read_to_end(&mut data).map(|size| size as u64)
+    }
+    .map_err(|_| download_error())?;
     if data.is_empty() || data.len() as u64 > limit {
         return Err(download_error());
     }
@@ -618,7 +630,7 @@ pub(crate) async fn get_rust_releases(
     .map_err(|_| CommandError::new("err.rustCatalog"))?
 }
 
-fn bootstrap(store: &Path) -> Result<(), CommandError> {
+fn bootstrap(store: &Path, on_progress: &DownloadChannel) -> Result<(), CommandError> {
     let host = host()?;
     let client = reqwest::blocking::Client::builder()
         .https_only(true)
@@ -629,12 +641,12 @@ fn bootstrap(store: &Path) -> Result<(), CommandError> {
         .build()
         .map_err(|_| download_error())?;
     let url = format!("{DOWNLOADS}/{host}/{INSTALLER}");
-    let checksum = fetch(&client, &format!("{url}.sha256"), 1024)?;
+    let checksum = fetch(&client, &format!("{url}.sha256"), 1024, None)?;
     let hash = std::str::from_utf8(&checksum)
         .ok()
         .and_then(|text| text.split_whitespace().next())
         .ok_or_else(download_error)?;
-    let data = fetch(&client, &url, 32 * 1024 * 1024)?;
+    let data = fetch(&client, &url, 32 * 1024 * 1024, Some(on_progress))?;
     if !format!("{:x}", Sha256::digest(&data)).eq_ignore_ascii_case(hash) {
         return Err(download_error());
     }
@@ -677,6 +689,7 @@ pub(crate) async fn change_rust_addon(
     action: RustAction,
     toolchain: Option<String>,
     custom_path: Option<String>,
+    on_progress: DownloadChannel,
 ) -> Result<RustAddon, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let host = host()?;
@@ -696,7 +709,7 @@ pub(crate) async fn change_rust_addon(
                 return Err(toolchain_error());
             }
             activate_script(&store)?;
-            bootstrap(&store)?;
+            bootstrap(&store, &on_progress)?;
             let state = RustAddon::read(&store)?;
             if state.primary.is_none() {
                 return Err(operation_error());

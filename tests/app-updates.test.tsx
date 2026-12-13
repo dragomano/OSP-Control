@@ -64,7 +64,10 @@ it('shows real channel progress and prevents closing during installation', async
   setup();
   fireEvent.click(screen.getByRole('button', { name: 'Check application updates' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Update and restart' }));
-  expect(await screen.findByRole('progressbar')).toHaveValue(50);
+  const progress = await screen.findByRole('progressbar', { name: 'Archive download progress' });
+  expect(progress).toHaveAttribute('value', '512');
+  expect(progress).toHaveAttribute('max', '1024');
+  expect(screen.getByText('50%')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
 });
 

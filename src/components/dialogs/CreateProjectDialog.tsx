@@ -60,6 +60,7 @@ import {
   Field,
   Input,
   NoticeText,
+  OperationProgress,
   Select,
 } from '../ui';
 import { MenuSelect } from '../widgets/MenuSelect';
@@ -639,17 +640,14 @@ export function CreateProjectDialog({
         {importedProject ? (
           <DialogBody className="modal-body create-project-body compose-import-result">
             <p>{t('projects.toastCreated', { domain: displayProjectDomain(importedProject.domain) })}</p>
-            {canRestore && (
-              <p className="modal-hint" role="status">
-                {t(
-                  busy
-                    ? 'dockerImport.restoring'
-                    : dependenciesRestored
-                      ? 'dockerImport.restored'
-                      : 'dockerImport.restoreHint',
-                )}
-              </p>
-            )}
+            {canRestore &&
+              (busy ? (
+                <OperationProgress label={t('dockerImport.restoring')} />
+              ) : (
+                <p className="modal-hint" role="status">
+                  {t(dependenciesRestored ? 'dockerImport.restored' : 'dockerImport.restoreHint')}
+                </p>
+              ))}
             {importedProject.hasPackageJson && <ProjectApplicationNotice application={application} />}
             {createError && <NoticeText role="alert">{createError}</NoticeText>}
             {dependencyOutput && (
@@ -1083,25 +1081,21 @@ export function CreateProjectDialog({
           <EmptyState className="empty-note">{t('common.loading')}</EmptyState>
         )}
         {composeProgress && (
-          <div className="compose-import-progress">
-            <p className="modal-hint" role="status">
-              {t(cancellingCompose ? 'dockerImport.cancelling' : `dockerImport.${composeProgress.phase}`, {
+          <OperationProgress
+            className="compose-import-progress"
+            label={t(
+              cancellingCompose ? 'dockerImport.cancelling' : `dockerImport.${composeProgress.phase}`,
+              {
                 size: formatSize(composeProgress.bytes),
                 total: formatSize(composeProgress.total ?? 0),
-              })}
-            </p>
-            <progress
-              aria-label={t('dockerImport.progress')}
-              max={composeProgress.total || 1}
-              value={
-                composeProgress.phase === 'publishing'
-                  ? composeProgress.total || 1
-                  : composeProgress.total
-                    ? Math.min(composeProgress.bytes, composeProgress.total)
-                    : undefined
-              }
-            />
-          </div>
+              },
+            )}
+            ariaLabel={t('dockerImport.progress')}
+            received={
+              !cancellingCompose && composeProgress.phase === 'copying' ? composeProgress.bytes : undefined
+            }
+            total={composeProgress.total}
+          />
         )}
         <DialogFooter
           className={

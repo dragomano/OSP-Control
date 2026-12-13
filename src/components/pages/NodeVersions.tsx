@@ -11,7 +11,7 @@ import {
 } from '../../ospanel';
 import { PROJECT_ENGINES_UPDATED_EVENT } from '../../projectWorkspace';
 import type { Notify } from '../shared';
-import { Actions, Aura, Badge, Button, cx, EmptyState, Notice, Panel } from '../ui';
+import { Actions, Aura, Badge, Button, cx, EmptyState, Notice, OperationProgress, Panel } from '../ui';
 import { AvailableVersion, InstalledVersion, VersionTableHeader } from './VersionTable';
 
 const actionIcons = {
@@ -213,8 +213,17 @@ export function NodeVersions({
             </Notice>
           )}
           {panelOnline === false && <Notice className="notice">{t('err.panelNotReady')}</Notice>}
-          <Panel className="service-list addons-panel" aria-busy={loading || Boolean(working)}>
+          <Panel className="service-list addons-panel" aria-busy={loading && !working}>
             <h2>{t('addons.versions')}</h2>
+            {working && (
+              <OperationProgress
+                className="addons-progress"
+                label={t(`addons.progress.${working.action}`, {
+                  runtime: nodeTitle,
+                  version: working.version,
+                })}
+              />
+            )}
             <VersionTableHeader />
             <ul className="node-versions" aria-label={t('addons.versions')}>
               {rows.map(({ branch, channel, version, available }) => {
@@ -254,10 +263,6 @@ export function NodeVersions({
               </EmptyState>
             )}
           </Panel>
-          <p className="addons-progress" role="status">
-            {working &&
-              t(`addons.progress.${working.action}`, { runtime: nodeTitle, version: working.version })}
-          </p>
         </>
       ) : (
         <Notice className="notice">{t('err.nodeNvmMissing')}</Notice>
