@@ -628,9 +628,10 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
     let env_map_valid = |map: &BTreeMap<String, String>| {
         map.len() <= 64
             && map.keys().all(|k| {
-                !k.is_empty()
-                    && k.len() <= 64
-                    && k.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                k.len() <= 64
+                    && k.split('.').all(|segment| {
+                        !segment.is_empty() && segment.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    })
             })
             && map.values().all(|v| v.len() <= 16000 && !v.chars().any(char::is_control))
     };
@@ -1332,6 +1333,19 @@ mod tests {
 
         doc.manifest.install.as_mut().unwrap().php_versions.insert("8.*".into());
         assert!(validate(&doc).is_err());
+    }
+
+    #[test]
+    fn installer_environment_accepts_dotted_keys_without_allowing_extra_assignments() {
+        let mut doc = load("yii3").unwrap();
+        doc.manifest.id = "example-app".into();
+        doc.manifest.install.as_mut().unwrap().env.insert("service.baseUrl".into(), "{url}".into());
+        validate(&doc).unwrap();
+        for key in ["", "service..url", ".url", "service.", "service=url", "service\nurl"] {
+            let mut invalid = doc.clone();
+            invalid.manifest.install.as_mut().unwrap().env.insert(key.into(), "{url}".into());
+            assert!(validate(&invalid).is_err(), "{key:?}");
+        }
     }
 
     #[test]

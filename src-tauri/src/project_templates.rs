@@ -349,6 +349,7 @@ mod tests {
                 "flarum",
                 "symfony",
                 "yii3",
+                "codeigniter",
                 "bitrix",
                 "node",
                 "rust",
@@ -388,7 +389,7 @@ mod tests {
                             .contains("PHP-8.3")
                     );
                 }
-                if matches!(id, "laravel" | "wordpress" | "symfony" | "flarum" | "yii3") {
+                if matches!(id, "laravel" | "wordpress" | "symfony" | "flarum" | "yii3" | "codeigniter") {
                     let placeholder = fs::read(created.join("public/index.php")).unwrap();
                     assert!(crate::project_starter_locale::matches_placeholder(&created, id, &placeholder));
                     assert!(!crate::project_starter_locale::matches_placeholder(

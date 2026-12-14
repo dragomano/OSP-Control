@@ -203,8 +203,8 @@ describe('ProjectStartersWorkspace', () => {
     );
   });
 
-  it('edits the Composer source and discards a legacy payload name on save', async () => {
-    const doc = structuredClone(DEFAULT_STARTERS.find((item) => item.manifest.id === 'yii3'));
+  it('saves a Composer source and dotted environment settings and discards a legacy payload name', async () => {
+    const doc = structuredClone(DEFAULT_STARTERS.find((item) => item.manifest.id === 'codeigniter'));
     if (!doc?.manifest.install) throw new Error('Missing Composer fixture');
     doc.manifest.id = 'example-composer';
     doc.manifest.name = 'Example Composer application';
@@ -220,10 +220,16 @@ describe('ProjectStartersWorkspace', () => {
     const source = screen.getByLabelText('Composer package (create-project)');
     expect(source).toHaveValue('example/application');
     fireEvent.change(source, { target: { value: 'example/replacement' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Environment and SQLite' }));
+    expect(screen.getByLabelText('Environment source file')).toHaveValue('env');
+    const variables = screen.getByLabelText('Environment variables');
+    expect(variables).toHaveValue('app.baseURL={url}/\napp.indexPage=');
+    fireEvent.change(variables, { target: { value: 'app.baseURL={url}/\napp.indexPage=front.php' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
     const { install } = mocks.saveProjectStarter.mock.calls[0][0].manifest;
     expect(install.createProject).toBe('example/replacement');
+    expect(install.env).toEqual({ 'app.baseURL': '{url}/', 'app.indexPage': 'front.php' });
     expect(JSON.parse(JSON.stringify(install.payload))).toEqual({
       files: doc.manifest.install.payload.files,
     });

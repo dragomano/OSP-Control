@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "id": "codeigniter",
+  "domainAliases": ["ci", "codei"],
+  "order": 43,
+  "name": "CodeIgniter 4",
+  "description": {
+    "en": "Official CodeIgniter 4 application template installed with Composer. Requires PHP 8.2–8.5 with intl and mbstring.",
+    "ar": "قالب التطبيق الرسمي لـ CodeIgniter 4، يُثبّت باستخدام Composer. يتطلب PHP 8.2–8.5 مع الإضافتين intl وmbstring.",
+    "ru": "Официальный шаблон приложения CodeIgniter 4 с установкой через Composer. Требуется PHP 8.2–8.5 с расширениями intl и mbstring.",
+    "uk": "Офіційний шаблон застосунку CodeIgniter 4 зі встановленням через Composer. Потрібен PHP 8.2–8.5 із розширеннями intl та mbstring.",
+    "be": "Афіцыйны шаблон праграмы CodeIgniter 4 з усталяваннем праз Composer. Патрабуецца PHP 8.2–8.5 з пашырэннямі intl і mbstring.",
+    "es": "Plantilla oficial de aplicación CodeIgniter 4 que se instala mediante Composer. Requiere PHP 8.2–8.5 con intl y mbstring."
+  },
+  "nextStep": {
+    "en": "Open the project overview and click Install CodeIgniter 4.",
+    "ar": "افتح نظرة المشروع العامة واضغط على «تثبيت CodeIgniter 4».",
+    "ru": "Откройте обзор проекта и нажмите «Установить CodeIgniter 4».",
+    "uk": "Відкрийте огляд проєкту й натисніть «Встановити CodeIgniter 4».",
+    "be": "Адкрыйце агляд праекта і націсніце «Усталяваць CodeIgniter 4».",
+    "es": "Abre el resumen del proyecto y pulsa Instalar CodeIgniter 4."
+  },
+  "createdMessage": {
+    "en": "Scaffold for {domain} created. Install CodeIgniter 4 from the project overview.",
+    "ar": "أُنشئ الهيكل الأولي لـ {domain}. ثبّت CodeIgniter 4 من نظرة المشروع العامة.",
+    "ru": "Заготовка для {domain} создана. Установите CodeIgniter 4 из обзора проекта.",
+    "uk": "Заготовку для {domain} створено. Встановіть CodeIgniter 4 з огляду проєкту.",
+    "be": "Нарыхтоўка для {domain} створана. Усталюйце CodeIgniter 4 з агляду праекта.",
+    "es": "Se ha creado la plantilla para {domain}. Instala CodeIgniter 4 desde el resumen del proyecto."
+  },
+  "messages": {
+    "TITLE_HTML": {
+      "en": "CodeIgniter 4 project setup",
+      "ar": "إعداد مشروع CodeIgniter 4",
+      "ru": "Подготовка проекта CodeIgniter 4",
+      "uk": "Підготовка проєкту CodeIgniter 4",
+      "be": "Падрыхтоўка праекта CodeIgniter 4",
+      "es": "Preparación del proyecto CodeIgniter 4"
+    },
+    "INSTRUCTIONS_HTML": {
+      "en": "Open the project overview in OSP Control and click Install CodeIgniter 4.",
+      "ar": "افتح نظرة المشروع العامة في OSP Control واضغط على «تثبيت CodeIgniter 4».",
+      "ru": "Откройте обзор проекта в OSP Control и нажмите «Установить CodeIgniter 4».",
+      "uk": "Відкрийте огляд проєкту в OSP Control і натисніть «Встановити CodeIgniter 4».",
+      "be": "Адкрыйце агляд праекта ў OSP Control і націсніце «Усталяваць CodeIgniter 4».",
+      "es": "Abre el resumen del proyecto en OSP Control y pulsa Instalar CodeIgniter 4."
+    },
+    "INSTALL_BUTTON": {
+      "en": "Install CodeIgniter 4",
+      "ar": "تثبيت CodeIgniter 4",
+      "ru": "Установить CodeIgniter 4",
+      "uk": "Встановити CodeIgniter 4",
+      "be": "Усталяваць CodeIgniter 4",
+      "es": "Instalar CodeIgniter 4"
+    }
+  },
+  "httpPreference": "any",
+  "php": true,
+  "node": false,
+  "readmePath": ".osp/codeigniter-readme.md",
+  "database": {
+    "enabled": false,
+    "engines": [],
+    "defaultEngine": "none"
+  },
+  "projectRoot": "{base_dir}",
+  "webRoot": "{base_dir}\\public",
+  "settings": {
+    "backend_enabled": "off"
+  },
+  "directories": ["public"],
+  "applicationFiles": [".env"],
+  "install": {
+    "title": {
+      "en": "CodeIgniter 4 installation",
+      "ar": "تثبيت CodeIgniter 4",
+      "ru": "Установка CodeIgniter 4",
+      "uk": "Встановлення CodeIgniter 4",
+      "be": "Усталяванне CodeIgniter 4",
+      "es": "Instalación de CodeIgniter 4"
+    },
+    "pending": {
+      "en": "The scaffold is ready to install CodeIgniter 4.",
+      "ar": "الهيكل الأولي جاهز لتثبيت CodeIgniter 4.",
+      "ru": "Заготовка готова к установке CodeIgniter 4.",
+      "uk": "Заготовка готова до встановлення CodeIgniter 4.",
+      "be": "Нарыхтоўка гатовая да ўсталявання CodeIgniter 4.",
+      "es": "La plantilla está lista para instalar CodeIgniter 4."
+    },
+    "button": {
+      "en": "Install CodeIgniter 4",
+      "ar": "تثبيت CodeIgniter 4",
+      "ru": "Установить CodeIgniter 4",
+      "uk": "Встановити CodeIgniter 4",
+      "be": "Усталяваць CodeIgniter 4",
+      "es": "Instalar CodeIgniter 4"
+    },
+    "hint": {
+      "en": "Composer installs codeigniter4/appstarter with the selected PHP module. OSP Control creates .env with the project URL.",
+      "ar": "يثبّت Composer الحزمة codeigniter4/appstarter باستخدام وحدة PHP المحددة. ينشئ OSP Control ملف .env مع عنوان المشروع.",
+      "ru": "Composer установит codeigniter4/appstarter выбранным модулем PHP. OSP Control создаст .env с адресом проекта.",
+      "uk": "Composer встановить codeigniter4/appstarter за допомогою вибраного модуля PHP. OSP Control створить .env з адресою проєкту.",
+      "be": "Composer усталюе codeigniter4/appstarter з дапамогай выбранага модуля PHP. OSP Control створыць .env з адрасам праекта.",
+      "es": "Composer instala codeigniter4/appstarter con el módulo PHP seleccionado. OSP Control crea .env con la URL del proyecto."
+    },
+    "unsaved": {
+      "en": "Save or discard your project changes before installing CodeIgniter 4.",
+      "ar": "احفظ تغييرات المشروع أو تجاهلها قبل تثبيت CodeIgniter 4.",
+      "ru": "Перед установкой CodeIgniter 4 сохраните или отмените изменения проекта.",
+      "uk": "Перед встановленням CodeIgniter 4 збережіть або скасуйте зміни проєкту.",
+      "be": "Перад усталяваннем CodeIgniter 4 захавайце або скасуйце змены праекта.",
+      "es": "Guarda o descarta los cambios del proyecto antes de instalar CodeIgniter 4."
+    },
+    "done": {
+      "en": "CodeIgniter 4 is installed. Open the project site.",
+      "ar": "ثُبّت CodeIgniter 4. افتح موقع المشروع.",
+      "ru": "CodeIgniter 4 установлен. Откройте сайт проекта.",
+      "uk": "CodeIgniter 4 встановлено. Відкрийте сайт проєкту.",
+      "be": "CodeIgniter 4 усталяваны. Адкрыйце сайт праекта.",
+      "es": "CodeIgniter 4 está instalado. Abre el sitio del proyecto."
+    },
+    "log": {
+      "en": "Composer output",
+      "ar": "مخرجات Composer",
+      "ru": "Вывод Composer",
+      "uk": "Вивід Composer",
+      "be": "Вывад Composer",
+      "es": "Salida de Composer"
+    },
+    "backup": {
+      "en": "Project backup before installation: {path}",
+      "ar": "النسخة الاحتياطية للمشروع قبل التثبيت: {path}",
+      "ru": "Резервная копия проекта до установки: {path}",
+      "uk": "Резервова копія проєкту до встановлення: {path}",
+      "be": "Рэзервовая копія праекта да ўсталявання: {path}",
+      "es": "Copia de seguridad del proyecto antes de la instalación: {path}"
+    },
+    "createProject": "codeigniter4/appstarter",
+    "phpVersions": ["8.2", "8.3", "8.4", "8.5"],
+    "payload": {
+      "files": ["public/index.php", "public/.htaccess", "app/Config/Paths.php", "spark", "vendor/autoload.php", "env"]
+    },
+    "envSource": "env",
+    "env": {
+      "app.baseURL": "{url}/",
+      "app.indexPage": ""
+    }
+  }
+}

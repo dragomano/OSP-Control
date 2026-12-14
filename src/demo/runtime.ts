@@ -8,6 +8,7 @@ import projectTagColors from './projectTagColors.defaults.json';
 
 const demoProjectTags: Record<string, (keyof typeof projectTagColors)[]> = {
   'bitrix.test': ['Store', 'Client'],
+  'codeigniter.test': ['Development'],
   'empty.test': ['Sandbox'],
   'flarum.test': ['Forum', 'Development'],
   'joomla.test': ['Client', 'Development'],

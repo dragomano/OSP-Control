@@ -1560,6 +1560,52 @@ mod tests {
     }
 
     #[test]
+    fn installs_codeigniter_with_the_project_url_and_upstream_rewrites() {
+        let id = "codeigniter";
+        let f = Fixture::new(id, "en");
+        let doc = project_starters::load(id).unwrap();
+        let path = f.project.join(".osp/project.ini");
+        let config = fs::read_to_string(&path).unwrap();
+        fs::write(path, format!("{config}\r\ntls_enabled = on\r\nhttps_port = 8443\r\n")).unwrap();
+        let channel = Channel::<Progress>::new(|_| Ok(()));
+        composer_installer::install_application(
+            id,
+            &CODES,
+            &f.root,
+            "site.test",
+            f.project.to_str().unwrap(),
+            |root, domain, base_dir| prepared(root, domain, base_dir, &doc),
+            |stage| payload(stage, &doc),
+            |stage, _| {
+                let app = stage.join("application");
+                for name in ["public/index.php", "app/Config/Paths.php", "spark", "vendor/autoload.php"] {
+                    let path = app.join(name);
+                    fs::create_dir_all(path.parent().unwrap())?;
+                    fs::write(path, "synthetic application")?;
+                }
+                fs::write(app.join("env"), "# CI_ENVIRONMENT = production\n")?;
+                fs::write(app.join("public/.htaccess"), "RewriteRule ^ index.php [L]\n")?;
+                Ok(())
+            },
+            || {},
+            |application, php, project| {
+                setup(&f.root, project, "site.test", application, php, &doc, &channel).map(|()| false)
+            },
+            |_, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(state(&f.project, id).as_deref(), Some("installed"));
+        assert_eq!(
+            fs::read_to_string(f.project.join(".env")).unwrap(),
+            "# CI_ENVIRONMENT = production\napp.baseURL=\"https://site.test:8443/\"\napp.indexPage=\"\"\n"
+        );
+        assert_eq!(
+            fs::read_to_string(f.project.join("public/.htaccess")).unwrap(),
+            "RewriteRule ^ index.php [L]\n"
+        );
+    }
+
+    #[test]
     fn setup_without_database_preserves_environment_defaults_and_routing() {
         for (id, source) in [("symfony", ".env"), ("yii3", ".env.example")] {
             let f = Fixture::new(id, "en");

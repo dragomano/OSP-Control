@@ -53,6 +53,7 @@ describe('project template catalog', () => {
       'smf',
       'symfony',
       'yii3',
+      'codeigniter',
       'flarum',
       'bitrix',
       'vitepress',
@@ -90,6 +91,7 @@ describe('project template catalog', () => {
       'joomla',
       'flarum',
       'yii3',
+      'codeigniter',
       'vitepress',
     ].map((kind) => [kind, 'docs'] as const),
   ])('keeps commands and substitutions consistent in every %s translation under %s', (kind, docs) => {
@@ -147,8 +149,8 @@ describe('project template catalog', () => {
     }
   });
 
-  it('ships Symfony, Yii 3 and Bitrix starters with all three web server configurations', () => {
-    for (const id of ['symfony', 'yii3', 'bitrix']) {
+  it('ships Symfony, Yii 3, CodeIgniter 4 and Bitrix starters with all three web server configurations', () => {
+    for (const id of ['symfony', 'yii3', 'codeigniter', 'bitrix']) {
       const files = readFileSync(`src-tauri/resources/starters/${id}/starter.json`, 'utf8');
       const manifest = JSON.parse(files) as { php: boolean; httpPreference: string };
       expect(manifest.php).toBe(true);
