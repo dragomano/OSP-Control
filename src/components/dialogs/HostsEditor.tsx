@@ -15,7 +15,6 @@ import {
   X,
 } from 'lucide-react';
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { highlightHosts } from '../../highlight';
 import {
   appendHostsBlock,
   changeHostsEntry,
@@ -48,6 +47,7 @@ import {
   Toggle,
   Toolbar,
 } from '../ui';
+import { ConfigEditor } from '../widgets/ConfigEditor';
 import './hostsEditor.css';
 
 function useHostsDialog(ref: RefObject<HTMLDivElement | null>, close: () => void, enabled = true) {
@@ -110,12 +110,10 @@ export function HostsEditor({ onClose, notify }: { onClose: () => void; notify: 
   const [discard, setDiscard] = useState<'close' | 'reload' | null>(null);
   const [limit, setLimit] = useState(100);
   const windowRef = useRef<HTMLDivElement>(null);
-  const highlightRef = useRef<HTMLPreElement>(null);
   const pending = useRef(false);
   const request = useRef(0);
   const dirty = document !== null && document.content !== content;
   const parsed = useMemo(() => parseHosts(content), [content]);
-  const highlighted = useMemo(() => (view === 'text' ? highlightHosts(content) : ''), [content, view]);
   const managedChanged = document && hostsManagedBlocks(document.content) !== hostsManagedBlocks(content);
   const blocked = loading || busy;
   const inputId = useId();
@@ -306,32 +304,14 @@ export function HostsEditor({ onClose, notify }: { onClose: () => void; notify: 
               {view === 'text' ? (
                 <div className="hosts-file-label">
                   <Field htmlFor={inputId}>{t('hosts.fullFile')}</Field>
-                  <div className="hosts-file-editor" dir="ltr">
-                    <pre
-                      ref={highlightRef}
-                      className="hosts-file-highlight hljs"
-                      aria-hidden="true"
-                      // biome-ignore lint/security/noDangerouslySetInnerHtml: highlightHosts escapes local text via highlight.js or escapeHtml.
-                      dangerouslySetInnerHTML={{ __html: `${highlighted}\n` }}
-                    />
-                    <Textarea
-                      code
-                      id={inputId}
-                      className="hosts-file-text"
-                      spellCheck={false}
-                      autoCapitalize="off"
-                      autoCorrect="off"
-                      wrap="off"
-                      value={content}
-                      disabled={blocked}
-                      onChange={(event) => change(event.target.value)}
-                      onScroll={(event) => {
-                        if (!highlightRef.current) return;
-                        highlightRef.current.scrollTop = event.currentTarget.scrollTop;
-                        highlightRef.current.scrollLeft = event.currentTarget.scrollLeft;
-                      }}
-                    />
-                  </div>
+                  <ConfigEditor
+                    className="hosts-file-editor"
+                    id={inputId}
+                    file="hosts"
+                    value={content}
+                    disabled={blocked}
+                    onChange={change}
+                  />
                 </div>
               ) : (
                 <div className="hosts-table-wrap">

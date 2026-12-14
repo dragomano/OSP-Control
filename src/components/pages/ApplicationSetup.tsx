@@ -16,7 +16,7 @@ import type { StarterInstall } from '../../projectTemplates';
 import { composerProjectSelection, starterText } from '../../projectTemplates';
 import type { WorkspaceDatabase } from '../../projectWorkspace';
 import { stripTerminalColors } from '../shared';
-import { Button, Field, Input, NoticeText, OperationProgress, SectionPanel, Select } from '../ui';
+import { Button, ErrorNotice, Field, Input, OperationProgress, SectionPanel, Select } from '../ui';
 import { NodePackageManagerSelect } from '../widgets/NodePackageManagerSelect';
 import { PathText } from '../widgets/PathText';
 import './applicationSetup.css';
@@ -287,11 +287,7 @@ export function ApplicationSetup({
           total={progress.total}
         />
       )}
-      {error && (
-        <NoticeText className="workspace-error" role="alert">
-          {error}
-        </NoticeText>
-      )}
+      {error && <ErrorNotice className="application-setup-error">{error}</ErrorNotice>}
       {result && (
         <p className="application-setup-hint">
           <PathText text={text('backup').replace('{path}', result.backupPath)} />

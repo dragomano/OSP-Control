@@ -917,6 +917,7 @@ code {
 .activity-icon {
   height: 27px;
   width: 27px;
+  flex-shrink: 0;
   border-radius: 7px;
   background: var(--k-332a1c);
   color: var(--k-e8b877);
@@ -933,6 +934,8 @@ code {
 }
 .activity-copy {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .activity-copy b,
 .activity-copy span {
@@ -946,18 +949,6 @@ code {
   font-size: 9px;
   color: #777f8a;
   margin-top: 4px;
-}
-/* Event status — a colored icon instead of text; the caption shows up in title. */
-.activity-status {
-  color: var(--k-e0a558);
-  display: grid;
-  place-items: center;
-}
-.activity-status.warning {
-  color: #e2b369;
-}
-.activity-status.error {
-  color: #e5a08d;
 }
 .tip-panel {
   position: relative;
@@ -2962,15 +2953,6 @@ html[dir="rtl"] .menu-item .menu-chevron.open {
   background: var(--lt-err-soft);
   color: var(--lt-err-text);
 }
-.light .activity-status {
-  color: var(--lt-accent-text);
-}
-.light .activity-status.warning {
-  color: var(--lt-warn-text);
-}
-.light .activity-status.error {
-  color: var(--lt-err-text);
-}
 .light .tip-panel {
   background: linear-gradient(135deg, var(--lt-hero-from), var(--lt-panel));
   border-color: var(--lt-line);
@@ -3630,15 +3612,7 @@ html[dir="rtl"] .menu-item .menu-chevron.open {
   :is(.primary-button, .hero-button):hover {
     background: var(--k-f6c184);
   }
-  :is(
-    .text-button,
-    .hero-kicker,
-    .hero-kicker svg,
-    .hero-panel h2 span,
-    .activity-status,
-    .theme-card svg,
-    .unsaved
-  ) {
+  :is(.text-button, .hero-kicker, .hero-kicker svg, .hero-panel h2 span, .theme-card svg, .unsaved) {
     color: var(--dark-accent);
   }
   .ghost-button {
@@ -3705,9 +3679,6 @@ html[dir="rtl"] .menu-item .menu-chevron.open {
   }
   :is(.metric-trend, .metric-icon) {
     filter: saturate(0.75);
-  }
-  .activity-status.warning {
-    color: var(--k-f0b263);
   }
   .notice {
     background: var(--dark-soft);
@@ -3793,12 +3764,6 @@ html[dir="rtl"] .menu-item .menu-chevron.open {
   }
   :is(.log-line.error, .activity-icon.error) {
     background: #2b1b1b;
-    color: #e5a08d;
-  }
-  .activity-status.warning {
-    color: #e5c48d;
-  }
-  .activity-status.error {
     color: #e5a08d;
   }
   .menu-item.danger {

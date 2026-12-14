@@ -1,3 +1,4 @@
+import { CircleAlert } from 'lucide-react';
 import { type ComponentPropsWithoutRef, type CSSProperties, forwardRef, type ReactNode } from 'react';
 import { localeTag, useI18n } from '../../i18n';
 
@@ -363,4 +364,20 @@ export const NoticeText = forwardRef<HTMLParagraphElement, ComponentPropsWithout
   ref,
 ) {
   return <p {...props} ref={ref} className={cx('alert alert-soft ui-notice', className)} />;
+});
+export const ErrorNotice = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'div'>>(function ErrorNotice(
+  { className, role = 'alert', children, ...props },
+  ref,
+) {
+  return (
+    <div
+      {...props}
+      ref={ref}
+      role={role}
+      className={cx('alert alert-error alert-outline ui-error-notice', className)}
+    >
+      <CircleAlert size={18} aria-hidden="true" />
+      <span>{children}</span>
+    </div>
+  );
 });

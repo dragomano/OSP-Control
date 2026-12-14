@@ -68,3 +68,6 @@
 .application-setup-progress {
   margin-top: 12px;
 }
+.application-setup-error {
+  margin-top: 8px;
+}

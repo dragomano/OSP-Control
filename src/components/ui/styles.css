@@ -3,11 +3,19 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./index.tsx";
 @source "../dialogs/DockerExportDialog.tsx";
+@source "../pages/ApplicationSetup.tsx";
+@source "../pages/ProjectWorkspace.tsx";
 @source "../pages/Settings.tsx";
 @plugin "daisyui" {
   themes: false;
   exclude: rootscrollgutter, themecontroller;
   logs: false;
+}
+
+.ui-textarea,
+.ui-code-input {
+  resize: none;
+  overflow: auto;
 }
 
 /* DaisyUI supplies control defaults. The unlayered original CSS owns composition,
@@ -141,6 +149,11 @@
 .aura.aura-error {
   color: var(--color-error);
 }
+/* DaisyUI's error color suits fills; outline text needs the theme's error ink to stay readable in light themes. */
+.alert-error.alert-outline {
+  color: light-dark(var(--lt-err-text, var(--color-error)), var(--ui-error-ink, var(--color-error)));
+  border-color: currentColor;
+}
 /* Reserve space for the ring while the button is disabled. */
 .aura:has(> .ui-button:disabled) {
   animation: none;
@@ -165,14 +178,7 @@
   padding-bottom: 12px;
   margin-bottom: 23px;
 }
-.workspace-file-tabs {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-  margin-bottom: 13px;
-}
-.workspace-tabs button,
-.workspace-file-tabs button {
+.workspace-tabs button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -184,16 +190,71 @@
   font: inherit;
   font-size: 12px;
 }
-.workspace-tabs button.selected,
-.workspace-file-tabs button.selected {
+.workspace-tabs button.selected {
   color: var(--accent);
   background: var(--k-332a1e);
   border-color: var(--k-4d3b26);
 }
-.workspace-tabs button:hover,
-.workspace-file-tabs button:hover {
+.workspace-tabs button:hover {
   color: var(--text);
   background: var(--panel2);
+}
+.workspace-file-tabs {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 13px;
+}
+/* Ghost buttons for file rows that are not DaisyUI tab sets; unlayered rules would cover the boxed look. */
+.workspace-file-tabs:not(.tabs) button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 12px;
+}
+.workspace-file-tabs:not(.tabs) button.selected {
+  color: var(--accent);
+  background: var(--k-332a1e);
+  border-color: var(--k-4d3b26);
+}
+.workspace-file-tabs:not(.tabs) button:hover {
+  color: var(--text);
+  background: var(--panel2);
+}
+/* DaisyUI stretches the box across the whole row; the file set is a compact group instead. */
+.workspace-file-tabs.tabs-box {
+  width: fit-content;
+  max-width: 100%;
+}
+/* The compatibility rule above removes the shadow that DaisyUI uses to mark the active boxed tab,
+   and the global button color hides the muted idle state; appearance: none alone keeps the native button face. */
+.workspace-file-tabs.tabs-box > .tab {
+  gap: 7px;
+  height: auto;
+  min-height: var(--tab-height);
+  max-width: 100%;
+  background-color: transparent;
+  color: var(--muted);
+}
+.workspace-file-tabs.tabs-box > .tab > svg {
+  flex-shrink: 0;
+}
+.workspace-file-tabs.tabs-box > .tab > bdi {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workspace-file-tabs.tabs-box > .tab:hover:not(:disabled) {
+  color: var(--text);
+}
+.workspace-file-tabs.tabs-box > .tab.tab-active {
+  background-color: var(--color-base-100);
+  color: var(--accent);
 }
 @media (max-width: 760px) {
   .workspace-tabs button {
@@ -304,10 +365,6 @@ select.ui-select {
 }
 .projects-toolbar .ui-select-wrap {
   width: 100%;
-}
-.hosts-file-editor .ui-code-input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
 }
 .ui-select-wrap > select.ui-select,
 .ui-select-label {
@@ -459,9 +516,6 @@ select.ui-select {
 }
 .starter-file-row {
   margin-bottom: 12px;
-}
-.workspace-php-files {
-  margin-top: 18px;
 }
 .create-project-database {
   padding: 13px;

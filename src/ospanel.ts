@@ -1685,8 +1685,10 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
     .map((path) => path.slice(prefix.length))
     .filter(
       (path) =>
-        isProjectEnvironmentFile(path) ||
-        declaredFiles.some((file) => path === file || path.endsWith(`/${file}`)),
+        // .htaccess files belong to the Apache configuration tabs, as in read_project_workspace.
+        !/(?:^|\/)\.htaccess$/.test(path) &&
+        (isProjectEnvironmentFile(path) ||
+          declaredFiles.some((file) => path === file || path.endsWith(`/${file}`))),
     );
   const htaccessFiles = ['public/.htaccess'].filter((file) =>
     demoProjectFiles.has(`${project.path}/${file}`),

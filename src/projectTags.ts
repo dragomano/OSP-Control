@@ -6,17 +6,18 @@ export type ProjectTags = Record<string, string[]>;
 export type ProjectTagColor = `#${string}`;
 export const isProjectTagColor = (value: unknown): value is ProjectTagColor =>
   typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
-// Relative luminance (WCAG 2.x) decides whether white or near-black text stays readable on the
-// exact color the user picked; the chip itself must not be tinted or mixed with the panel.
 function readableInk(color: ProjectTagColor): string {
   const channel = (offset: number) => {
     const value = Number.parseInt(color.slice(offset, offset + 2), 16) / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   };
-  const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+  const rgb = [1, 3, 5].map(channel);
+  const luminance = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
   const white = 1.05 / (luminance + 0.05);
-  const darkLuminance = 0.00686;
-  const dark = (luminance + 0.05) / (darkLuminance + 0.05);
+  // Strongly colored mid-tones can use white text down to 3.9:1 on the original fill.
+  if (white >= 3.9 && Math.max(...rgb) - Math.min(...rgb) >= 0.5) return '#ffffff';
+
+  const dark = (luminance + 0.05) / (0.00686 + 0.05);
   if (white >= dark && white >= 4.5) return '#ffffff';
   return dark >= 4.5 ? '#101418' : '#000000';
 }

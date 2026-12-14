@@ -77,6 +77,7 @@ function highlightText(content: string, language?: string): string {
 }
 
 export function highlightConfig(fileName: string, content: string, service = ''): string {
+  if (fileName === 'hosts') return highlightText(content, 'properties');
   if (isProjectEnvironmentFile(fileName)) return highlightText(content, 'ini');
   const path = `${service}/${fileName}`.replace(/\\/g, '/').toLowerCase();
   const ext = fileName.slice(fileName.lastIndexOf('.') + 1).toLowerCase();
@@ -90,8 +91,4 @@ export function highlightConfig(fileName: string, content: string, service = '')
     content,
     ext === 'conf' || /caddyfile(?:\.|$)/.test(path) ? (engine ?? LANG_BY_EXT[ext]) : LANG_BY_EXT[ext],
   );
-}
-
-export function highlightHosts(content: string): string {
-  return highlightText(content, 'properties');
 }

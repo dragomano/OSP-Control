@@ -376,6 +376,28 @@ describe('module profiles window', () => {
     expect(screen.getByRole('button', { name: label })).toBeDisabled();
   });
 
+  it('keeps the selected file tab and editor surface in place during a slow read', async () => {
+    const file = 'templates/nested/example.conf';
+    let finish!: (content: string) => void;
+    setup();
+    await screen.findByRole('textbox', { name: t('workspace.fileContent', { file: 'settings.ini' }) });
+    vi.mocked(panel.readProfileFile).mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: file }));
+    const loading = await screen.findByRole('status');
+    expect(loading).toHaveClass('profiles-code');
+    expect(loading).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: file, pressed: true })).toBeDisabled();
+    finish('# module configuration\n');
+    expect(await screen.findByRole('textbox', { name: t('workspace.fileContent', { file }) })).toHaveValue(
+      '# module configuration\n',
+    );
+  });
+
   it('edits built-in settings without dropping unknown keys and keeps a conflicting draft', async () => {
     const { onBusyChange } = setup();
     const editor = await screen.findByRole('textbox', {

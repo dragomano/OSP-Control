@@ -147,52 +147,9 @@ fieldset.profiles-files {
   flex-shrink: 0;
 }
 .profiles-code {
-  position: relative;
+  --file-content-height: 260px;
+  --file-content-min-height: 220px;
   min-height: 240px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  overflow: hidden;
-}
-.profiles-code pre,
-.profiles-code textarea {
-  margin: 0;
-  padding: 15px;
-  font: 12px / 1.8 var(--font-code);
-  white-space: pre;
-  overflow-wrap: normal;
-  tab-size: 4;
-}
-.profiles-code.editor-preview pre {
-  position: absolute;
-  inset: 0;
-  max-height: none;
-  overflow: clip;
-  pointer-events: none;
-  color: var(--text);
-  background: var(--panel2);
-}
-.profiles-code pre code {
-  display: block;
-  font: inherit;
-}
-.profiles-code textarea {
-  position: relative;
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  height: 260px;
-  min-height: 220px;
-  overflow: auto;
-  resize: vertical;
-  background: transparent;
-  /* Hide the duplicate glyphs while retaining currentColor for the theme's native scrollbars. */
-  color: var(--text);
-  -webkit-text-fill-color: transparent;
-  caret-color: var(--text);
-  border: 0;
-}
-.profiles-code textarea:disabled {
-  opacity: 0.6;
 }
 .profiles-feedback {
   display: contents;
@@ -258,7 +215,6 @@ fieldset.profiles-files {
   align-self: flex-start;
 }
 .profiles-window button:focus-visible,
-.profiles-window textarea:focus-visible,
 .profiles-window input:not(.search-field input):focus-visible,
 .profiles-window select:focus-visible {
   outline: 2px solid var(--accent);
@@ -299,9 +255,5 @@ fieldset.profiles-files {
   }
   .profiles-foot .row-actions {
     flex-wrap: wrap;
-  }
-  .profiles-code pre,
-  .profiles-code textarea {
-    font-size: 12px;
   }
 }

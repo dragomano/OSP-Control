@@ -309,7 +309,7 @@ it('installs a project example and exposes the built application files', async (
   expect(await screen.findByText('Example installed.')).toBeInTheDocument();
   expect(await screen.findByRole('button', { name: 'Stop application' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: 'Application files' }));
-  expect(await screen.findByRole('button', { name: 'application/Cargo.toml' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'application/Cargo.toml', pressed: true })).toBeVisible();
 });
 
 it('offers to install a missing example tool and changes the button to update after installation', async () => {
@@ -382,7 +382,8 @@ it('edits the VitePress config in Application files', async () => {
   fireEvent.click(await screen.findByRole('tab', { name: 'Application files' }));
   const editor = await screen.findByRole('textbox', { name: `Contents of ${file}` });
   expect(editor).toHaveValue(original);
-  expect(screen.getByText('TypeScript')).toBeVisible();
+  expect(screen.getByRole('button', { name: file, pressed: true })).toBeVisible();
+  expect(screen.queryByText('TypeScript')).toBeNull();
   fireEvent.change(editor, { target: { value: modified } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(mocks.saveProjectFile).toHaveBeenCalledWith(project, file, original, modified));
@@ -400,7 +401,10 @@ describe('project workspace drafts', () => {
     fireEvent.click(screen.getByRole('button', { name: t('workspace.phpSettings') }));
     expect(screen.getByRole('tab', { name: 'Configurations' })).toHaveAttribute('aria-selected', 'true');
     const editor = await screen.findByRole('textbox', { name: 'Contents of .user.ini' });
-    expect(screen.getByText(`${project.path}\\.user.ini`)).toBeInTheDocument();
+    // The PHP file tab already names the file, so the editor head repeats neither its path nor language.
+    expect(screen.getByRole('button', { name: '.user.ini', pressed: true })).toBeVisible();
+    expect(screen.queryByText(`${project.path}\\.user.ini`)).toBeNull();
+    expect(screen.queryByText('INI')).toBeNull();
     // Both PHP hints bold the .user.ini mention; the whole sentence still renders as one paragraph.
     const bolded = screen.getAllByText('.user.ini', { selector: 'b' });
     expect(bolded).toHaveLength(2);
@@ -455,7 +459,7 @@ describe('project workspace drafts', () => {
     expect(mocks.saveProjectFile.mock.calls.map((call) => call[1])).toEqual(['api/.user.ini', 'project.ini']);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
     fireEvent.click(screen.getByRole('tab', { name: 'Configurations' }));
-    expect(await screen.findByRole('button', { name: 'new-api/.user.ini' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'new-api/.user.ini', pressed: true })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'api/.user.ini' })).not.toBeInTheDocument();
   });
 
@@ -526,6 +530,8 @@ describe('project workspace drafts', () => {
     });
     const { notify } = setup();
     fireEvent.click(await screen.findByRole('tab', { name: tab }));
+    const fileLabel = tab === 'Configurations' ? `.osp/${file}` : file;
+    expect(screen.getByRole('button', { name: fileLabel, pressed: true })).toBeVisible();
     fireEvent.change(await screen.findByRole('textbox', { name: `Contents of ${file}` }), {
       target: { value: 'updated content\n' },
     });
@@ -700,7 +706,8 @@ describe('project workspace drafts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'public/.htaccess' }));
     const editor = await screen.findByRole('textbox', { name: 'Contents of public/.htaccess' });
     expect(editor).toHaveValue('DirectoryIndex index.html\n');
-    expect(screen.getByText(`${project.path}\\public\\.htaccess`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'public/.htaccess', pressed: true })).toBeVisible();
+    expect(screen.queryByText(`${project.path}\\public\\.htaccess`)).toBeNull();
     fireEvent.change(editor, { target: { value: 'DirectoryIndex index.php\n' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(notify).toHaveBeenCalledWith(t('workspace.savedFiles'), undefined));
@@ -1067,6 +1074,9 @@ describe('project workspace drafts', () => {
     setup();
     fireEvent.click(await screen.findByRole('tab', { name: 'Configurations' }));
     const code = await screen.findByRole('textbox', { name: 'Contents of nginx/shop.test.conf' });
+    expect(code).toHaveAttribute('wrap', 'off');
+    fireEvent.scroll(code, { target: { scrollLeft: 64, scrollTop: 120 } });
+    expect(code.parentElement?.querySelector('pre code')).toHaveStyle({ translate: '-64px -120px' });
     fireEvent.change(code, { target: { value: 'location / { try_files $uri /index.php; }' } });
     fireEvent.click(screen.getByRole('button', { name: 'Caddy' }));
     await screen.findByRole('textbox', { name: 'Contents of caddy/shop.test.conf' });
@@ -1083,16 +1093,24 @@ describe('project workspace drafts', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
-  it('prefetches every engine config so the first switch has no loading state', async () => {
+  it('prefetches the configuration tabs so the first switch has no loading state', async () => {
+    mocks.readProjectWorkspace.mockResolvedValue({
+      baseDir: project.path,
+      content,
+      files: ['.user.ini', 'public/.user.ini', 'public/.htaccess'],
+    });
     mocks.readProjectFile.mockImplementation(async (_project, file) => `# ${file}\n`);
     setup();
     fireEvent.click(await screen.findByRole('tab', { name: 'Configurations' }));
     await screen.findByRole('textbox', { name: 'Contents of nginx/shop.test.conf' });
     await waitFor(() =>
       expect(mocks.readProjectFile.mock.calls.map((call) => call[1]).sort()).toEqual([
+        '.user.ini',
         'apache/shop.test.conf',
         'caddy/shop.test.conf',
         'nginx/shop.test.conf',
+        'public/.htaccess',
+        'public/.user.ini',
       ]),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Caddy' }));
@@ -1100,33 +1118,44 @@ describe('project workspace drafts', () => {
     expect(await screen.findByRole('textbox', { name: 'Contents of caddy/shop.test.conf' })).toHaveValue(
       '# caddy/shop.test.conf\n',
     );
+    fireEvent.click(screen.getByRole('button', { name: 'PHP' }));
+    expect(screen.getByRole('textbox', { name: 'Contents of .user.ini' })).toHaveValue('# .user.ini\n');
+    fireEvent.click(screen.getByRole('button', { name: 'public/.user.ini' }));
+    expect(screen.getByRole('textbox', { name: 'Contents of public/.user.ini' })).toHaveValue(
+      '# public/.user.ini\n',
+    );
   });
 
-  it('keeps the editor footprint while an uncached file is read', async () => {
+  it('keeps the editor footprint while an application file loads and offers retry after a read failure', async () => {
+    const file = 'config/example.json';
     mocks.readProjectWorkspace.mockResolvedValue({
       baseDir: project.path,
       content,
-      files: ['.user.ini'],
+      files: [],
+      applicationFiles: ['.env', file],
     });
-    let finish!: (value: string | null) => void;
-    mocks.readProjectFile.mockImplementation((_project, file) => {
-      if (file === '.user.ini')
-        return new Promise<string | null>((resolve) => {
-          finish = resolve;
-        });
-      return Promise.resolve(null);
-    });
+    let fail!: (error: Error) => void;
     setup();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Configurations' }));
-    fireEvent.click(screen.getByRole('button', { name: 'PHP' }));
-    const placeholder = await screen.findByText(t('common.loading'), {
-      selector: '.workspace-editor-placeholder',
-    });
-    expect(placeholder).toHaveAttribute('aria-busy', 'true');
-    finish('memory_limit=256M\n');
-    expect(await screen.findByRole('textbox', { name: 'Contents of .user.ini' })).toHaveValue(
-      'memory_limit=256M\n',
+    fireEvent.click(await screen.findByRole('tab', { name: 'Application files' }));
+    await screen.findByRole('textbox', { name: 'Contents of .env' });
+    mocks.readProjectFile.mockImplementationOnce(
+      () =>
+        new Promise<string>((_resolve, reject) => {
+          fail = reject;
+        }),
     );
+    fireEvent.click(screen.getByRole('button', { name: file }));
+    const panel = within(screen.getByRole('tabpanel', { name: 'Application files' }));
+    const placeholder = panel.getByRole('status');
+    expect(placeholder).toHaveClass('config-editor');
+    expect(placeholder).toHaveAttribute('aria-busy', 'true');
+    expect(within(placeholder).queryByRole('button', { name: t('workspace.reload') })).toBeNull();
+    fail(new Error('err.projectWorkspaceConflict'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('err.projectWorkspaceConflict'));
+    const retry = within(placeholder).getByRole('button', { name: t('workspace.reload') });
+    mocks.readProjectFile.mockResolvedValueOnce('{}\n');
+    fireEvent.click(retry);
+    expect(await screen.findByRole('textbox', { name: `Contents of ${file}` })).toHaveValue('{}\n');
   });
 
   it('edits the selected domain in a shared folder and retains other sections', async () => {

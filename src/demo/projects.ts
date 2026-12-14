@@ -3,12 +3,14 @@ import {
   getProjectModuleOptions,
   type OsPanelProject,
   type ProjectActivity,
+  readProjectFile,
   saveProjectFile,
 } from '../ospanel';
 import {
   compatibleStarterNodeEngines,
   compatibleStarterPhpEngines,
   PROJECT_TEMPLATES,
+  type ProjectTemplate,
   preferredTemplateEngine,
   preferredTemplateHttpEngine,
 } from '../projectTemplates';
@@ -79,6 +81,44 @@ require_once ABSPATH . 'wp-settings.php';
   },
 };
 
+const samplePhpSettings = {
+  '.user.ini': `; PHP settings for scripts served from the project directory.
+display_errors = Off
+log_errors = On
+memory_limit = 128M
+max_execution_time = 30
+`,
+  'public/.user.ini': `; PHP settings for the public document root, including media uploads.
+memory_limit = 256M
+upload_max_filesize = 32M
+post_max_size = 40M
+max_execution_time = 60
+`,
+};
+
+function exampleFiles(template: ProjectTemplate, domain: string): Record<string, string> {
+  const files: Record<string, string> = {
+    ...(template.php ? samplePhpSettings : {}),
+    ...sampleFiles[template.id],
+  };
+  const assets = template.starter?.assets;
+  for (const engine of ['nginx', 'apache', 'caddy']) {
+    const config = assets?.[`${engine}.conf`];
+    if (!config?.trim()) continue;
+    const content = config.replace(/__DOMAIN__/g, domain).replace(/__PHP_PORT__/g, '9000');
+    files[`${engine}/${domain}.conf`] =
+      engine === 'apache'
+        ? `${content.trimEnd()}\n\n# Identify this demo virtual host in HTTP responses.\n<IfModule mod_headers.c>\n    Header set X-Demo-Project "${domain}"\n</IfModule>\n`
+        : content;
+  }
+  for (const { path, source } of template.files) {
+    if (!/(?:^|\/)\.htaccess$/.test(path)) continue;
+    const content = assets?.[source];
+    if (content?.trim()) files[path] = content;
+  }
+  return files;
+}
+
 let examples: Promise<OsPanelProject[]> | undefined;
 const activityReference = new Date();
 
@@ -142,8 +182,10 @@ async function createExamples(): Promise<OsPanelProject[]> {
             : undefined,
       });
       const project = { ...created, php: created.php || '-', type: created.http };
-      for (const [file, content] of Object.entries(sampleFiles[template.id] ?? {})) {
-        await saveProjectFile(project, file, null, content);
+      for (const [file, content] of Object.entries(exampleFiles(template, domain))) {
+        if ((await readProjectFile(project, file)) === null) {
+          await saveProjectFile(project, file, null, content);
+        }
       }
       return project;
     }),

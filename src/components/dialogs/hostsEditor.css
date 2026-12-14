@@ -173,11 +173,12 @@ html[dir="rtl"] .hosts-toggle.on i {
   font-size: 11px;
   color: var(--muted);
 }
-.hosts-file-text,
-.hosts-file-highlight,
+.hosts-file-editor {
+  --file-content-height: 300px;
+}
 .hosts-batch-text {
   width: 100%;
-  resize: vertical;
+  min-height: 170px;
   border: 1px solid var(--line);
   border-radius: 7px;
   padding: 12px;
@@ -186,50 +187,6 @@ html[dir="rtl"] .hosts-toggle.on i {
   font: 12px / 1.75 var(--font-code);
   tab-size: 4;
 }
-.hosts-file-text {
-  min-height: 300px;
-  display: block;
-  position: relative;
-  background: transparent;
-  color: transparent;
-  caret-color: var(--text);
-}
-.hosts-file-editor {
-  position: relative;
-  min-width: 0;
-  border-radius: 7px;
-  background: var(--panel2);
-}
-.hosts-file-text,
-.hosts-file-highlight {
-  white-space: pre;
-  overflow-wrap: normal;
-  scrollbar-gutter: stable;
-}
-.hosts-file-highlight {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  overflow: hidden;
-  pointer-events: none;
-  border-color: transparent;
-  resize: none;
-}
-.hosts-file-highlight span {
-  font: inherit;
-}
-@media (forced-colors: active) {
-  .hosts-file-highlight {
-    display: none;
-  }
-  .hosts-file-text {
-    color: CanvasText;
-  }
-}
-.hosts-batch-text {
-  min-height: 170px;
-}
-.hosts-file-text:focus,
 .hosts-batch-text:focus {
   outline: 1px solid var(--accent);
 }

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectWorkspace } from '../src/components/pages/ProjectWorkspace';
 import { embeddedDict, I18nContext, makeTranslator } from '../src/i18n';
@@ -63,7 +63,8 @@ it('keeps a background config read out of the reported workspace busy state', as
   // The workspace itself is loaded at this point; only reading a file remains.
   await screen.findByRole('textbox', { name: 'Contents of nginx/shop.test.conf' });
   fireEvent.click(screen.getByRole('button', { name: 'PHP' }));
-  await screen.findByText(t('common.loading'), { selector: '.workspace-editor-placeholder' });
+  const panel = within(screen.getByRole('tabpanel', { name: 'Configurations' }));
+  expect(await panel.findByRole('status')).toHaveTextContent(t('common.loading'));
   const reported = states.length;
   expect(states.filter((state) => state.busy)).toHaveLength(1);
   finish('memory_limit=256M\n');

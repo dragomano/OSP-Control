@@ -218,7 +218,6 @@
   background: var(--panel2);
   color: var(--text);
   font: 12px / 1.8 var(--font-code);
-  resize: vertical;
   overflow-wrap: anywhere;
 }
 .module-sources-dialog textarea:focus-visible {

@@ -1,6 +1,5 @@
 import { ChevronRight, X } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { highlightConfig } from '../../highlight';
+import { useEffect, useId, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
 import { exportProjectDocker, type OsPanelProject, previewProjectDocker } from '../../ospanel';
 import type { DockerExportOptions, DockerExportPreview } from '../../projectDocker';
@@ -16,56 +15,11 @@ import {
   DialogPanel,
   Field,
   Select,
-  Textarea,
 } from '../ui';
+import { ConfigEditor } from '../widgets/ConfigEditor';
 import './dockerExport.css';
 
 type FileDraft = { original: string; text: string };
-
-function DockerExportFileEditor({
-  filename,
-  original,
-  text,
-  readOnly,
-  onChange,
-}: {
-  filename: string;
-  original: string;
-  text: string;
-  readOnly: boolean;
-  onChange: (text: string) => void;
-}) {
-  const codeRef = useRef<HTMLElement>(null);
-  const highlighted = useMemo(() => highlightConfig(filename, text), [filename, text]);
-
-  return (
-    <div className="docker-export-editor" dir="ltr">
-      <pre className="hljs" aria-hidden="true">
-        <code
-          ref={codeRef}
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: highlightConfig escapes all source text
-          dangerouslySetInnerHTML={{ __html: highlighted }}
-        />
-      </pre>
-      <Textarea
-        code
-        aria-label={filename}
-        value={text}
-        rows={Math.min(14, Math.max(3, original.split('\n').length))}
-        wrap="off"
-        spellCheck={false}
-        autoCapitalize="off"
-        autoComplete="off"
-        readOnly={readOnly}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        onScroll={(event) => {
-          const { scrollLeft, scrollTop } = event.currentTarget;
-          if (codeRef.current) codeRef.current.style.translate = `${-scrollLeft}px ${-scrollTop}px`;
-        }}
-      />
-    </div>
-  );
-}
 
 export function DockerExportDialog({ project, onClose }: { project: OsPanelProject; onClose: () => void }) {
   const { t } = useI18n();
@@ -246,12 +200,15 @@ export function DockerExportDialog({ project, onClose }: { project: OsPanelProje
                             {t('dockerExport.fileRefreshed')}
                           </p>
                         )}
-                        <DockerExportFileEditor
-                          filename={filename}
-                          original={original}
-                          text={text}
-                          readOnly={saving || !!saved}
-                          onChange={(next) => editFile(filename, original, next)}
+                        <ConfigEditor
+                          className="docker-export-editor"
+                          file={filename}
+                          label={filename}
+                          value={text}
+                          rows={Math.min(14, Math.max(3, original.split('\n').length))}
+                          onChange={
+                            saving || saved ? undefined : (next) => editFile(filename, original, next)
+                          }
                         />
                         {edited && (
                           <Button

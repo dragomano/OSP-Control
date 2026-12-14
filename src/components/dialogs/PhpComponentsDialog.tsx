@@ -9,7 +9,7 @@ import {
   type PhpComponentUpdateProgress,
   updatePhpComponent,
 } from '../../ospanel';
-import { Button, Notice, OperationProgress } from '../ui';
+import { Button, ErrorNotice, Notice, OperationProgress } from '../ui';
 import './phpComponents.css';
 
 const names: Record<PhpComponent, string> = {
@@ -128,9 +128,7 @@ export function PhpComponentsDialog({
       <div className="modal-body" aria-busy={!data && !loadError}>
         {Boolean(loadError) && (
           <div className="php-components-feedback">
-            <Notice className="alert-error" role="alert">
-              {errorText(t, loadError, 'err.phpComponentLayout')}
-            </Notice>
+            <ErrorNotice>{errorText(t, loadError, 'err.phpComponentLayout')}</ErrorNotice>
             <Button type="button" className="secondary-button" onClick={() => void load()}>
               {t('settings.storageRetry')}
             </Button>
@@ -206,9 +204,7 @@ export function PhpComponentsDialog({
           />
         )}
         {Boolean(updateError) && (
-          <Notice className="alert-error" role="alert">
-            {errorText(t, updateError, 'err.phpComponentProbe')}
-          </Notice>
+          <ErrorNotice>{errorText(t, updateError, 'err.phpComponentProbe')}</ErrorNotice>
         )}
         {result && (
           <Notice role="status" className={result.version ? 'php-components-updated' : undefined}>

@@ -1,55 +1,99 @@
-.project-code-editor {
+.config-editor {
   position: relative;
-  min-height: 300px;
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: 7px;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--panel2);
 }
-.project-code-editor pre,
-.project-code-editor textarea {
+.config-editor > pre,
+.config-editor > textarea {
+  box-sizing: border-box;
   margin: 0;
-  padding: 16px;
+  padding: 15px;
   font: 12px / 1.8 var(--font-code);
+  font-variant-ligatures: none;
   white-space: pre;
+  overflow-wrap: normal;
   tab-size: 4;
   letter-spacing: normal;
 }
-.project-code-editor pre {
+.config-editor > pre {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
   pointer-events: none;
   color: var(--text);
 }
-.project-code-editor pre code {
+.config-editor > pre > code {
+  display: block;
   padding: 0;
   background: transparent;
   font: inherit;
+  font-variant-ligatures: inherit;
+  color: inherit;
   white-space: inherit;
 }
-.project-code-editor textarea {
+.config-editor > textarea {
   position: relative;
   display: block;
   width: 100%;
-  min-height: 300px;
-  height: 380px;
-  resize: vertical;
+  min-height: var(--file-content-min-height, 300px);
+  height: var(--file-content-height, 380px);
+  max-height: var(--file-content-max-height, none);
   border: 0;
-  color: transparent;
+  /* Native scrollbars use the control's color, so hide only the duplicate glyphs. */
+  color: var(--text);
+  -webkit-text-fill-color: transparent;
   caret-color: var(--text);
   background: transparent;
 }
-.project-code-editor textarea::selection {
+.config-editor > textarea::selection {
   background: var(--k-eda75f1f);
 }
-.project-code-editor textarea:focus {
+.config-editor > textarea:focus {
   outline: none;
 }
-.project-code-editor:focus-within {
+.config-editor:focus-within {
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  /* The editor can touch the edges of a scroll container. Keep the ring inside its bounds. */
+  outline-offset: -2px;
 }
-.project-code-editor textarea:disabled {
+.config-editor > textarea:disabled {
   opacity: 0.6;
+}
+@media (forced-colors: active) {
+  .config-editor > pre {
+    display: none;
+  }
+  .config-editor > textarea {
+    color: CanvasText;
+    -webkit-text-fill-color: currentColor;
+    caret-color: CanvasText;
+  }
+  .config-editor > textarea::selection {
+    color: HighlightText;
+    background: Highlight;
+  }
+}
+
+.file-content-placeholder {
+  display: grid;
+  place-items: center;
+  box-sizing: content-box;
+  block-size: var(--file-content-height, 380px);
+  color: var(--muted);
+  font-size: 11px;
+}
+.file-content-placeholder[aria-busy="true"] > span {
+  /* Fast reads need the editor surface, but the loading text would only flash. */
+  animation: show-file-loading 0s 150ms backwards;
+}
+@keyframes show-file-loading {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }

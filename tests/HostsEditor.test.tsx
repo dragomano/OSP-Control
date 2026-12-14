@@ -96,11 +96,11 @@ describe('HostsEditor', () => {
   });
 
   it('highlights properties safely while keeping editable text and scrolling synchronized', async () => {
-    const { container } = mount();
+    mount();
     await screen.findByText('panel.test');
     fireEvent.click(screen.getByRole('button', { name: 'File text' }));
     const text = screen.getByRole('textbox', { name: 'Full hosts file' });
-    const highlight = container.querySelector('.hosts-file-highlight') as HTMLPreElement;
+    const highlight = text.parentElement?.querySelector('pre') as HTMLPreElement;
     expect(highlight).toHaveAttribute('aria-hidden', 'true');
     expect(highlight.querySelector('.hljs-comment')).toHaveTextContent('# Header');
     expect(highlight.querySelector('.hljs-attr')).toHaveTextContent('127.0.1.32');
@@ -114,8 +114,7 @@ describe('HostsEditor', () => {
     expect(highlight.querySelector('.hljs-string')).toHaveTextContent('shop.test');
 
     fireEvent.scroll(text, { target: { scrollTop: 100, scrollLeft: 80 } });
-    expect(highlight.scrollTop).toBe(100);
-    expect(highlight.scrollLeft).toBe(80);
+    expect(highlight.querySelector('code')?.style.translate).toBe('-80px -100px');
     expect(writeHosts).not.toHaveBeenCalled();
   });
 

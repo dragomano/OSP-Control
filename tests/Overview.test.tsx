@@ -391,16 +391,39 @@ describe('Overview activity feed', () => {
   it('shows the last three events with their levels, newest on top', () => {
     renderOverview();
     const titles = screen.getAllByText(/Redis|Virtual host/).map((node) => node.textContent);
-    // The level marker stays in the text; the last three lines are shown, newest on top.
     expect(titles).toEqual([
-      '[error] Virtual host my-shop.test failed to load',
-      '[info] Redis connection established',
-      '[warn] Redis persistence is disabled',
+      'Virtual host my-shop.test failed to load',
+      'Redis connection established',
+      'Redis persistence is disabled',
     ]);
-    // The status label is an aria-label on the role="img" icon, not text content.
-    expect(screen.getByRole('img', { name: 'Error' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Warning' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Info' })).toBeInTheDocument();
+    for (const [title, status] of [
+      ['Virtual host my-shop.test failed to load', 'Error'],
+      ['Redis connection established', 'Info'],
+      ['Redis persistence is disabled', 'Warning'],
+    ]) {
+      const row = screen.getByText(title).closest('.activity-row');
+      expect(row?.querySelectorAll('svg')).toHaveLength(1);
+      const icon = screen.getByRole('img', { name: status });
+      expect(row?.firstElementChild).toBe(icon);
+      expect(icon).toHaveClass('tooltip');
+      expect(icon).toHaveAttribute('data-tip', status);
+    }
+  });
+
+  it('removes known localized severity tags and preserves bracketed message text', () => {
+    renderOverview(
+      {
+        activityLines: [
+          '[2026-10-05 12:35:02] [worker] Process started',
+          '[2026-10-05 12:39:14] [ПРЕДУПРЕЖДЕНИЕ] [cache] Сохранение отключено',
+          '[2026-10-05 12:41:57] [notice] Connection established',
+        ],
+      },
+      'ru',
+    );
+    expect(screen.getByText('[worker] Process started')).toBeVisible();
+    expect(screen.getByText('[cache] Сохранение отключено')).toBeVisible();
+    expect(screen.getByText('Connection established')).toBeVisible();
   });
 });
 

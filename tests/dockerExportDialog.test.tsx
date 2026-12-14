@@ -70,7 +70,7 @@ it('opens each file separately and exports only edits that have not been reset',
   fireEvent.change(compose, { target: { value: change } });
   const highlighted = compose.parentElement?.querySelector('pre[aria-hidden="true"]');
   expect(highlighted?.querySelector('.hljs-comment')).toHaveTextContent(comment);
-  expect(highlighted?.textContent).toBe(change);
+  expect(highlighted?.textContent).toBe(`${change}\n`);
   fireEvent.change(nginx, { target: { value: '# edited\n' } });
   fireEvent.click(screen.getAllByRole('button', { name: t('dockerExport.fileReset') })[1]);
   expect(nginx).toHaveValue(generatedNginx);

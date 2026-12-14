@@ -176,7 +176,22 @@ describe('tag readability', () => {
     return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
   };
 
-  it('keeps at least WCAG AA contrast across dark, light and mid-tone user colors', () => {
+  it('uses white on saturated orange and dark text on yellow and mid-tone gray without changing the fill', () => {
+    expect(projectTagAppearance({ tag: '#d65b18' }, 'tag').style).toEqual({
+      '--tag-custom': '#d65b18',
+      '--tag-ink': '#ffffff',
+    });
+    expect(projectTagAppearance({ tag: '#e8be26' }, 'tag').style).toEqual({
+      '--tag-custom': '#e8be26',
+      '--tag-ink': '#101418',
+    });
+    expect(projectTagAppearance({ tag: '#808080' }, 'tag').style).toEqual({
+      '--tag-custom': '#808080',
+      '--tag-ink': '#101418',
+    });
+  });
+
+  it('keeps at least 3.9:1 contrast across dark, light and mid-tone user colors', () => {
     for (let r = 0; r <= 255; r += 17)
       for (let g = 0; g <= 255; g += 17)
         for (let b = 0; b <= 255; b += 17) {
@@ -186,7 +201,7 @@ describe('tag readability', () => {
           ];
           const a = luminance(color),
             z = luminance(ink);
-          expect((Math.max(a, z) + 0.05) / (Math.min(a, z) + 0.05)).toBeGreaterThanOrEqual(4.5);
+          expect((Math.max(a, z) + 0.05) / (Math.min(a, z) + 0.05)).toBeGreaterThanOrEqual(3.9);
         }
   });
 });

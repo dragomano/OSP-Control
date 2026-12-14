@@ -13,7 +13,6 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { highlightConfig } from '../../highlight';
 import { errorText, useI18n } from '../../i18n';
 import {
   type ModuleProfiles,
@@ -43,19 +42,8 @@ import {
   writePhpIni,
 } from '../../phpIni';
 import { type Notify, type Service, useDismiss } from '../shared';
-import {
-  Actions,
-  Badge,
-  Button,
-  DialogOverlay,
-  DialogPanel,
-  EmptyState,
-  Field,
-  Input,
-  NoticeText,
-  Select,
-  Textarea,
-} from '../ui';
+import { Actions, Badge, Button, DialogOverlay, DialogPanel, Field, Input, NoticeText, Select } from '../ui';
+import { ConfigEditor, FileContentPlaceholder } from '../widgets/ConfigEditor';
 import { RowMenu } from '../widgets/RowMenu';
 import './moduleProfiles.css';
 import { PhpIniEditor } from './PhpIniEditor';
@@ -174,7 +162,8 @@ export function ModuleProfilesDialog({
     setSelected(next);
     setOriginal(null);
     setDraft('');
-    setDocument(null);
+    if (nextFile !== undefined && next === selected) setFile(nextFile);
+    else setDocument(null);
     setLoading(true);
     setError('');
     setMode('edit');
@@ -318,7 +307,15 @@ export function ModuleProfilesDialog({
   };
 
   const code = (
-    <ProfileCode file={file} module={service.name} content={content} disabled={locked} onChange={setDraft} />
+    <ConfigEditor
+      className="profiles-code"
+      file={file}
+      service={service.name}
+      label={t('workspace.fileContent', { file })}
+      value={content}
+      disabled={locked}
+      onChange={setDraft}
+    />
   );
   return (
     <DialogOverlay className="modal-overlay">
@@ -515,7 +512,7 @@ export function ModuleProfilesDialog({
                   </>
                 )}
                 {loading ? (
-                  <EmptyState className="empty-note">{t('common.loading')}</EmptyState>
+                  <FileContentPlaceholder className="profiles-code" />
                 ) : (
                   original !== null &&
                   (ini && savedIni ? (
@@ -695,63 +692,5 @@ export function ModuleProfilesDialog({
         )}
       </DialogPanel>
     </DialogOverlay>
-  );
-}
-
-function ProfileCode({
-  file,
-  module,
-  content,
-  disabled,
-  onChange,
-}: {
-  file: string;
-  module: string;
-  content: string;
-  disabled: boolean;
-  onChange: (content: string) => void;
-}) {
-  const { t } = useI18n();
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  const previewRef = useRef<HTMLPreElement>(null);
-  const codeRef = useRef<HTMLElement>(null);
-  const highlighted = useMemo(() => highlightConfig(file, content, module), [file, content, module]);
-  useEffect(() => {
-    const input = inputRef.current;
-    const preview = previewRef.current;
-    if (!input || !preview || typeof ResizeObserver === 'undefined') return;
-    // Keep highlighted text out of the transparent scrollbar tracks as either scrollbar appears or disappears.
-    const observer = new ResizeObserver(() => {
-      preview.style.width = `${input.clientWidth}px`;
-      preview.style.height = `${input.clientHeight}px`;
-    });
-    observer.observe(input);
-    return () => observer.disconnect();
-  }, []);
-
-  return (
-    <div className="profiles-code editor-preview" dir="ltr">
-      <pre ref={previewRef} aria-hidden="true">
-        <code
-          ref={codeRef}
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: highlightConfig escapes all source text
-          dangerouslySetInnerHTML={{ __html: `${highlighted}\n` }}
-        />
-      </pre>
-      <Textarea
-        ref={inputRef}
-        code
-        aria-label={t('workspace.fileContent', { file })}
-        value={content}
-        disabled={disabled}
-        spellCheck={false}
-        wrap="off"
-        onChange={(event) => onChange(event.target.value)}
-        onScroll={(event) => {
-          const { scrollLeft, scrollTop } = event.currentTarget;
-          if (codeRef.current) codeRef.current.style.translate = `${-scrollLeft}px ${-scrollTop}px`;
-        }}
-      />
-    </div>
   );
 }

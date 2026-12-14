@@ -222,7 +222,6 @@
   min-height: 84px;
   padding: 10px;
   line-height: 1.6;
-  resize: vertical;
 }
 .tasks-limit-fields {
   display: flex;

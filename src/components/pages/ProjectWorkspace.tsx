@@ -55,7 +55,6 @@ import {
   appendProjectDomain,
   patchProjectIni,
   projectDomains,
-  projectFileLanguage,
   projectOpeningUrl,
   type ProjectWorkspace as WorkspaceDocument,
 } from '../../projectWorkspace';
@@ -76,7 +75,7 @@ import {
   Tabs,
   Tab as UITab,
 } from '../ui';
-import { ConfigEditor } from '../widgets/ConfigEditor';
+import { ConfigEditor, FileContentPlaceholder } from '../widgets/ConfigEditor';
 import { NodePackageManagerSelect, useNodePackageManagers } from '../widgets/NodePackageManagerSelect';
 import { PageHeader } from '../widgets/PageHeader';
 import { PathText } from '../widgets/PathText';
@@ -165,6 +164,7 @@ export function ProjectWorkspace({
   const [applicationFile, setApplicationFile] = useState('.env');
   const [phpFile, setPhpFile] = useState('.user.ini');
   const [loadingFiles, setLoadingFiles] = useState<ReadonlySet<string>>(() => new Set());
+  const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
   const [fileRetry, setFileRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [installingApplication, setInstallingApplication] = useState(false);
@@ -223,7 +223,6 @@ export function ProjectWorkspace({
   // prefetch joins that read instead of repeating it.
   const filesRef = useRef(files);
   filesRef.current = files;
-  const selectedFileRef = useRef('');
   const inFlightFiles = useRef(new Set<string>());
   const domains = useMemo(() => projectDomains(ini, project.domain), [ini, project.domain]);
   const values = domains.find((item) => item.domain === domain)?.values ?? {};
@@ -282,11 +281,12 @@ export function ProjectWorkspace({
             : engine === 'apache'
               ? selectedApacheFile
               : `${engine}/${domain}.conf`;
-  selectedFileRef.current = file;
   const fileState = file === 'project.ini' ? { original: doc?.content ?? null, draft: ini } : files[file];
   const envExample = tab === 'application' && /(?:^|\/)\.env\.example$/.test(file);
   const envFile = envExample ? file.slice(0, -'.example'.length) : '';
   const editingFile = advanced || ['configs', 'tasks', 'environment', 'application'].includes(tab);
+  const fileError = editingFile && !fileState ? fileErrors[file] : undefined;
+  const displayedError = error || fileError;
   const selectedDomain = displayProjectDomain(domain);
   const siteUrl =
     (!iniDirty && domain === project.domain && !values.base_url ? doc?.siteUrl : null) ||
@@ -313,6 +313,9 @@ export function ProjectWorkspace({
       setIni(next.content ?? emptyIni(project.domain));
       setOptions(available);
       setGlobals(global);
+      inFlightFiles.current = new Set();
+      setLoadingFiles(new Set());
+      setFileErrors({});
       setFiles({});
       setTasks(null);
       setDiagnosticsRevision((value) => value + 1);
@@ -398,31 +401,41 @@ export function ProjectWorkspace({
   // Drafts are cached per file, so switching tabs or domains never throws edits away.
   // A path that is already cached or in flight is skipped, and an existing draft is never
   // replaced by the contents read from disk.
-  const loadFiles = async (paths: string[], reportError: boolean) => {
-    const pending = paths.filter((path) => !filesRef.current[path] && !inFlightFiles.current.has(path));
+  const loadFiles = async (paths: string[], clearError = false) => {
+    const inFlight = inFlightFiles.current;
+    const pending = paths.filter((path) => !filesRef.current[path] && !inFlight.has(path));
     if (pending.length === 0) return;
-    for (const path of pending) inFlightFiles.current.add(path);
+    for (const path of pending) inFlight.add(path);
     setLoadingFiles((current) => new Set([...current, ...pending]));
-    if (reportError) setError('');
+    setFileErrors((current) => {
+      if (!pending.some((path) => current[path])) return current;
+      const next = { ...current };
+      for (const path of pending) delete next[path];
+      return next;
+    });
+    if (clearError) setError('');
     await Promise.all(
       pending.map(async (path) => {
         try {
           const content = await readProjectFile(project, path);
+          if (inFlight !== inFlightFiles.current) return;
           setFiles((current) =>
             current[path] ? current : { ...current, [path]: { original: content, draft: content ?? '' } },
           );
           if (path === 'tasks.ini') setTasks(parseProjectTasks(content ?? '').tasks);
         } catch (error) {
-          // A silent prefetch must not raise an alert for a file the user did not open.
-          if (reportError && selectedFileRef.current === path)
-            setError(errorText(t, error, 'workspace.failed'));
+          if (inFlight === inFlightFiles.current) {
+            setFileErrors((current) => ({ ...current, [path]: errorText(t, error, 'workspace.failed') }));
+          }
         } finally {
-          inFlightFiles.current.delete(path);
-          setLoadingFiles((current) => {
-            const next = new Set(current);
-            next.delete(path);
-            return next;
-          });
+          if (inFlight === inFlightFiles.current) {
+            inFlight.delete(path);
+            setLoadingFiles((current) => {
+              const next = new Set(current);
+              next.delete(path);
+              return next;
+            });
+          }
         }
       }),
     );
@@ -434,15 +447,15 @@ export function ProjectWorkspace({
     void loadFiles([file], true);
   }, [doc, file, editingFile, fileRetry]);
 
-  // All three engines live on one tab, so reading them together makes the first switch to
-  // Apache/Nginx/Caddy instant. Only the selected domain is prefetched; others stay on demand.
+  // Read the files offered by the configuration tabs in parallel with the selected file.
   // biome-ignore lint/correctness/useExhaustiveDependencies: prefetch only when the configs tab, domain or workspace changes
   useEffect(() => {
     if (!doc || advanced || tab !== 'configs') return;
-    void loadFiles(
-      ['nginx', 'apache', 'caddy'].map((name) => `${name}/${domain}.conf`),
-      false,
-    );
+    void loadFiles([
+      ...['nginx', 'apache', 'caddy'].map((name) => `${name}/${domain}.conf`),
+      ...phpFiles,
+      ...htaccessFiles,
+    ]);
   }, [doc, advanced, tab, domain]);
 
   const confirmDiscard = () => !dirty || askConfirm(t('workspace.discard'), t('common.confirmTitle'));
@@ -688,21 +701,28 @@ export function ProjectWorkspace({
       </Select>,
     );
   };
+  const fileTabs = (paths = [file], onSelect?: (path: string) => void) => (
+    <div className="tabs tabs-box tabs-sm workspace-file-tabs">
+      {paths.map((path) => (
+        <UITab
+          type="button"
+          key={path}
+          className={file === path ? 'tab-active' : ''}
+          aria-pressed={file === path}
+          disabled={locked}
+          onClick={onSelect && (() => onSelect(path))}
+        >
+          <FileCode2 size={15} aria-hidden="true" />
+          <bdi dir="ltr">{isRootFile(path) ? path : `.osp/${path}`}</bdi>
+        </UITab>
+      ))}
+    </div>
+  );
+  const envDraftAction = envExample && fileState?.original != null && !applicationFiles.includes(envFile);
   const codeEditor = (
     <section className="workspace-file-section">
-      <div className="workspace-file-head">
-        <div>
-          <FileCode2 size={15} />
-          <b>
-            {isPhpFile(file) || isHtaccess(file)
-              ? `${doc?.baseDir}\\${file.replace(/\//g, '\\')}`
-              : applicationFiles.includes(file)
-                ? file
-                : `.osp/${file}`}
-          </b>
-        </div>
-        <span>{projectFileLanguage(file)}</span>
-        {envExample && fileState?.original != null && !applicationFiles.includes(envFile) && (
+      {envDraftAction && (
+        <div className="workspace-file-head">
           <Button
             type="button"
             className="secondary-button"
@@ -712,8 +732,8 @@ export function ProjectWorkspace({
             <Plus size={15} />
             {t('workspace.createEnvFromExample')}
           </Button>
-        )}
-      </div>
+        </div>
+      )}
       {fileState ? (
         <ConfigEditor
           file={file}
@@ -729,19 +749,19 @@ export function ProjectWorkspace({
                 }
           }
         />
-      ) : loadingFiles.has(file) ? (
-        <div className="workspace-editor-placeholder" role="status" aria-busy="true">
-          {t('common.loading')}
-        </div>
       ) : (
-        <Button
-          type="button"
-          className="secondary-button"
-          disabled={locked}
-          onClick={() => setFileRetry((value) => value + 1)}
-        >
-          {t('workspace.reload')}
-        </Button>
+        <FileContentPlaceholder>
+          {fileError && (
+            <Button
+              type="button"
+              className="secondary-button"
+              disabled={locked}
+              onClick={() => setFileRetry((value) => value + 1)}
+            >
+              {t('workspace.reload')}
+            </Button>
+          )}
+        </FileContentPlaceholder>
       )}
       {fileState?.original === null && <p className="workspace-hint">{t('workspace.createFile')}</p>}
     </section>
@@ -834,9 +854,9 @@ export function ProjectWorkspace({
           </UITab>
         ))}
       </Tabs>
-      {error && (
+      {displayedError && (
         <Notice className="workspace-error" role="alert">
-          {error}
+          {displayedError}
         </Notice>
       )}
       <div
@@ -863,7 +883,7 @@ export function ProjectWorkspace({
                 <Select
                   aria-label={t('label.domain')}
                   value={domain}
-                  disabled={locked}
+                  disabled={locked || domains.length <= 1}
                   onChange={(event) => setDomain(event.target.value)}
                 >
                   {domains.map((item) => (
@@ -895,7 +915,7 @@ export function ProjectWorkspace({
       </div>
       <div hidden={tab === 'diagnostics' && !advanced}>
         {!doc ? (
-          <EmptyState className="empty-note" role="status">
+          <EmptyState className="empty-note workspace-load-state" role="status">
             {busy ? t('common.loading') : t('workspace.failed')}
             {!busy && (
               <Button type="button" className="secondary-button" onClick={() => void load()}>
@@ -912,7 +932,10 @@ export function ProjectWorkspace({
               className="workspace-tab-panel"
             >
               {advanced ? (
-                codeEditor
+                <>
+                  {fileTabs()}
+                  {codeEditor}
+                </>
               ) : (
                 <>
                   <SectionHeader className="workspace-section-head">
@@ -934,7 +957,7 @@ export function ProjectWorkspace({
                         <Select
                           aria-label={t('label.domain')}
                           value={domain}
-                          disabled={locked}
+                          disabled={locked || domains.length <= 1}
                           onChange={(event) => setDomain(event.target.value)}
                         >
                           {domains.map((item) => (
@@ -1441,6 +1464,7 @@ export function ProjectWorkspace({
                         {t('workspace.phpSettings')}
                       </Button>
                       <h3 className="workspace-selected-domain">{t('workspace.variables')}</h3>
+                      {fileTabs()}
                       {codeEditor}
                     </>
                   )}
@@ -1462,22 +1486,7 @@ export function ProjectWorkspace({
                   )}
                   {tab === 'application' && (
                     <>
-                      <div className="workspace-file-tabs">
-                        {applicationFiles.map((path) => (
-                          <Button
-                            selected={Boolean(selectedApplicationFile === path)}
-                            variant="ghost"
-                            type="button"
-                            className={selectedApplicationFile === path ? 'selected' : ''}
-                            aria-pressed={selectedApplicationFile === path}
-                            key={path}
-                            disabled={locked}
-                            onClick={() => setApplicationFile(path)}
-                          >
-                            {path}
-                          </Button>
-                        ))}
-                      </div>
+                      {fileTabs(applicationFiles, setApplicationFile)}
                       {codeEditor}
                     </>
                   )}
@@ -1505,42 +1514,13 @@ export function ProjectWorkspace({
                           </Button>
                         ))}
                       </div>
-                      {engine === 'apache' && htaccessFiles.length > 0 && (
-                        <div className="workspace-file-tabs">
-                          {[apacheConfig, ...htaccessFiles].map((path) => (
-                            <Button
-                              selected={selectedApacheFile === path}
-                              variant="ghost"
-                              type="button"
-                              className={selectedApacheFile === path ? 'selected' : ''}
-                              aria-pressed={selectedApacheFile === path}
-                              key={path}
-                              disabled={locked}
-                              onClick={() => setApacheFile(path)}
-                            >
-                              {path === apacheConfig ? `.osp/${path}` : path}
-                            </Button>
-                          ))}
-                        </div>
-                      )}
+                      {engine === 'apache'
+                        ? fileTabs([apacheConfig, ...htaccessFiles], setApacheFile)
+                        : engine === 'php'
+                          ? fileTabs(phpFiles.length ? phpFiles : [file], setPhpFile)
+                          : fileTabs()}
                       {engine === 'php' && (
                         <>
-                          <div className="workspace-file-tabs workspace-php-files">
-                            {phpFiles.map((path) => (
-                              <Button
-                                selected={Boolean(selectedPhpFile === path)}
-                                variant="ghost"
-                                type="button"
-                                key={path}
-                                disabled={locked}
-                                className={selectedPhpFile === path ? 'selected' : ''}
-                                aria-pressed={selectedPhpFile === path}
-                                onClick={() => setPhpFile(path)}
-                              >
-                                {path}
-                              </Button>
-                            ))}
-                          </div>
                           <p className="workspace-hint">
                             <PathText text={t('workspace.phpScope')} />
                           </p>
@@ -1569,7 +1549,7 @@ export function ProjectWorkspace({
                     </>
                   )}
                   {tab === 'tasks' &&
-                    (loadingFiles.has('tasks.ini') ? (
+                    (!files['tasks.ini'] && !fileError ? (
                       <EmptyState className="empty-note" role="status">
                         {t('common.loading')}
                       </EmptyState>
@@ -1582,10 +1562,7 @@ export function ProjectWorkspace({
                         }
                       >
                         <div className="workspace-file-head">
-                          <div>
-                            <FileCode2 size={15} />
-                            <b>.osp/tasks.ini</b>
-                          </div>
+                          {fileTabs()}
                           <Button
                             variant="ghost"
                             type="button"

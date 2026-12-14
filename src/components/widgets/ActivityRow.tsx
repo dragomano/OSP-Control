@@ -1,8 +1,6 @@
 import { AlertTriangle, Info, OctagonAlert } from 'lucide-react';
 import type { ActivityEntry } from '../shared';
-import { Badge } from '../ui';
 
-// Log event level → row icon and status labels.
 const ACTIVITY_ICONS: Record<ActivityEntry['level'], typeof Info> = {
   info: Info,
   warning: AlertTriangle,
@@ -24,22 +22,18 @@ export function ActivityRow({
 
   return (
     <div className="activity-row">
-      <div className={`activity-icon ${level !== 'info' ? level : ''}`} aria-hidden="true">
-        <Icon size={15} />
-      </div>
-      <div className="activity-copy">
-        <b>{title}</b>
-        <span>{meta}</span>
-      </div>
-      <Badge
-        tone={level}
-        className={`activity-status ${level !== 'info' ? level : ''}`}
+      <div
+        className={`activity-icon tooltip tooltip-top tooltip-start ${level}`}
         role="img"
         aria-label={status}
-        title={status}
+        data-tip={status}
       >
-        <Icon size={13} />
-      </Badge>
+        <Icon size={15} aria-hidden="true" />
+      </div>
+      <div className="activity-copy">
+        <b>{title || status}</b>
+        <span>{meta}</span>
+      </div>
     </div>
   );
 }

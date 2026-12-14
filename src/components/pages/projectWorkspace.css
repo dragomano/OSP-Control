@@ -203,21 +203,17 @@
   align-items: center;
   min-width: 0;
 }
+.workspace-file-head > .workspace-file-tabs {
+  margin-bottom: 0;
+}
 .workspace-file-head b {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-/* Keep the editor's footprint while a file is read: switching to a file that is not cached
-   yet must not collapse the panel or move the content and footer underneath it. */
-.workspace-editor-placeholder {
-  display: grid;
-  place-items: center;
-  min-height: 382px; /* .project-code-editor: a 380px textarea plus 1px borders */
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--bg);
-  color: var(--muted);
-  font-size: 11px;
+.workspace-load-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .workspace-footer {
   display: flex;
@@ -256,8 +252,6 @@
   margin-top: 2px;
   color: var(--accent);
 }
-/* The scope hint ends without a bottom margin, and the editor's file head has
-   no top one, so the hint text and the path line read as a single paragraph. */
 .workspace-hint + .workspace-file-section {
   margin-top: 6px;
 }
@@ -303,4 +297,10 @@
   overflow: auto;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+/* Unlayered field colors cover DaisyUI's disabled look. */
+.workspace-domain-select select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  color: var(--muted);
 }

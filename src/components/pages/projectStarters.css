@@ -158,7 +158,6 @@ button.starter-card:hover:not(:disabled) {
   color: var(--text);
   font: inherit;
   font-size: 12px;
-  resize: vertical;
 }
 
 .workspace-setting .starter-textarea:focus {
