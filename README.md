@@ -21,6 +21,7 @@ The application requires Windows, OSPanel 6 and the [Microsoft Edge WebView2 Run
 ## Features
 
 - **Overview and modules:** monitor the environment, start, stop and restart modules, manage profiles, update supported modules and remove modules with backups.
+- **PHP settings and extensions** open when you click the profile name next to a PHP version under **Modules**. Edit limits, diagnostics and extension switches for the selected profile, then review the shared draft in the **php.ini editor**. Choose **Open** to view the saved `settings.ini` or `templates/php.ini` in the default Windows app. Saving backs up the profile. Applying it restarts OSPanel after confirmation.
 - **Projects:** search, filter and tag projects; create them from editable templates; manage domains, modules, environment variables, menus and scheduled tasks. Project diagnostics help identify configuration and connectivity problems.
 - **Starters:** prepare PHP, Laravel, Symfony, Yii 3, WordPress, Joomla, SMF, Flarum, 1C-Bitrix, Node.js and VitePress projects. Supported starters offer guided installation and database configuration. VitePress sites have a live preview and build into `public/` from the project overview.
 - **Mail** displays messages captured by Mailpit or smtp4dev. OSP Control labels PHP `mail()` messages automatically when they match a single entry in `mail.log`. For direct SMTP, include a header such as `X-OSP-Project: shop.test` with the project's domain.

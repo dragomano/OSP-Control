@@ -114,6 +114,24 @@ describe('Module connection', () => {
 });
 
 describe('Services async actions', () => {
+  it('opens PHP settings from the profile name without duplicating the action in the menu', () => {
+    const onProfiles = vi.fn();
+    const php: Service = {
+      ...service,
+      name: 'PHP-8.4',
+      kind: 'runtime',
+      status: 'stopped',
+      profile: 'default',
+    };
+    renderServices({ services: [php], onProfiles, panelOnline: false });
+    fireEvent.click(
+      screen.getByRole('button', { name: t('profiles.open', { name: php.name, profile: 'default' }) }),
+    );
+    expect(onProfiles).toHaveBeenCalledWith(php);
+    fireEvent.click(screen.getByRole('button', { name: t('common.actions') }));
+    expect(screen.queryByRole('menuitem', { name: /settings and extensions/i })).not.toBeInTheDocument();
+  });
+
   it('places PHP components immediately after the restart separator', () => {
     const onComponents = vi.fn();
     renderServices({ services: [{ ...service, name: 'PHP-8.5', kind: 'runtime' }], onComponents });

@@ -203,9 +203,7 @@ pub fn open_file(path: String, custom_path: Option<String>) -> Result<(), Comman
     if !within_installation(&canonical, custom_path.as_deref()) {
         return Err(CommandError::new("err.fileOutsideRoot"));
     }
-    // Launch the original path (without the \\?\ prefix) with the default app.
-    Command::new("cmd").args(["/C", "start", "", &path]).spawn().map_err(spawn_failed)?;
-    Ok(())
+    open_document(&canonical)
 }
 
 #[tauri::command]

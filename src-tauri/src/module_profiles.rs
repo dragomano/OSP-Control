@@ -42,6 +42,8 @@ pub(crate) struct ProfileFile {
 pub(crate) struct ProfileDocument {
     files: Vec<ProfileFile>,
     path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    php_extensions: Option<Vec<String>>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -256,6 +258,28 @@ fn text(path: &Path) -> Result<String, CommandError> {
     }
     Ok(text)
 }
+// The profile controls loading, but DLLs are shared by every profile of a PHP module.
+// Never execute PHP or load a DLL to populate the editor.
+fn php_extensions(root: &Path, module: &str) -> Result<Vec<String>, CommandError> {
+    let dir = child(&child(&child(root, "modules")?, module)?, "ext")?;
+    let mut names = Vec::new();
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        let file = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        let Some(name) = file.strip_prefix("php_").and_then(|s| s.strip_suffix(".dll")) else {
+            continue;
+        };
+        if valid_name(name) && entry.file_type()?.is_file() {
+            let path = child(&dir, &entry.file_name().to_string_lossy())?;
+            if path.is_file() && path.starts_with(root) {
+                names.push(name.to_owned());
+            }
+        }
+    }
+    names.sort_unstable();
+    names.dedup();
+    Ok(names)
+}
 fn document(root: &Path, module: &str, profile: &str) -> Result<ProfileDocument, CommandError> {
     fn walk(dir: &Path, prefix: &str, out: &mut Vec<ProfileFile>) -> Result<(), CommandError> {
         for entry in fs::read_dir(dir)? {
@@ -278,7 +302,15 @@ fn document(root: &Path, module: &str, profile: &str) -> Result<ProfileDocument,
         walk(&child(&dir, "templates")?, "templates", &mut files)?;
     }
     files.sort_by_key(|f| (f.name != "settings.ini", f.name.to_lowercase()));
-    Ok(ProfileDocument { files, path: external_path(&dir).to_string_lossy().into_owned() })
+    let php_extensions = if crate::php_releases::branch(module).is_some()
+        && files.iter().any(|f| f.name.eq_ignore_ascii_case("templates/php.ini"))
+    {
+        // A missing or inaccessible ext directory must not prevent editing profile files.
+        php_extensions(root, module).ok()
+    } else {
+        None
+    };
+    Ok(ProfileDocument { files, path: external_path(&dir).to_string_lossy().into_owned(), php_extensions })
 }
 fn snapshot(root: &Path, module: &str, profile: &str) -> Result<PathBuf, CommandError> {
     let dir = profile_dir(root, module, profile)?;
@@ -306,9 +338,9 @@ fn save(
         return Err(CommandError::new("err.profileConflict"));
     }
     let backup = snapshot(root, module, profile)?;
-    let mut next = content.replace("\r\n", "\n");
+    let mut next = content.to_owned();
     if original.contains("\r\n") && !original.replace("\r\n", "").contains('\n') {
-        next = next.replace('\n', "\r\n");
+        next = next.replace("\r\n", "\n").replace('\n', "\r\n");
     }
     if original.starts_with('\u{feff}') && !next.starts_with('\u{feff}') {
         next.insert(0, '\u{feff}');
@@ -718,6 +750,30 @@ mod tests {
             "err.profileConflict"
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), "external edit");
+    }
+    #[test]
+    fn php_profiles_list_only_local_extension_dlls_and_save_the_selected_template() {
+        let f = Fixture::new();
+        let dir = f.0.join("config/PHP-8.4/dev");
+        let ext = f.0.join("modules/PHP-8.4/ext");
+        fs::create_dir_all(dir.join("templates")).unwrap();
+        fs::write(dir.join("settings.ini"), "[main]").unwrap();
+        let file = "templates/php.ini";
+        let original = "\u{feff}[PHP]\r\n; extension = redis\r\n; mixed line endings\n";
+        fs::write(dir.join(file), original).unwrap();
+        assert!(document(&f.0, "PHP-8.4", "dev").unwrap().php_extensions.is_none());
+        fs::create_dir_all(ext.join("php_dir.dll")).unwrap();
+        for name in ["php_redis.dll", "PHP_CURL.DLL", "lib.dll", "php_file.dll.bak", "php_bad name.dll"] {
+            fs::write(ext.join(name), "").unwrap();
+        }
+        let doc = document(&f.0, "PHP-8.4", "dev").unwrap();
+        assert_eq!(doc.php_extensions.unwrap(), ["curl", "redis"]);
+        assert!(document(&f.0, "Example", "default").unwrap().php_extensions.is_none());
+        let next = original.replace("; ", "");
+        let saved = save(&f.0, "PHP-8.4", "dev", file, original, &next).unwrap();
+        assert_eq!(text(&dir.join(file)).unwrap(), next);
+        assert_eq!(text(&Path::new(&saved.backup_path).join(file)).unwrap(), original);
+        assert!(save(&f.0, "PHP-8.4", "dev", file, original, original).is_err());
     }
     #[test]
     fn editing_cannot_reach_module_ini_factory_files_or_other_profiles() {

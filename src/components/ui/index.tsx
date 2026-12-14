@@ -55,6 +55,7 @@ const tones = {
 };
 const variants = {
   primary: 'btn-primary',
+  primarySoft: 'btn-primary btn-soft',
   danger: 'btn-error',
   dangerOutline: 'btn-error btn-outline',
   secondary: '',

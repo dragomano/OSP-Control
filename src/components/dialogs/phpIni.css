@@ -1,0 +1,341 @@
+.modal-window.php-profile {
+  width: min(1000px, 100%);
+  height: min(760px, calc(100dvh - 40px));
+  padding: 0;
+}
+.php-profile .profiles-head {
+  padding-block: 16px;
+}
+.php-profile .modal-hint {
+  font-family: var(--font-code);
+  overflow-wrap: anywhere;
+}
+.php-profile .profiles-layout {
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+}
+.php-profile .profiles-sidebar {
+  overflow: auto;
+}
+.php-profile .profiles-content {
+  gap: 10px;
+  padding-block: 14px 10px;
+  overflow: auto;
+}
+.php-profile .profiles-feedback {
+  container: php-feedback / inline-size;
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-height: 18px;
+}
+.php-profile .profiles-feedback .profiles-note {
+  font-size: 10px;
+  line-height: 1.4;
+}
+.php-profile .profiles-backup {
+  align-self: center;
+  margin-inline-start: auto;
+  padding: 2px 0;
+  line-height: 14px;
+  white-space: normal;
+}
+@container php-feedback (max-width: 740px) {
+  .php-profile .profiles-backup {
+    padding-inline: 5px;
+  }
+  .php-profile .profiles-backup span {
+    display: none;
+  }
+}
+.php-profile .profiles-editor-actions {
+  margin-inline-start: 0;
+}
+.php-profile .php-profile-file {
+  margin-inline-start: auto;
+  width: auto;
+  max-width: min(62%, 290px);
+  font: 11px var(--font-code);
+}
+.php-profile .profiles-foot .modal-path {
+  max-width: 480px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.php-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 210px;
+  gap: 12px;
+  font-size: 12px;
+}
+.php-editor .profiles-code {
+  flex: 1;
+  min-height: 155px;
+}
+.php-editor .profiles-code textarea {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  min-height: 0;
+  resize: none;
+}
+.php-scroll {
+  flex: 1;
+  min-height: 96px;
+  overflow: auto;
+  padding: 3px;
+  overscroll-behavior: contain;
+}
+.php-views,
+.php-filter-options,
+.php-field-label,
+.php-row,
+.php-settings h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.php-views {
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.php-views .ui-button {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+  border: none;
+  padding: 0 10px;
+  gap: 7px;
+  height: 38px;
+  border-radius: 5px 5px 0 0;
+  border-bottom: 2px solid transparent;
+}
+.php-views .ui-button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.php-views .ui-button span {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--panel2);
+}
+.php-settings h4 {
+  margin: 4px 0 12px;
+  font-size: 13px;
+}
+.php-settings h4 svg {
+  color: var(--accent);
+}
+.php-limits,
+.php-options,
+.php-rows {
+  display: grid;
+  gap: 12px 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.php-limits {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.php-options {
+  margin: 12px 0 20px;
+}
+.php-field-label {
+  justify-content: space-between;
+  margin-bottom: 5px;
+  min-height: 20px;
+  color: var(--muted);
+}
+.php-field-label label {
+  font-weight: 500;
+}
+.php-field :is(.ui-input, .ui-select),
+.php-profile .php-profile-file {
+  height: 34px;
+  padding-inline-start: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel2);
+  color: var(--text);
+}
+.php-field :is(.ui-input, .ui-select) {
+  width: 100%;
+  min-width: 0;
+  font: 12px var(--font-code);
+}
+/* Keep the full-width native picker behind the editable value, leaving its arrow exposed. */
+.php-size-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px;
+}
+.php-size-control .ui-select {
+  grid-area: 1 / 1 / 2 / -1;
+}
+.php-size-control input.ui-input {
+  grid-area: 1 / 1;
+  z-index: 1;
+  border: none;
+  background: transparent;
+}
+.php-size-control option {
+  color: var(--text);
+  background: var(--panel);
+}
+.php-size-control option[hidden] {
+  display: none;
+}
+.php-field[data-changed="true"] :is(input, select) {
+  border-color: var(--accent);
+}
+.php-field input[aria-invalid="true"],
+.php-size-control input[aria-invalid="true"] + .ui-select {
+  border-color: var(--color-error);
+}
+.php-editor .php-error {
+  display: block;
+  color: var(--ui-error-ink, var(--color-error));
+  font-size: 11px;
+  margin-top: 5px;
+}
+.php-rows {
+  gap: 0 20px;
+}
+.php-row {
+  border-bottom: 1px solid var(--line);
+  padding: 9px 4px;
+  min-height: 56px;
+}
+.php-row > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.php-row strong {
+  font-weight: 550;
+}
+.php-row small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+  font-size: 11px;
+}
+.php-settings .php-row small bdi,
+.php-extensions strong {
+  font-family: var(--font-code);
+}
+.php-row[data-changed="true"] strong {
+  color: var(--accent);
+}
+.php-extensions small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.php-zend {
+  margin-inline-start: 7px;
+  font-size: 10px;
+  color: var(--accent);
+}
+.php-editor .php-undo {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  color: var(--accent);
+}
+.php-row .large-toggle {
+  flex-shrink: 0;
+}
+.toolbar.php-filters {
+  align-items: center;
+  margin-bottom: 0;
+}
+.php-filter-options {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.php-filters .php-filter-options .filter-button {
+  gap: 6px;
+  padding: 0 9px;
+  font-size: 11px;
+  line-height: 18px;
+}
+.php-filter-options .filter-button span {
+  min-width: 18px;
+  padding-inline: 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+@media (max-width: 850px) {
+  .php-limits {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .php-profile .profiles-layout {
+    grid-template-columns: 145px minmax(0, 1fr);
+  }
+}
+@media (max-width: 730px) {
+  .php-profile .profiles-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .php-profile .profiles-sidebar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-inline-end: none;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: nowrap;
+  }
+  .php-profile .profiles-list-label {
+    display: none;
+  }
+  .php-profile .profiles-sidebar button {
+    flex: none;
+    width: auto;
+    margin: 0;
+    white-space: nowrap;
+  }
+  .php-profile .profiles-item {
+    display: flex;
+    padding-block: 7px;
+  }
+  .php-profile .profiles-foot {
+    padding: 10px 16px;
+  }
+  .php-profile .profiles-foot .modal-path {
+    flex: 1 1 200px;
+  }
+  .php-profile .profiles-foot .row-actions {
+    margin-inline-start: auto;
+  }
+}
+@media (max-width: 565px) {
+  .php-limits,
+  .php-options,
+  .php-rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .php-profile .profiles-content {
+    padding: 10px;
+  }
+  .php-views .ui-button {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+  .php-views .ui-button svg {
+    display: none;
+  }
+  .php-profile .profiles-foot .modal-path {
+    font-size: 10px;
+  }
+}

@@ -7,7 +7,7 @@ export type ModuleProfiles = {
   factoryData: boolean;
 };
 export type ProfileFile = { name: string; sizeBytes: number };
-export type ProfileDocument = { files: ProfileFile[]; path: string };
+export type ProfileDocument = { files: ProfileFile[]; path: string; phpExtensions?: string[] };
 export type ProfileSave = { content: string; backupPath: string };
 
 export function validProfileName(name: string): boolean {
