@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use crate::backups::{BackupEntry, BackupKind, backup_target, backups_at, parse_backup_id};
+use crate::backups::{BackupEntry, BackupKind, backup_target, backups_at, parse_backup_id, publish_backup};
 use crate::error::{CommandError, command_failed, spawn_failed};
 use crate::panel_api::{api_json, dat_field, dat_string_value, profile_port};
 use crate::paths::{external_path, hidden_command, is_valid_module_name, resolve_installation, unix_now};
@@ -131,9 +131,9 @@ fn make_db_dump(
     root: &Path,
     backups: &Path,
     module: &str,
-    id: &str,
+    automatic: bool,
     address: SocketAddr,
-) -> Result<u64, CommandError> {
+) -> Result<BackupEntry, CommandError> {
     let engine =
         db_engine(module).ok_or_else(|| CommandError::new("err.dumpUnsupported").with("module", module))?;
     let tool = match engine {
@@ -141,8 +141,6 @@ fn make_db_dump(
         DbEngine::Postgres => "pg_dumpall.exe",
     };
     let mut command = sql_command(root, module, tool, address)?;
-    let out = backups.join(format!("{}.sql", id));
-    let output_file = fs::File::create(&out)?;
     match engine {
         DbEngine::Mysql => {
             command.args([
@@ -162,17 +160,41 @@ fn make_db_dump(
         }
     }
 
-    let output = command
-        .stdout(Stdio::from(output_file))
-        .stderr(Stdio::piped())
-        .spawn()
-        .and_then(|child| child.wait_with_output())
-        .map_err(spawn_failed)?;
-    if !output.status.success() {
-        let _ = fs::remove_file(&out);
-        return Err(command_failed("err.dumpFailed", &output));
-    }
-    Ok(fs::metadata(&out).map(|meta| meta.len()).unwrap_or(0))
+    save_sql_dump(backups, module, automatic, unix_now(), move |file| {
+        let output = command
+            .stdout(Stdio::from(file))
+            .stderr(Stdio::piped())
+            .spawn()
+            .and_then(|child| child.wait_with_output())
+            .map_err(spawn_failed)?;
+        if !output.status.success() {
+            return Err(command_failed("err.dumpFailed", &output));
+        }
+        Ok(())
+    })
+}
+
+fn save_sql_dump(
+    backups: &Path,
+    module: &str,
+    automatic: bool,
+    created_at: u64,
+    write: impl FnOnce(fs::File) -> Result<(), CommandError>,
+) -> Result<BackupEntry, CommandError> {
+    let (file, temporary) = tempfile::NamedTempFile::new_in(backups)?.into_parts();
+    write(file)?;
+    let size_bytes = fs::metadata(&temporary)?.len();
+    let suffix = if automatic { "-auto-db" } else { "-db" };
+    let id = publish_backup(backups, temporary, created_at, &format!("{suffix}-{module}"), "sql")?;
+    Ok(BackupEntry {
+        id,
+        created_at,
+        size_bytes,
+        files: 1,
+        kind: BackupKind::Db(module.into()).as_str().into(),
+        subject: Some(module.into()),
+        profile: None,
+    })
 }
 
 #[tauri::command]
@@ -202,18 +224,7 @@ pub(crate) fn create_backup(
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
     let target = running_target(&root, &module)?;
     let backups = backups_at(&root)?;
-    let secs = unix_now();
-    let id = format!("backup-{}-db-{}", secs, module);
-    let size_bytes = make_db_dump(&root, &backups, &module, &id, target.address)?;
-    Ok(BackupEntry {
-        id,
-        created_at: secs,
-        size_bytes,
-        files: 1,
-        kind: BackupKind::Db(module.clone()).as_str().into(),
-        subject: Some(module),
-        profile: None,
-    })
+    make_db_dump(&root, &backups, &module, false, target.address)
 }
 
 #[tauri::command]
@@ -239,28 +250,27 @@ pub(crate) fn restore_backup(id: String, custom_path: Option<String>) -> Result<
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
     let backups = backups_at(&root)?;
     let dump = backup_target(backups.join(format!("{id}.sql")), &backups, &id)?;
-    let safety_id = format!("backup-{}-auto-db-{}", unix_now(), module);
     restore_checked(
         &module,
         || running_target(&root, &module),
-        |address| make_db_dump(&root, &backups, &module, &safety_id, address),
-        |address| import_sql(&root, &module, engine, &dump, address, &safety_id),
+        |address| make_db_dump(&root, &backups, &module, true, address).map(|backup| backup.id),
+        |address, safety_id| import_sql(&root, &module, engine, &dump, address, safety_id),
     )
 }
 
 fn restore_checked(
     module: &str,
     mut resolve: impl FnMut() -> Result<DbTarget, CommandError>,
-    save: impl FnOnce(SocketAddr) -> Result<u64, CommandError>,
-    import: impl FnOnce(SocketAddr) -> Result<(), CommandError>,
+    save: impl FnOnce(SocketAddr) -> Result<String, CommandError>,
+    import: impl FnOnce(SocketAddr, &str) -> Result<(), CommandError>,
 ) -> Result<(), CommandError> {
     let target = resolve()?;
-    save(target.address)?;
+    let safety_id = save(target.address)?;
     // Dumping all databases can take minutes. Never follow a profile switch into the import.
     if !resolve().is_ok_and(|current| current == target) {
         return Err(CommandError::new("err.dbTargetChanged").with("module", module));
     }
-    import(target.address)
+    import(target.address, &safety_id)
 }
 
 fn import_sql(
@@ -357,6 +367,43 @@ mod tests {
     }
 
     #[test]
+    fn same_second_sql_dumps_keep_each_version_and_clean_up_only_the_failed_attempt() {
+        use std::io::Write;
+
+        let root = tempfile::tempdir().unwrap();
+        crate::paths::write_test_cli(root.path());
+        let custom = Some(root.path().to_string_lossy().into_owned());
+        let backups = crate::backups::backups_root(custom.as_deref()).unwrap();
+        for automatic in [false, true] {
+            let dump = |sql: &[u8], fail: bool| {
+                save_sql_dump(&backups, "PostgreSQL-17", automatic, 1700000000, |mut file| {
+                    file.write_all(sql)?;
+                    if fail {
+                        return Err(CommandError::new("err.dumpFailed"));
+                    }
+                    Ok(())
+                })
+            };
+            let first = dump(b"SELECT 1;", false).unwrap();
+            let second = dump(b"SELECT 2;", false).unwrap();
+            assert_ne!(first.id, second.id);
+            assert_eq!(first.created_at, second.created_at);
+            assert_eq!(dump(b"partial", true).unwrap_err().code, "err.dumpFailed");
+            for (entry, content) in [(&first, "SELECT 1;"), (&second, "SELECT 2;")] {
+                let (_, auto, kind) = parse_backup_id(&entry.id).unwrap();
+                assert_eq!(auto, automatic);
+                assert_eq!(kind, BackupKind::Db("PostgreSQL-17".into()));
+                assert_eq!(fs::read_to_string(backups.join(format!("{}.sql", entry.id))).unwrap(), content);
+            }
+            assert_eq!(crate::backups::list_backups(custom.clone()).unwrap().len(), 2);
+            crate::backups::delete_backup(second.id, custom.clone()).unwrap();
+            assert_eq!(crate::backups::list_backups(custom.clone()).unwrap()[0].id, first.id);
+            crate::backups::delete_backup(first.id, custom.clone()).unwrap();
+            assert_eq!(fs::read_dir(&backups).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
     fn restore_never_imports_after_a_profile_address_port_or_state_change() {
         let target = |profile: &str, address: &str| {
             Ok(DbTarget { profile: profile.into(), address: address.parse().unwrap() })
@@ -376,9 +423,9 @@ mod tests {
                 |address| {
                     assert_eq!(address, "127.0.1.30:4306".parse().unwrap());
                     saved = true;
-                    Ok(100)
+                    Ok("backup-1700000000-auto-db-MySQL-8.4".into())
                 },
-                |_| panic!("import after target change"),
+                |_, _| panic!("import after target change"),
             );
             assert!(saved);
             assert_eq!(result.unwrap_err().code, "err.dbTargetChanged");
@@ -397,7 +444,7 @@ mod tests {
             module,
             resolve,
             |_| panic!("dump with no configuration"),
-            |_| panic!("import with no configuration"),
+            |_, _| panic!("import with no configuration"),
         );
         assert_eq!(failure.unwrap_err().code, "err.dbEndpoint");
         fs::write(&config, "listen_addresses='127.0.1.49'\nport=5544").unwrap();
@@ -405,7 +452,7 @@ mod tests {
             module,
             resolve,
             |_| Err(CommandError::new("err.dumpFailed")),
-            |_| panic!("import after failed safety backup"),
+            |_, _| panic!("import after failed safety backup"),
         );
         assert_eq!(failed_dump.unwrap_err().code, "err.dumpFailed");
         let expected = "127.0.1.49:5544".parse().unwrap();
@@ -415,10 +462,11 @@ mod tests {
             resolve,
             |address| {
                 assert_eq!(address, expected);
-                Ok(100)
+                Ok("backup-1700000001-auto-db-PostgreSQL-17".into())
             },
-            |address| {
+            |address, safety_id| {
                 assert_eq!(address, expected);
+                assert_eq!(safety_id, "backup-1700000001-auto-db-PostgreSQL-17");
                 imported = true;
                 Ok(())
             },
@@ -430,9 +478,9 @@ mod tests {
             resolve,
             |_| {
                 fs::remove_file(&config).unwrap();
-                Ok(100)
+                Ok("backup-1700000002-auto-db-PostgreSQL-17".into())
             },
-            |_| panic!("import without rechecking the server configuration"),
+            |_, _| panic!("import without rechecking the server configuration"),
         );
         assert_eq!(failure.unwrap_err().code, "err.dbTargetChanged");
     }

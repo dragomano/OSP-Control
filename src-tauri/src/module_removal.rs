@@ -4,14 +4,13 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    backups::{BackupKind, parse_backup_id, zip_add_dir, zip_error},
+    backups::{BackupKind, BackupStage, parse_backup_id, publish_backup, zip_add_dir, zip_error},
     error::CommandError,
     module_updates, panel_api,
     paths::{external_path, is_valid_module_name, unix_now},
@@ -79,28 +78,7 @@ fn ensure_stopped(root: &Path, name: &str, module: &Path) -> Result<(), CommandE
     Ok(())
 }
 
-struct Stage {
-    path: PathBuf,
-    preserve: bool,
-}
-
-impl Stage {
-    fn new(backups: &Path) -> Result<Self, CommandError> {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-        let name = format!(".module-removal-{}-{nonce}", std::process::id());
-        fs::create_dir(backups.join(&name))?;
-        Ok(Self { path: files::child_dir(backups, &name)?, preserve: false })
-    }
-}
-
-impl Drop for Stage {
-    fn drop(&mut self) {
-        // A failed rollback leaves the original trees in this directory.
-        if !self.preserve {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
-}
+const STAGE_PREFIX: &str = ".module-removal-";
 
 fn rename_absent(from: &Path, to: &Path) -> Result<(), CommandError> {
     if exists(to)? {
@@ -114,7 +92,7 @@ fn rename_absent(from: &Path, to: &Path) -> Result<(), CommandError> {
 
 fn move_parts(
     moves: &[(PathBuf, PathBuf)],
-    stage: &mut Stage,
+    stage: &mut BackupStage,
     verify: impl FnOnce() -> Result<(), CommandError>,
 ) -> Result<(), CommandError> {
     let mut completed = 0;
@@ -131,7 +109,7 @@ fn move_parts(
             rollback_failed |= rename_absent(to, from).is_err();
         }
         if rollback_failed {
-            stage.preserve = true;
+            stage.preserve();
             return Err(CommandError::new("err.moduleRemovalRollback")
                 .with("path", external_path(&stage.path).to_string_lossy()));
         }
@@ -184,10 +162,9 @@ fn remove(
     let module = &parts[0].1;
     check(module)?;
     let backups = ensure_parent(root, "backups")?;
-    let mut stage = Stage::new(&backups)?;
+    let mut stage = BackupStage::new(&backups, STAGE_PREFIX)?;
     let original = parts.iter().map(|(_, path)| files::manifest(path)).collect::<Result<Vec<_>, _>>()?;
-    let temporary = stage.path.join("backup.zip");
-    let output = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+    let (output, temporary) = tempfile::NamedTempFile::new_in(&stage.path)?.into_parts();
     let mut writer = zip::ZipWriter::new(output);
     for (part, source) in &parts {
         let prefix = format!("{name}/{part}/");
@@ -198,15 +175,7 @@ fn remove(
     verify_archive(&temporary, name, &parts, &original)?;
 
     check(module)?;
-    let mut timestamp = unix_now();
-    let archive = loop {
-        let path = backups.join(format!("backup-{timestamp}-module-{name}.zip"));
-        if !exists(&path)? {
-            break path;
-        }
-        timestamp += 1;
-    };
-    rename_absent(&temporary, &archive)?;
+    publish_backup(&backups, temporary, unix_now(), &format!("-module-{name}"), "zip")?;
 
     let moves: Vec<_> = parts.into_iter().map(|(part, path)| (path, stage.path.join(part))).collect();
     move_parts(&moves, &mut stage, || {
@@ -244,7 +213,7 @@ fn restore(root: &Path, id: &str) -> Result<(), CommandError> {
         return Err(CommandError::new("err.moduleRestoreConflict")
             .with("path", external_path(&installed).to_string_lossy()));
     }
-    let mut stage = Stage::new(&backups)?;
+    let mut stage = BackupStage::new(&backups, STAGE_PREFIX)?;
     let unpacked = stage.path.join("unpacked");
     files::extract_selected(&archive, &unpacked, usize::MAX, u64::MAX, |path| path.starts_with(&name))?;
     let module = files::child_dir(&unpacked, &name)?;
@@ -328,8 +297,8 @@ pub async fn restore_module(id: String, custom_path: Option<String>) -> Result<(
 mod tests {
     use super::*;
 
-    fn installation() -> Stage {
-        let fixture = Stage::new(&fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap();
+    fn installation() -> BackupStage {
+        let fixture = BackupStage::new(&std::env::temp_dir(), STAGE_PREFIX).unwrap();
         for relative in
             ["modules/Example/ospanel_data", "config/Example/default", "data/Example/default/empty"]
         {

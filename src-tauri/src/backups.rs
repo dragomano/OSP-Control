@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use tempfile::{NamedTempFile, TempPath};
 
 use crate::error::CommandError;
 use crate::paths::{
@@ -59,6 +60,54 @@ pub fn open_backups_folder(custom_path: Option<String>) -> Result<(), CommandErr
 // (projects), and backup-<unix>-module-<module>.zip (whole modules).
 // The -auto suffix marks an automatic copy made before a restore.
 // Legacy directory backups backup-<unix>/config/ are still supported (readable).
+
+// Profile and module restores may need to keep the original trees after a failed rollback.
+pub(crate) struct BackupStage {
+    pub(crate) path: PathBuf,
+    directory: tempfile::TempDir,
+}
+
+impl BackupStage {
+    pub(crate) fn new(backups: &Path, prefix: &str) -> Result<Self, CommandError> {
+        let directory = tempfile::Builder::new().prefix(prefix).tempdir_in(backups)?;
+        let name = directory
+            .path()
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| CommandError::new("err.accessDenied"))?;
+        let path = crate::update_files::child_dir(backups, name)?;
+        Ok(Self { path, directory })
+    }
+
+    pub(crate) fn preserve(&mut self) {
+        self.directory.disable_cleanup(true);
+    }
+}
+
+// Keep the existing numeric IDs. Only the filename advances on a collision,
+// never the creation time shown in the backup list.
+pub(crate) fn publish_backup(
+    backups: &Path,
+    mut temporary: TempPath,
+    created_at: u64,
+    suffix: &str,
+    extension: &str,
+) -> Result<String, CommandError> {
+    for number in created_at..=u64::MAX {
+        let id = format!("backup-{number}{suffix}");
+        // An archive with the same ID would hide a legacy directory during restore.
+        if backups.join(&id).try_exists()? {
+            continue;
+        }
+        // Another writer may finish at the same time. Never replace its file.
+        match temporary.persist_noclobber(backups.join(format!("{id}.{extension}"))) {
+            Ok(()) => return Ok(id),
+            Err(err) if err.error.kind() == std::io::ErrorKind::AlreadyExists => temporary = err.path,
+            Err(err) => return Err(err.error.into()),
+        }
+    }
+    Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists).into())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum BackupKind {
@@ -203,14 +252,39 @@ pub(crate) fn zip_error(error: zip::result::ZipError) -> CommandError {
 
 // Packing a directory into a zip: all entries live under top/ (on restore the first
 // path component is checked against that name). Returns (size, files).
-fn zip_dir(src: &Path, top: &str, out: &Path, skip: &[&str]) -> Result<(u64, u64), CommandError> {
-    let file = fs::File::create(out)?;
+fn zip_dir(src: &Path, top: &str, file: fs::File, skip: &[&str]) -> Result<(u64, u64), CommandError> {
     let mut writer = zip::ZipWriter::new(file);
     let excluded_folders: Vec<String> = skip.iter().map(|path| path.to_lowercase()).collect();
     let files = zip_add_dir(&mut writer, src, top, &excluded_folders, 0)?;
-    writer.finish().map_err(zip_error)?;
-    let size_bytes = fs::metadata(out).map(|meta| meta.len()).unwrap_or(0);
+    let size_bytes = writer.finish().map_err(zip_error)?.metadata()?.len();
     Ok((size_bytes, files))
+}
+
+fn archive_directory(
+    src: &Path,
+    backups: &Path,
+    project: Option<&str>,
+    automatic: bool,
+    created_at: u64,
+    skip: &[&str],
+) -> Result<BackupEntry, CommandError> {
+    let (file, temporary) = NamedTempFile::new_in(backups)?.into_parts();
+    let (size_bytes, files) = zip_dir(src, project.unwrap_or("config"), file, skip)?;
+    let auto = if automatic { "-auto" } else { "" };
+    let (kind, suffix) = match project {
+        Some(domain) => (BackupKind::Project(domain.into()), format!("{auto}-proj-{domain}")),
+        None => (BackupKind::Config, auto.to_string()),
+    };
+    let id = publish_backup(backups, temporary, created_at, &suffix, "zip")?;
+    Ok(BackupEntry {
+        id,
+        created_at,
+        size_bytes,
+        files,
+        kind: kind.as_str().into(),
+        subject: kind.subject(),
+        profile: None,
+    })
 }
 
 pub(crate) fn zip_add_dir(
@@ -421,19 +495,7 @@ pub fn create_backup(custom_path: Option<String>) -> Result<BackupEntry, Command
     }
 
     let backups = backups_root(custom_path.as_deref())?;
-    let secs = unix_now();
-    let id = format!("backup-{}", secs);
-    let (size_bytes, files) = zip_dir(&config, "config", &backups.join(format!("{}.zip", id)), &[])?;
-
-    Ok(BackupEntry {
-        id,
-        created_at: secs,
-        size_bytes,
-        files,
-        kind: BackupKind::Config.as_str().into(),
-        subject: None,
-        profile: None,
-    })
+    archive_directory(&config, &backups, None, false, unix_now(), &[])
 }
 
 // Automatic copy of the current configs before a restore — now also an archive.
@@ -442,8 +504,7 @@ fn safety_backup_config(root: &Path, backups: &Path) -> Result<(), CommandError>
     if !config.is_dir() {
         return Ok(());
     }
-    let id = format!("backup-{}-auto", unix_now());
-    zip_dir(&config, "config", &backups.join(format!("{}.zip", id)), &[])?;
+    archive_directory(&config, backups, None, true, unix_now(), &[])?;
     Ok(())
 }
 
@@ -554,18 +615,7 @@ pub(crate) fn create_project_backup_at(
     }
 
     let backups = backups_root(custom_path.as_deref())?;
-    let secs = unix_now();
-    let id = format!("backup-{}-proj-{}", secs, domain);
-    let (size_bytes, files) = zip_dir(&project, &domain, &backups.join(format!("{}.zip", id)), skip)?;
-    Ok(BackupEntry {
-        id,
-        created_at: secs,
-        size_bytes,
-        files,
-        kind: BackupKind::Project(domain.clone()).as_str().into(),
-        subject: Some(domain),
-        profile: None,
-    })
+    archive_directory(&project, &backups, Some(&domain), false, unix_now(), skip)
 }
 
 #[tauri::command]
@@ -600,8 +650,7 @@ fn restore_project_backup_at(
     // The automatic safety copy uses the same saved exclusions as a manual archive.
     let project = home.join(&domain);
     if project.is_dir() {
-        let safety_id = format!("backup-{}-auto-proj-{}", unix_now(), domain);
-        zip_dir(&project, &domain, &backups.join(format!("{}.zip", safety_id)), skip)?;
+        archive_directory(&project, &backups, Some(&domain), true, unix_now(), skip)?;
     }
 
     // Extract <domain>/... into home/, replacing matching files regardless of Git state.
@@ -613,6 +662,86 @@ fn restore_project_backup_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backup_stages_are_independent_and_keep_files_needed_for_recovery() {
+        let root = tempfile::tempdir().unwrap();
+        let first = BackupStage::new(root.path(), ".test-").unwrap();
+        let mut second = BackupStage::new(root.path(), ".test-").unwrap();
+        assert_ne!(first.path, second.path);
+        let original = second.path.join("original");
+        fs::write(&original, "data").unwrap();
+        second.preserve();
+        drop(first);
+        drop(second);
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+        assert_eq!(fs::read_to_string(original).unwrap(), "data");
+    }
+
+    #[test]
+    fn concurrent_writers_preserve_every_file_and_do_not_hide_legacy_directories() {
+        use std::io::Write;
+
+        let root = tempfile::tempdir().unwrap();
+        let backups = root.path();
+        fs::create_dir(backups.join("backup-1700000000")).unwrap();
+        fs::write(backups.join("backup-1700000001.zip"), "existing").unwrap();
+        let barrier = std::sync::Barrier::new(8);
+        let results = std::thread::scope(|scope| {
+            let mut writers = Vec::new();
+            for i in 0..8 {
+                let barrier = &barrier;
+                writers.push(scope.spawn(move || {
+                    barrier.wait();
+                    let mut file = NamedTempFile::new_in(backups).unwrap();
+                    write!(file, "writer {i}").unwrap();
+                    publish_backup(backups, file.into_temp_path(), 1700000000, "", "zip").unwrap()
+                }));
+            }
+            writers.into_iter().map(|writer| writer.join().unwrap()).collect::<Vec<_>>()
+        });
+        assert!(!backups.join("backup-1700000000.zip").exists());
+        assert_eq!(fs::read_to_string(backups.join("backup-1700000001.zip")).unwrap(), "existing");
+        for (i, id) in results.iter().enumerate() {
+            assert_eq!(fs::read_to_string(backups.join(format!("{id}.zip"))).unwrap(), format!("writer {i}"));
+        }
+        assert_eq!(fs::read_dir(backups).unwrap().count(), 10);
+    }
+
+    #[test]
+    fn same_second_config_and_project_archives_restore_both_manual_and_safety_versions() {
+        for project in [None, Some("example.test")] {
+            for automatic in [false, true] {
+                let root = tempfile::tempdir().unwrap();
+                crate::paths::write_test_cli(root.path());
+                let custom = Some(root.path().to_string_lossy().into_owned());
+                let backups = backups_root(custom.as_deref()).unwrap();
+                let source = root.path().join(if project.is_some() { "home/example.test" } else { "config" });
+                fs::create_dir_all(&source).unwrap();
+                let file = source.join("data.txt");
+                let save = |content: &str| {
+                    fs::write(&file, content).unwrap();
+                    archive_directory(&source, &backups, project, automatic, 1700000000, &[]).unwrap()
+                };
+                let first = save("original");
+                let second = save("changed");
+                assert_ne!(first.id, second.id);
+                assert_eq!(first.created_at, second.created_at);
+                assert_eq!(list_backups(custom.clone()).unwrap().len(), 2);
+                for (entry, expected) in [(first, "original"), (second, "changed")] {
+                    assert_eq!(entry.subject.as_deref(), project);
+                    assert_eq!(parse_backup_id(&entry.id).unwrap().1, automatic);
+                    if project.is_some() {
+                        restore_project_backup_at(entry.id, custom.clone(), &[]).unwrap();
+                    } else {
+                        restore_backup(entry.id, custom.clone()).unwrap();
+                    }
+                    assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+                }
+                assert_eq!(list_backups(custom).unwrap().len(), 4);
+            }
+        }
+    }
 
     // The id encodes the kind, the subject and the "auto" flag — the restore commands
     // need no separate parameters and cannot diverge from the file.
@@ -673,7 +802,8 @@ mod tests {
 
         let archive = root.join("out.zip");
         let (size_bytes, files) =
-            zip_dir(&project, "example.test", &archive, PROJECT_BACKUP_EXCLUDES).unwrap();
+            zip_dir(&project, "example.test", fs::File::create(&archive).unwrap(), PROJECT_BACKUP_EXCLUDES)
+                .unwrap();
         assert_eq!(files, 1, "node_modules/vendor must not be archived");
         assert!(size_bytes > 0);
 
@@ -712,14 +842,16 @@ mod tests {
         }
         fs::write(project.join("cache"), "a file with the same name is kept").unwrap();
         let archive = root.join("custom.zip");
-        let (_, files) = zip_dir(&project, "example.test", &archive, &["cache"]).unwrap();
+        let (_, files) =
+            zip_dir(&project, "example.test", fs::File::create(&archive).unwrap(), &["cache"]).unwrap();
         assert_eq!(files, 3);
         let restored = root.join("restored");
         unzip_to(&archive, &restored, "example.test").unwrap();
         assert!(!restored.join("example.test/nested/CACHE").exists());
         assert!(restored.join("example.test/cache").is_file());
         assert!(restored.join("example.test/node_modules/data.txt").is_file());
-        let (_, files) = zip_dir(&project, "example.test", &root.join("all.zip"), &[]).unwrap();
+        let (_, files) =
+            zip_dir(&project, "example.test", fs::File::create(root.join("all.zip")).unwrap(), &[]).unwrap();
         assert_eq!(files, 4);
         fs::remove_dir_all(root).unwrap();
     }
@@ -741,7 +873,7 @@ mod tests {
         let (_, files) = zip_dir(
             &project,
             "example.test",
-            &archive,
+            fs::File::create(&archive).unwrap(),
             &["storage/logs", "packages/test/xxx", "example.test/logs"],
         )
         .unwrap();

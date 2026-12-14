@@ -1,6 +1,6 @@
 //! Offline ZIP backups of the active MongoDB or PocketBase profile.
 use crate::{
-    backups::{BackupEntry, backup_target, backups_at, zip_add_dir, zip_error},
+    backups::{BackupEntry, BackupStage, backup_target, backups_at, publish_backup, zip_add_dir, zip_error},
     database_update as database,
     error::CommandError,
     module_releases::{self as releases, Kind},
@@ -13,7 +13,6 @@ use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 const METADATA: &str = "database-profile.json";
@@ -58,27 +57,7 @@ pub(crate) fn archive_profile(path: &Path, module: &str) -> Option<String> {
     read_metadata(path, module).ok().map(|metadata| metadata.profile)
 }
 
-struct Workspace {
-    path: PathBuf,
-    preserve: bool,
-}
-
-impl Workspace {
-    fn new(backups: &Path) -> Result<Self, CommandError> {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-        let path = backups.join(format!(".db-profile-{}-{nonce}", std::process::id()));
-        fs::create_dir(&path)?;
-        Ok(Self { path, preserve: false })
-    }
-}
-
-impl Drop for Workspace {
-    fn drop(&mut self) {
-        if !self.preserve {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
-}
+const STAGE_PREFIX: &str = ".db-profile-";
 
 fn profile_state(root: &Path, name: &str) -> Option<(String, bool)> {
     let service = panel_api::modules_from_api(root).into_iter().find(|service| service.name == name)?;
@@ -187,9 +166,8 @@ impl<'a> Profile<'a> {
     fn save(&self, backups: &Path, stage: &Path, automatic: bool) -> Result<BackupEntry, CommandError> {
         self.ensure_offline()?;
         let expected = files::manifest(&self.path)?;
-        let temporary = stage.join("backup.zip");
-        let mut archive =
-            zip::ZipWriter::new(fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?);
+        let (file, temporary) = tempfile::NamedTempFile::new_in(stage)?.into_parts();
+        let mut archive = zip::ZipWriter::new(file);
         archive.start_file(METADATA, zip::write::SimpleFileOptions::default()).map_err(zip_error)?;
         let json = serde_json::to_vec(&self.metadata).map_err(|_| invalid_archive())?;
         archive.write_all(&json)?;
@@ -204,17 +182,14 @@ impl<'a> Profile<'a> {
             return Err(CommandError::new("err.updateDatabaseLayout"));
         }
         let created_at = unix_now();
-        let mut timestamp = created_at;
-        let (id, target) = loop {
-            let suffix = if automatic { "auto-db" } else { "db" };
-            let id = format!("backup-{timestamp}-{suffix}-{}", self.metadata.module);
-            let target = backups.join(format!("{id}.zip"));
-            if !target.try_exists()? {
-                break (id, target);
-            }
-            timestamp += 1;
-        };
-        fs::rename(temporary, target)?;
+        let suffix = if automatic { "-auto-db" } else { "-db" };
+        let id = publish_backup(
+            backups,
+            temporary,
+            created_at,
+            &format!("{suffix}-{}", self.metadata.module),
+            "zip",
+        )?;
         Ok(BackupEntry {
             id,
             created_at,
@@ -226,7 +201,7 @@ impl<'a> Profile<'a> {
         })
     }
 
-    fn restore(&self, archive: &Path, backups: &Path, stage: &mut Workspace) -> Result<(), CommandError> {
+    fn restore(&self, archive: &Path, backups: &Path, stage: &mut BackupStage) -> Result<(), CommandError> {
         let metadata = read_metadata(archive, &self.metadata.module)?;
         if metadata != self.metadata {
             return Err(CommandError::new("err.dbProfileMismatch")
@@ -247,7 +222,7 @@ impl<'a> Profile<'a> {
         fs::rename(&self.path, &previous)?;
         if let Err(error) = fs::rename(&candidate, &self.path) {
             if fs::rename(&previous, &self.path).is_err() {
-                stage.preserve = true;
+                stage.preserve();
                 return Err(CommandError::new("err.dbProfileRestore").with("backup", safety.id));
             }
             return Err(error.into());
@@ -295,7 +270,7 @@ pub(crate) fn create(kind: Kind, name: &str, custom: Option<&str>) -> Result<Bac
     let profile = &profile;
     profile.check_layout()?;
     let backups = backups_at(&root)?;
-    let stage = Workspace::new(&backups)?;
+    let stage = BackupStage::new(&backups, STAGE_PREFIX)?;
     save_with_restart(
         name,
         running,
@@ -315,7 +290,7 @@ pub(crate) fn restore(kind: Kind, name: &str, id: &str, custom: Option<&str>) ->
     profile.ensure_offline()?;
     let backups = backups_at(&root)?;
     let archive = backup_target(backups.join(format!("{id}.zip")), &backups, id)?;
-    let mut stage = Workspace::new(&backups)?;
+    let mut stage = BackupStage::new(&backups, STAGE_PREFIX)?;
     profile.restore(&archive, &backups, &mut stage)
 }
 
@@ -326,7 +301,7 @@ mod tests {
 
     #[test]
     fn identifies_new_profiles_before_the_first_database_start() {
-        let fixture = Workspace::new(&std::env::temp_dir()).unwrap();
+        let fixture = BackupStage::new(&std::env::temp_dir(), STAGE_PREFIX).unwrap();
         assert!(!data_initialized(Kind::Mongo, &fixture.path).unwrap());
         assert!(!data_initialized(Kind::PocketBase, &fixture.path).unwrap());
         fs::create_dir_all(fixture.path.join("pb_data/storage")).unwrap();
@@ -337,7 +312,7 @@ mod tests {
 
     #[test]
     fn distinguishes_incomplete_storage_from_initialized_database_files() {
-        let fixture = Workspace::new(&std::env::temp_dir()).unwrap();
+        let fixture = BackupStage::new(&std::env::temp_dir(), STAGE_PREFIX).unwrap();
         let mongo = fixture.path.join("mongo");
         let pocketbase = fixture.path.join("pocketbase");
         fs::create_dir(&mongo).unwrap();
