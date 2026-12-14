@@ -6,21 +6,18 @@
   flex-wrap: wrap;
   margin-bottom: 18px;
 }
-.diagnostic-toolbar .workspace-hint {
+.diagnostic-toolbar > .diagnostic-scope {
   flex: 1;
-  margin: 0;
-  min-width: 200px;
-}
-.diagnostic-scope-text {
-  flex: 1;
-  min-width: 0;
+  min-width: min(100%, 200px);
 }
 .diagnostic-toolbar button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
-.diagnostic-notice,
+.diagnostic-notice {
+  margin: 15px 0;
+}
 .diagnostic-progress {
   border: 1px solid var(--line);
   background: var(--panel);

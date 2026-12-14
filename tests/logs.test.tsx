@@ -112,7 +112,11 @@ describe('Log cleanup', () => {
     expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent(
       'Could not automatically release log general.log for clearing.',
     );
-    expect(screen.queryByText('Log general.log cleared')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText((_, element) => element?.textContent?.includes('Log general.log cleared') ?? false, {
+        selector: '.toast',
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it('refreshes files already cleared when a bulk operation reports partial failure', async () => {
@@ -207,7 +211,8 @@ describe('Log cleanup', () => {
       finish(1);
     });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Restart all' })).toBeEnabled());
-    expect(screen.getByText('Log general.log cleared')).toBeInTheDocument();
+    const logBadge = screen.getByText('general.log', { selector: '.ui-path-badge' });
+    expect(logBadge.closest('.toast')).toHaveTextContent('Log general.log cleared');
   });
 });
 

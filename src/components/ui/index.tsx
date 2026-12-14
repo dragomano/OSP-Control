@@ -1,6 +1,7 @@
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert, Info } from 'lucide-react';
 import { type ComponentPropsWithoutRef, type CSSProperties, forwardRef, type ReactNode } from 'react';
 import { localeTag, useI18n } from '../../i18n';
+import { splitPaths } from './pathTokens';
 
 export const cx = (...values: (string | false | null | undefined)[]) => values.filter(Boolean).join(' ');
 
@@ -246,6 +247,29 @@ export const Badge = forwardRef<
     />
   );
 });
+export function PathBadge({ children }: { children: string }) {
+  return (
+    <Badge tone="primary" className="ui-path-badge" dir="ltr">
+      {children}
+    </Badge>
+  );
+}
+export function PathText({ text }: { text: string }): ReactNode {
+  const parts = splitPaths(text);
+  if (!parts.some((part) => part.path)) return text;
+
+  // Keep a sentence together when it is a child of a flex or grid container.
+  let offset = 0;
+  return (
+    <span>
+      {parts.map((part) => {
+        const start = offset;
+        offset += part.text.length;
+        return part.path ? <PathBadge key={start}>{part.text}</PathBadge> : part.text;
+      })}
+    </span>
+  );
+}
 export const BadgeButton = forwardRef<
   HTMLButtonElement,
   ComponentPropsWithoutRef<'button'> & { tone?: Tone }
@@ -311,7 +335,16 @@ export const SectionHeader = divComponent('ui-section-header');
 export const Actions = divComponent('ui-actions');
 export const Toolbar = divComponent('ui-toolbar');
 export const DataTable = divComponent('ui-data-table');
-export const Notice = divComponent('alert alert-soft ui-notice');
+export const Notice = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'div'>>(function Notice(
+  { className, children, ...props },
+  ref,
+) {
+  return (
+    <div {...props} ref={ref} className={cx('alert alert-soft ui-notice', className)}>
+      {typeof children === 'string' ? <PathText text={children} /> : children}
+    </div>
+  );
+});
 export const EmptyState = divComponent('ui-empty-state');
 export const MenuSurface = divComponent('menu menu-sm ui-menu');
 export const MenuItem = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<'button'>>(function MenuItem(
@@ -360,11 +393,28 @@ export const Table = forwardRef<HTMLTableElement, ComponentPropsWithoutRef<'tabl
   return <table {...props} ref={ref} className={cx('table table-sm ui-table', className)} />;
 });
 export const NoticeText = forwardRef<HTMLParagraphElement, ComponentPropsWithoutRef<'p'>>(function NoticeText(
-  { className, ...props },
+  { className, children, ...props },
   ref,
 ) {
-  return <p {...props} ref={ref} className={cx('alert alert-soft ui-notice', className)} />;
+  return (
+    <p {...props} ref={ref} className={cx('alert alert-soft ui-notice', className)}>
+      {typeof children === 'string' ? <PathText text={children} /> : children}
+    </p>
+  );
 });
+export function InfoNotice({
+  children,
+  className,
+  icon: Icon = Info,
+  ...props
+}: ComponentPropsWithoutRef<'p'> & { icon?: typeof Info }) {
+  return (
+    <NoticeText {...props} className={cx('ui-info-notice', className)}>
+      <Icon size={15} aria-hidden="true" />
+      <span>{typeof children === 'string' ? <PathText text={children} /> : children}</span>
+    </NoticeText>
+  );
+}
 export const ErrorNotice = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'div'>>(function ErrorNotice(
   { className, role = 'alert', children, ...props },
   ref,
@@ -377,7 +427,7 @@ export const ErrorNotice = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'
       className={cx('alert alert-error alert-outline ui-error-notice', className)}
     >
       <CircleAlert size={18} aria-hidden="true" />
-      <span>{children}</span>
+      <span>{typeof children === 'string' ? <PathText text={children} /> : children}</span>
     </div>
   );
 });

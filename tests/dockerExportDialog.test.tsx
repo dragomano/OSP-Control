@@ -56,8 +56,13 @@ afterEach(cleanup);
 
 it('opens each file separately and exports only edits that have not been reset', async () => {
   view();
-  expect(await screen.findByText(t('dockerExport.sourceAppliedHint'))).toBeInTheDocument();
-  expect(screen.getByText(t('dockerExport.ports'))).toHaveTextContent('docker compose port web 80');
+  expect(
+    await screen.findByText((_, element) => element?.textContent === t('dockerExport.sourceAppliedHint'), {
+      selector: '.ui-info-notice',
+    }),
+  ).toBeInTheDocument();
+  const envBadge = screen.getByText('.env', { selector: '.ui-path-badge' });
+  expect(envBadge.closest('li')).toHaveTextContent(t('dockerExport.ports'));
   const compose = await openFile('compose.yaml');
   const nginx = await openFile('nginx.conf');
   expect(await openFile('.gitignore')).toHaveValue('.env\n');
@@ -88,7 +93,11 @@ it('keeps separate drafts by source and keeps a draft visible when its generated
   fireEvent.change(await openFile('compose.yaml'), { target: { value: '# applied draft\n' } });
   const source = screen.getByRole('combobox', { name: t('dockerExport.source') });
   fireEvent.change(source, { target: { value: 'saved' } });
-  expect(await screen.findByText(t('dockerExport.sourceSavedHint'))).toBeInTheDocument();
+  expect(
+    await screen.findByText((_, element) => element?.textContent === t('dockerExport.sourceSavedHint'), {
+      selector: '.ui-info-notice',
+    }),
+  ).toBeInTheDocument();
   expect((await openFile('compose.yaml')).value).not.toContain('# applied draft');
   fireEvent.change(source, { target: { value: 'applied' } });
   expect(await openFile('compose.yaml')).toHaveValue('# applied draft\n');

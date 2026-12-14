@@ -16,9 +16,8 @@ import type { StarterInstall } from '../../projectTemplates';
 import { composerProjectSelection, starterText } from '../../projectTemplates';
 import type { WorkspaceDatabase } from '../../projectWorkspace';
 import { stripTerminalColors } from '../shared';
-import { Button, ErrorNotice, Field, Input, OperationProgress, SectionPanel, Select } from '../ui';
+import { Button, ErrorNotice, Field, Input, OperationProgress, PathText, SectionPanel, Select } from '../ui';
 import { NodePackageManagerSelect } from '../widgets/NodePackageManagerSelect';
-import { PathText } from '../widgets/PathText';
 import './applicationSetup.css';
 
 export function ApplicationSetup({

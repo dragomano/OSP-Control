@@ -7,7 +7,6 @@ import {
   FolderOpen,
   Globe2,
   Hammer,
-  Info,
   LayoutGrid,
   ListTree,
   Network,
@@ -65,11 +64,14 @@ import {
   EmptyState,
   Field,
   FormRow,
+  InfoNotice,
   Input,
   Notice,
   NoticeText,
   OperationProgress,
   Panel,
+  PathBadge,
+  PathText,
   SectionHeader,
   Select,
   Tabs,
@@ -78,7 +80,6 @@ import {
 import { ConfigEditor, FileContentPlaceholder } from '../widgets/ConfigEditor';
 import { NodePackageManagerSelect, useNodePackageManagers } from '../widgets/NodePackageManagerSelect';
 import { PageHeader } from '../widgets/PageHeader';
-import { PathText } from '../widgets/PathText';
 import {
   ProjectApplicationButton,
   ProjectApplicationNotice,
@@ -763,7 +764,9 @@ export function ProjectWorkspace({
           )}
         </FileContentPlaceholder>
       )}
-      {fileState?.original === null && <p className="workspace-hint">{t('workspace.createFile')}</p>}
+      {fileState?.original === null && (
+        <InfoNotice className="workspace-hint">{t('workspace.createFile')}</InfoNotice>
+      )}
     </section>
   );
 
@@ -949,7 +952,9 @@ export function ProjectWorkspace({
                               : `workspace.tab.${tab}`,
                         )}
                       </h2>
-                      <p>{t(`workspace.hint.${tab}`)}</p>
+                      <p>
+                        <PathText text={t(`workspace.hint.${tab}`)} />
+                      </p>
                     </div>
                     {!['overview', 'domains', 'menu'].includes(tab) && (
                       <Field className="workspace-domain-select">
@@ -1296,7 +1301,9 @@ export function ProjectWorkspace({
                             </div>
                             <div>
                               <dt>{t('workspace.settings')}</dt>
-                              <dd>.osp/project.ini</dd>
+                              <dd>
+                                <PathBadge>.osp/project.ini</PathBadge>
+                              </dd>
                             </div>
                             {doc.readme && (
                               <div>
@@ -1521,9 +1528,7 @@ export function ProjectWorkspace({
                           : fileTabs()}
                       {engine === 'php' && (
                         <>
-                          <p className="workspace-hint">
-                            <PathText text={t('workspace.phpScope')} />
-                          </p>
+                          <InfoNotice className="workspace-hint">{t('workspace.phpScope')}</InfoNotice>
                           {domains.length > 1 && (
                             <NoticeText className="workspace-error" role="note">
                               <PathText
@@ -1539,12 +1544,9 @@ export function ProjectWorkspace({
                       )}
                       {codeEditor}
                       {!isHtaccess(file) && (
-                        <p className="workspace-hint">
-                          <Info size={14} />
-                          <PathText
-                            text={t(engine === 'php' ? 'workspace.phpHint' : 'workspace.localConfigs')}
-                          />
-                        </p>
+                        <InfoNotice className="workspace-hint">
+                          {t(engine === 'php' ? 'workspace.phpHint' : 'workspace.localConfigs')}
+                        </InfoNotice>
                       )}
                     </>
                   )}
@@ -1585,7 +1587,7 @@ export function ProjectWorkspace({
                           onRun={(task) => void runTask(task)}
                         />
                         {files['tasks.ini'].original === null && (
-                          <p className="workspace-hint">{t('workspace.createFile')}</p>
+                          <InfoNotice className="workspace-hint">{t('workspace.createFile')}</InfoNotice>
                         )}
                       </Suspense>
                     ) : (
@@ -1688,10 +1690,9 @@ export function ProjectWorkspace({
                 </Button>
               </Actions>
             </footer>
-            <div className="workspace-safety">
-              <ShieldCheck size={14} />
+            <InfoNotice className="workspace-hint" icon={ShieldCheck}>
               {t('workspace.backupHint')}
-            </div>
+            </InfoNotice>
           </>
         )}
       </div>

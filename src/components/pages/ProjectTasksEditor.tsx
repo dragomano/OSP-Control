@@ -19,9 +19,11 @@ import {
   Button,
   EmptyState,
   Field,
+  InfoNotice,
   Input,
   Notice,
   OperationProgress,
+  PathText,
   SectionPanel,
   Select,
   Textarea,
@@ -312,7 +314,7 @@ export function ProjectTasksEditor({
               </Field>
               {error('enabled')}
               <p className="tasks-help" id={`${id}-enabled-hint`}>
-                {t('tasks.enabledHint')}
+                <PathText text={t('tasks.enabledHint')} />
               </p>
               <Field className="tasks-field">
                 <span>{t('tasks.schedule')}</span>
@@ -395,7 +397,9 @@ export function ProjectTasksEditor({
                 />
                 {error('command')}
               </Field>
-              <p className="tasks-help">{t('tasks.commandHint')}</p>
+              <p className="tasks-help">
+                <PathText text={t('tasks.commandHint')} />
+              </p>
             </>
           ) : (
             <div className="tasks-empty-inspector">
@@ -405,7 +409,7 @@ export function ProjectTasksEditor({
           )}
         </SectionPanel>
       </div>
-      <p className="workspace-hint">{t('tasks.applyHint')}</p>
+      <InfoNotice className="workspace-hint">{t('tasks.applyHint')}</InfoNotice>
     </fieldset>
   );
 }

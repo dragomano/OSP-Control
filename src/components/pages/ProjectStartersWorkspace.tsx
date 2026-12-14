@@ -40,9 +40,11 @@ import {
   Button,
   CardButton,
   FormRow,
+  InfoNotice,
   Input,
   NoticeText,
   Panel,
+  PathBadge,
   SectionHeader,
   Select,
   Table,
@@ -675,7 +677,7 @@ export function ProjectStartersWorkspace({
                   </Button>
                 </div>
               </FormRow>
-              <p className="workspace-hint">{t('starter.engineHint')}</p>
+              <InfoNotice className="workspace-hint">{t('starter.engineHint')}</InfoNotice>
               {m.php &&
                 !m.inheritEngines &&
                 installField('starter.phpMinVersion', install.phpMinVersion ?? '', (value) =>
@@ -1167,7 +1169,9 @@ export function ProjectStartersWorkspace({
                 </>
               )}
             </StarterRows>
-            {!!m.examples?.length && <p className="workspace-hint">{t('starter.examplesHint')}</p>}
+            {!!m.examples?.length && (
+              <InfoNotice className="workspace-hint">{t('starter.examplesHint')}</InfoNotice>
+            )}
             {objectEditor('settings', t('starter.settings'), m.settings, (settings) =>
               change({ settings: settings as Record<string, string> }),
             )}
@@ -1197,16 +1201,15 @@ export function ProjectStartersWorkspace({
                 </Button>
               ))}
             </div>
-            <p className="workspace-hint">
-              <AlertTriangle size={13} />
+            <InfoNotice className="workspace-hint" icon={AlertTriangle}>
               {t(engine === 'apache' ? 'starter.apacheHint' : 'starter.replaceHint')}
-            </p>
+            </InfoNotice>
             {`${engine}.conf` in draft.assets ? (
               <div className="workspace-file-section">
                 <div className="workspace-file-head">
                   <div>
                     <FileCode2 size={13} />
-                    <b>{`.osp/${engine}/${m.id || '<id>'}.conf`}</b>
+                    <PathBadge>{`.osp/${engine}/${m.id || '<id>'}.conf`}</PathBadge>
                   </div>
                   <Button
                     variant="ghost"

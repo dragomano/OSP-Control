@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { type ConfirmRequest, registerConfirmHost } from '../../ospanel';
 import { useDismiss } from '../shared';
-import { Button, DialogFooter, DialogOverlay, DialogPanel, Field, Input } from '../ui';
+import { Button, DialogFooter, DialogOverlay, DialogPanel, Field, Input, PathText } from '../ui';
 
 // The single in-app confirmation dialog for every askConfirm() caller, mounted once
 // in App. It replaces the native Windows message box: same question, OK/Cancel and
@@ -82,7 +82,9 @@ export function ConfirmDialog() {
           <AlertTriangle size={22} className="confirm-icon" aria-hidden="true" />
           <div>
             <h3 className="modal-title">{request.title}</h3>
-            <p className="confirm-message">{request.message}</p>
+            <p className="confirm-message">
+              <PathText text={request.message} />
+            </p>
             {request.option && (
               <Field className="confirm-option">
                 <Input type="checkbox" className="confirm-option-checkbox" ref={optionRef} />

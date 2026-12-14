@@ -14,6 +14,8 @@ import {
   DialogOverlay,
   DialogPanel,
   Field,
+  InfoNotice,
+  PathText,
   Select,
 } from '../ui';
 import { ConfigEditor } from '../widgets/ConfigEditor';
@@ -163,19 +165,19 @@ export function DockerExportDialog({ project, onClose }: { project: OsPanelProje
           {!preview && !previewError && <p role="status">{t('dockerExport.loading')}</p>}
           {preview && (
             <>
-              <p className="docker-export-hint">
+              <InfoNotice>
                 {t(
                   preview.source === 'applied'
                     ? 'dockerExport.sourceAppliedHint'
                     : 'dockerExport.sourceSavedHint',
                 )}
-              </p>
+              </InfoNotice>
               <section className="docker-export-warnings" aria-label={t('dockerExport.warnings')}>
                 <h4>{t('dockerExport.warnings')}</h4>
                 <ol className="steps steps-vertical">
                   {preview.warnings.map(({ code, params }) => (
                     <li className="step" key={code + JSON.stringify(params)}>
-                      {t(code, params)}
+                      <PathText text={t(code, params)} />
                     </li>
                   ))}
                 </ol>

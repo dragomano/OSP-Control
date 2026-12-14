@@ -6,6 +6,7 @@
 @source "../pages/ApplicationSetup.tsx";
 @source "../pages/ProjectWorkspace.tsx";
 @source "../pages/Settings.tsx";
+@source "../widgets/ActivityRow.tsx";
 @plugin "daisyui" {
   themes: false;
   exclude: rootscrollgutter, themecontroller;
@@ -112,6 +113,48 @@
   height: auto;
   min-height: 0;
   box-shadow: none;
+}
+.ui-path-badge {
+  display: inline-block;
+  max-inline-size: 100%;
+  padding-inline: 0.4em;
+  color: color-mix(in oklab, var(--color-primary) 40%, var(--color-base-content));
+  font-size: inherit;
+  font-weight: 500;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  vertical-align: baseline;
+  white-space: normal;
+}
+:root[data-theme$="-light"] .ui-path-badge {
+  background-color: color-mix(in oklab, var(--color-primary) 20%, var(--color-base-100));
+  border-color: color-mix(in oklab, var(--color-primary) 26%, var(--color-base-100));
+}
+:where(.ui-info-notice) {
+  margin: 0;
+}
+.ui-info-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+  text-align: start;
+}
+.ui-info-notice > svg {
+  flex: none;
+  margin-block-start: 1px;
+  color: var(--accent);
+}
+.ui-info-notice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .ui-button-row,
 .ui-menu-item {

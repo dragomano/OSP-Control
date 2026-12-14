@@ -435,20 +435,7 @@ button.menu-icon-choice:hover {
   flex-shrink: 0;
 }
 .menu-notice {
-  display: flex;
-  align-items: center;
-  gap: 9px;
   margin-bottom: 17px;
-  padding: 11px 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--muted);
-  font-size: 11px;
-  background: var(--panel);
-}
-.menu-notice > svg {
-  color: var(--accent);
-  flex-shrink: 0;
 }
 .menu-warning {
   font-size: 11px;

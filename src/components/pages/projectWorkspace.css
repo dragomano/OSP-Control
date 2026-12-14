@@ -233,27 +233,11 @@
   flex-wrap: wrap;
   margin-top: 6px;
 }
-/* No flex-wrap: the hint span's preferred width is its full single-line text, so
-   wrapping would drop the whole text below the icon instead of beside it. Without
-   wrap the span shrinks in place and its text wraps next to the icon. */
-.workspace-hint,
-.workspace-safety {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.7;
-  margin: 14px 0 0;
+.workspace-hint {
+  margin-top: 14px;
 }
-.workspace-hint svg,
-.workspace-safety svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-  color: var(--accent);
-}
-.workspace-hint + .workspace-file-section {
-  margin-top: 6px;
+.workspace-hint + :is(.workspace-file-section, .workspace-error) {
+  margin-top: 8px;
 }
 .workspace-error {
   border: 1px solid var(--k-4d3b26);

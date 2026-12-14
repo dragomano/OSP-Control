@@ -963,8 +963,8 @@ describe('CreateProjectDialog', () => {
         .getAllByRole('option')
         .map((item) => item.textContent),
     ).toEqual(['MySQL-8.4', 'MariaDB-11.8', 'Configure later']);
-    expect(screen.getByText('public/', { selector: 'b' })).toBeVisible();
-    expect(screen.getAllByText('.osp/database.json').some((element) => element.tagName === 'B')).toBe(true);
+    expect(screen.getByText('public/', { selector: '.ui-path-badge' })).toBeVisible();
+    expect(screen.getByText('.osp/database.json', { selector: '.ui-path-badge' })).toBeVisible();
     selectOption(database, 'MySQL-8.4');
     fireEvent.change(screen.getByLabelText('New database name'), { target: { value: 'cms_data' } });
     fireEvent.change(screen.getByLabelText('Database user'), { target: { value: 'local_admin' } });
@@ -1293,7 +1293,7 @@ describe('ProjectModulesDialog', () => {
     mocks.openFileExternally.mockRejectedValue(new Error('boom'));
     const { notify } = renderDialog();
 
-    fireEvent.click(await screen.findByRole('button', { name: '.osp\\project.ini' }));
+    fireEvent.click(await screen.findByRole('button', { name: '.osp/project.ini' }));
 
     expect(mocks.openFileExternally).toHaveBeenCalledWith(
       'C:\\OSPanel\\domains\\shop.test\\.osp\\project.ini',
@@ -1308,7 +1308,7 @@ describe('ProjectModulesDialog', () => {
     renderDialog();
 
     expect(await screen.findByText('The settings file will be created on save')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '.osp\\project.ini' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '.osp/project.ini' })).not.toBeInTheDocument();
   });
 
   it('closes with a notification when the project settings fail to load', async () => {

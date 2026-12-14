@@ -236,7 +236,7 @@ describe('module profiles window', () => {
     vi.mocked(panel.openProjectFolder).mockResolvedValue(undefined);
     setup('PHP-8.4');
     const memory = await screen.findByLabelText(t('phpIni.memoryLimit'));
-    const row = screen.getByText(t('profiles.backupHint')).parentElement;
+    const row = screen.getByText(t('profiles.backupHint')).closest('.profiles-feedback');
     fireEvent.change(memory, { target: { value: '512M' } });
     fireEvent.click(screen.getByRole('button', { name: t('common.save') }));
     const status = await screen.findByRole('status');
@@ -247,7 +247,7 @@ describe('module profiles window', () => {
     fireEvent.click(backup);
     expect(panel.openProjectFolder).toHaveBeenCalledExactlyOnceWith(backupPath);
     fireEvent.change(memory, { target: { value: '1G' } });
-    expect(screen.getByText(t('profiles.backupHint')).parentElement).toBe(row);
+    expect(screen.getByText(t('profiles.backupHint')).closest('.profiles-feedback')).toBe(row);
     expect(screen.queryByRole('status')).toBeNull();
   });
 

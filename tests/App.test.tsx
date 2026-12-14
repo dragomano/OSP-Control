@@ -1091,7 +1091,8 @@ describe('App (browser mode: adapter serves mocks)', () => {
 
       await waitFor(() => expect(localStorage.getItem('ospanel.path')).toBe('D:\\Custom'));
       expect(validate).toHaveBeenCalledWith('D:\\Custom');
-      expect(await screen.findByText('Путь сохранён: D:\\Custom')).toBeInTheDocument();
+      const pathBadge = await screen.findByText('D:\\Custom', { selector: '.ui-path-badge' });
+      expect(pathBadge.closest('.toast')).toHaveTextContent('Путь сохранён: D:\\Custom');
       // The saved path triggers a fresh snapshot resolution.
       expect(ospanelMocks.discoverOsPanel.mock.calls.length).toBeGreaterThanOrEqual(2);
     });

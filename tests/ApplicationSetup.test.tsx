@@ -274,7 +274,7 @@ describe('Joomla setup', () => {
 describe('WordPress setup', () => {
   it('emphasizes the public directory in the installation hint', () => {
     setup(false, 'wordpress');
-    expect(screen.getByText('public/').tagName).toBe('B');
+    expect(screen.getByText('public/')).toHaveClass('ui-path-badge');
   });
 
   it('reports download progress through the generic starter adapter', async () => {

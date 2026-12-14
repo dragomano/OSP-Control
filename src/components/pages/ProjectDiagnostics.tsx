@@ -2,7 +2,6 @@ import {
   CheckCircle2,
   ChevronRight,
   FileText,
-  Info,
   Play,
   RefreshCw,
   ShieldAlert,
@@ -14,8 +13,7 @@ import { errorText, useI18n } from '../../i18n';
 import { diagnoseProject, isDesktopApp, type OsPanelProject, openFileExternally } from '../../ospanel';
 import type { DiagnosticStatus, DiagnosticTab, ProjectDiagnosticReport } from '../../projectDiagnostics';
 import type { Notify } from '../shared';
-import { Badge, Button, Notice, Panel, Toolbar } from '../ui';
-import { PathText } from '../widgets/PathText';
+import { Badge, Button, InfoNotice, Notice, Panel, PathText, Toolbar } from '../ui';
 import './projectDiagnostics.css';
 
 const ICONS = { ok: CheckCircle2, warning: TriangleAlert, error: XCircle };
@@ -99,10 +97,9 @@ export function ProjectDiagnostics({
   return (
     <div className="project-diagnostics">
       <Toolbar className="diagnostic-toolbar">
-        <p className="workspace-hint">
-          <ShieldAlert size={15} />
-          <span className="diagnostic-scope-text">{t('diag.scope')}</span>
-        </p>
+        <InfoNotice className="diagnostic-scope" icon={ShieldAlert}>
+          {t('diag.scope')}
+        </InfoNotice>
         <Button
           variant="primary"
           type="button"
@@ -114,16 +111,11 @@ export function ProjectDiagnostics({
           {t(busy ? 'diag.running' : report ? 'diag.rerun' : 'diag.run')}
         </Button>
       </Toolbar>
-      {!isDesktopApp() && (
-        <p className="workspace-hint">
-          <Info size={15} />
-          {t('diag.demo')}
-        </p>
-      )}
+      {!isDesktopApp() && <InfoNotice>{t('diag.demo')}</InfoNotice>}
       {(!savedDomain || dirty || (report && checkedRevision !== revision)) && (
-        <Notice className="diagnostic-notice" role="status">
+        <InfoNotice className="diagnostic-notice" role="status">
           {t(!savedDomain ? 'diag.saveDomain' : dirty ? 'diag.draft' : 'diag.stale')}
-        </Notice>
+        </InfoNotice>
       )}
       {error && (
         <Notice className="workspace-error" role="alert">
@@ -170,8 +162,14 @@ export function ProjectDiagnostics({
                               <h4>{t(check.title, check.params)}</h4>
                               <DiagnosticStatusBadge status={check.status} />
                             </div>
-                            <p>{t(check.message, check.params)}</p>
-                            {check.hint && <p className="diagnostic-hint">{t(check.hint, check.params)}</p>}
+                            <p>
+                              <PathText text={t(check.message, check.params)} />
+                            </p>
+                            {check.hint && (
+                              <p className="diagnostic-hint">
+                                <PathText text={t(check.hint, check.params)} />
+                              </p>
+                            )}
                             {check.evidence && (
                               <details>
                                 <summary>{t('diag.details')}</summary>

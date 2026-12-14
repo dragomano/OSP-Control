@@ -63,10 +63,10 @@ import {
   Input,
   NoticeText,
   OperationProgress,
+  PathText,
   Select,
 } from '../ui';
 import { MenuSelect } from '../widgets/MenuSelect';
-import { PathText } from '../widgets/PathText';
 import {
   ProjectApplicationButton,
   ProjectApplicationNotice,

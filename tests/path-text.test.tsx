@@ -1,25 +1,27 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isPathToken, PathText, splitPaths } from '../src/components/widgets/PathText';
+import { ErrorNotice, NoticeText, PathBadge, PathText } from '../src/components/ui';
+import { isPathToken, splitPaths } from '../src/components/ui/pathTokens';
+import { EMBEDDED_LANGS, embeddedDict } from '../src/i18n';
 
 afterEach(cleanup);
 
-const bold = (text: string) =>
+const pathsIn = (text: string) =>
   splitPaths(text)
     .filter((part) => part.path)
     .map((part) => part.text);
 
 describe('path highlighting in prose', () => {
   it('marks the paths of a project hint', () => {
-    expect(bold('Will create the home/<domain> folder with .osp\\project.ini.')).toEqual([
+    expect(pathsIn('Will create the home/<domain> folder with .osp/project.ini.')).toEqual([
       'home/<domain>',
-      '.osp\\project.ini',
+      '.osp/project.ini',
     ]);
   });
 
   it('marks database metadata and the public directory without sentence punctuation', () => {
     const text = 'Settings: (.osp/database.json), files in public/. Also .osp\\database.json and public\\.';
-    expect(bold(text)).toEqual(['.osp/database.json', 'public/', '.osp\\database.json', 'public\\']);
+    expect(pathsIn(text)).toEqual(['.osp/database.json', 'public/', '.osp\\database.json', 'public\\']);
     expect(
       splitPaths(text)
         .map((part) => part.text)
@@ -42,14 +44,14 @@ describe('path highlighting in prose', () => {
 
   it('marks several paths in one sentence', () => {
     expect(
-      bold(
+      pathsIn(
         'The home/<domain> folder and the domain will be renamed. A copy of project.ini will be saved first.',
       ),
     ).toEqual(['home/<domain>', 'project.ini']);
   });
 
   it('marks a known file name without a directory', () => {
-    expect(bold('Restore project.ini from this copy: X:\\TestPanel\\home\\shop.test')).toEqual([
+    expect(pathsIn('Restore project.ini from this copy: X:\\TestPanel\\home\\shop.test')).toEqual([
       'project.ini',
       'X:\\TestPanel\\home\\shop.test',
     ]);
@@ -57,11 +59,11 @@ describe('path highlighting in prose', () => {
 
   it('leaves ordinary prose slashes alone', () => {
     for (const text of ['Input/output error', 'A module/add-on is missing', 'Sections/parameters']) {
-      expect(bold(text), text).toEqual([]);
+      expect(pathsIn(text), text).toEqual([]);
     }
   });
 
-  it('keeps the trailing period out of the bold run', () => {
+  it('keeps the trailing period out of the badge', () => {
     const parts = splitPaths('Stored in .osp\\project.ini.');
 
     expect(parts.filter((part) => part.path).map((part) => part.text)).toEqual(['.osp\\project.ini']);
@@ -71,20 +73,45 @@ describe('path highlighting in prose', () => {
   it('marks bare directory names that prose references without a separator', () => {
     const text = 'Копия каталога config. Папки node_modules и vendor исключаются.';
 
-    expect(bold(text)).toEqual(['config', 'node_modules', 'vendor']);
+    expect(pathsIn(text)).toEqual(['config', 'node_modules', 'vendor']);
     expect(
       splitPaths(text)
         .map((part) => part.text)
         .join(''),
     ).toBe(text);
-    expect(bold('A zip archive of the project folder; node_modules and vendor are excluded.')).toEqual([
+    expect(pathsIn('A zip archive of the project folder; node_modules and vendor are excluded.')).toEqual([
       'node_modules',
       'vendor',
     ]);
   });
 
   it('leaves bare words that prose also uses generically alone', () => {
-    expect(bold('Modules and public domains stay plain without a separator.')).toEqual([]);
+    expect(pathsIn('Modules and public domains stay plain without a separator.')).toEqual([]);
+  });
+
+  it('recognizes common dotfiles and file names while keeping URLs plain', () => {
+    expect(pathsIn('Add .env, .gitignore and Dockerfile. See https://docs.example/guide.html.')).toEqual([
+      '.env',
+      '.gitignore',
+      'Dockerfile',
+    ]);
+  });
+
+  it('keeps an Arabic conjunction and sentence punctuation outside paths', () => {
+    const text = 'استعد addons/Go و.osp-control-versions، ثم أعد التشغيل.';
+    expect(pathsIn(text)).toEqual(['addons/Go', '.osp-control-versions']);
+    expect(
+      splitPaths(text)
+        .map((part) => part.text)
+        .join(''),
+    ).toBe(text);
+  });
+
+  it('includes the directory variable in the localized public directory path', () => {
+    for (const lang of EMBEDDED_LANGS) {
+      const message = embeddedDict(lang)['err.installDirectories'];
+      expect(pathsIn(message), lang).toContain('{base_dir}\\public');
+    }
   });
 
   it('rejoins into the original text character for character', () => {
@@ -129,6 +156,28 @@ describe('PathText component', () => {
     expect(container.children).toHaveLength(1);
     expect(container.firstElementChild?.tagName).toBe('SPAN');
     expect(container.textContent).toBe(text);
-    expect(container.querySelector('span > b')?.textContent).toBe('backups/');
+    const badge = container.querySelector('span > .badge.badge-soft.badge-primary[dir="ltr"]');
+    expect(badge?.textContent).toBe('backups/');
+    expect(container.querySelector('b')).toBeNull();
+  });
+
+  it('styles paths in shared notices while preserving their message text', () => {
+    const text = 'Cannot open .osp/project.ini.';
+    const backupPath = 'X:\\Test Panel\\project.ini';
+    const { container } = render(
+      <>
+        <NoticeText>{text}</NoticeText>
+        <ErrorNotice>{text}</ErrorNotice>
+        <PathBadge>{backupPath}</PathBadge>
+      </>,
+    );
+    expect(
+      Array.from(container.querySelectorAll('.ui-notice, .ui-error-notice'), (notice) => notice.textContent),
+    ).toEqual([text, text]);
+    expect(Array.from(container.querySelectorAll('.ui-path-badge'), (badge) => badge.textContent)).toEqual([
+      '.osp/project.ini',
+      '.osp/project.ini',
+      backupPath,
+    ]);
   });
 });

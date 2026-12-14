@@ -7,6 +7,7 @@ import {
   FormRow,
   NoticeText,
   OperationProgress,
+  PathText,
   Toggle,
 } from './components/ui';
 import { settingsStorage } from './settingsStorage';
@@ -26,7 +27,6 @@ import {
 import { APP_VERSION } from './brand';
 import { formatSize, useDismiss } from './components/shared';
 import { CornerNotice } from './components/widgets/CornerNotice';
-import { PathText } from './components/widgets/PathText';
 import { errorText, useI18n } from './i18n';
 import {
   type AppUpdate,

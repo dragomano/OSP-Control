@@ -40,8 +40,8 @@ import {
   DialogOverlay,
   DialogPanel,
   Field,
+  InfoNotice,
   Input,
-  NoticeText,
   Table,
   Textarea,
   Toggle,
@@ -231,7 +231,7 @@ export function HostsEditor({ onClose, notify }: { onClose: () => void; notify: 
             <X size={18} />
           </Button>
         </DialogHeader>
-        {!isDesktopApp() && <p className="modal-hint">{t('hosts.demo')}</p>}
+        {!isDesktopApp() && <InfoNotice className="hosts-demo-note">{t('hosts.demo')}</InfoNotice>}
         <Toolbar className="hosts-toolbar">
           <Actions className="row-actions">
             <Button
@@ -297,10 +297,9 @@ export function HostsEditor({ onClose, notify }: { onClose: () => void; notify: 
           {loading && <p className="empty-note">{t('common.loading')}</p>}
           {document && (
             <>
-              <NoticeText className="hosts-info">
-                {view === 'table' ? <LockKeyhole size={15} /> : <AlertTriangle size={15} />}
+              <InfoNotice className="hosts-info" icon={view === 'table' ? LockKeyhole : AlertTriangle}>
                 {t(view === 'table' ? 'hosts.managedHint' : 'hosts.textHint')}
-              </NoticeText>
+              </InfoNotice>
               {view === 'text' ? (
                 <div className="hosts-file-label">
                   <Field htmlFor={inputId}>{t('hosts.fullFile')}</Field>
@@ -385,10 +384,9 @@ export function HostsEditor({ onClose, notify }: { onClose: () => void; notify: 
               {parsed.errors.length > 0 && <Issues issues={parsed.errors} />}
               {parsed.warnings.length > 0 && <Issues issues={parsed.warnings} />}
               {managedChanged && (
-                <NoticeText className="hosts-info">
-                  <AlertTriangle size={15} />
+                <InfoNotice className="hosts-info" icon={AlertTriangle}>
                   {t('hosts.managedChanged')}
-                </NoticeText>
+                </InfoNotice>
               )}
             </>
           )}

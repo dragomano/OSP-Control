@@ -23,10 +23,9 @@ import {
 import { displayProjectDomain } from '../../projectDomain';
 import { useWindowIdleBlock } from '../../windowIdle';
 import { localizedSizeFormatter, type Notify, type Service } from '../shared';
-import { Actions, Aura, Button, EmptyState, Field, FormRow, Panel, Select } from '../ui';
+import { Actions, Aura, Button, EmptyState, Field, FormRow, Panel, PathText, Select } from '../ui';
 import { BackupExclusions } from '../widgets/BackupExclusions';
 import { PageHeader } from '../widgets/PageHeader';
-import { PathText } from '../widgets/PathText';
 import '../widgets/formControls.css';
 
 // "All" sentinel for the backup subject selects: '*' can never collide with a module or domain name.

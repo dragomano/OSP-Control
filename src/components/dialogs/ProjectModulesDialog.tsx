@@ -24,8 +24,8 @@ import {
   DialogOverlay,
   DialogPanel,
   EmptyState,
+  PathText,
 } from '../ui';
-import { PathText } from '../widgets/PathText';
 import { defaultEngineLabel, ModuleSelect } from './ModuleSelect';
 
 export function ProjectModulesDialog({
@@ -200,7 +200,7 @@ export function ProjectModulesDialog({
               <>
                 {noteBefore}
                 <Button variant="ghost" type="button" className="path-link" onClick={() => void openIni()}>
-                  {'.osp\\project.ini'}
+                  .osp/project.ini
                 </Button>
                 {noteAfter}
               </>

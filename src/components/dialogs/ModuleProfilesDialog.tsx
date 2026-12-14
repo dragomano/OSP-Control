@@ -42,7 +42,18 @@ import {
   writePhpIni,
 } from '../../phpIni';
 import { type Notify, type Service, useDismiss } from '../shared';
-import { Actions, Badge, Button, DialogOverlay, DialogPanel, Field, Input, NoticeText, Select } from '../ui';
+import {
+  Actions,
+  Badge,
+  Button,
+  DialogOverlay,
+  DialogPanel,
+  Field,
+  InfoNotice,
+  Input,
+  NoticeText,
+  Select,
+} from '../ui';
 import { ConfigEditor, FileContentPlaceholder } from '../widgets/ConfigEditor';
 import { RowMenu } from '../widgets/RowMenu';
 import './moduleProfiles.css';
@@ -629,10 +640,7 @@ export function ModuleProfilesDialog({
             )}
             <div className="profiles-feedback">
               {mode === 'edit' && original !== null && !(visual && (message || error)) && (
-                <div className="profiles-safety">
-                  <ShieldCheck size={14} />
-                  {t('profiles.backupHint')}
-                </div>
+                <InfoNotice icon={ShieldCheck}>{t('profiles.backupHint')}</InfoNotice>
               )}
               {error && (
                 <NoticeText className="profiles-error" role="alert">

@@ -14,8 +14,8 @@ import {
   DialogPanel,
   Field,
   Input,
+  PathText,
 } from '../ui';
-import { PathText } from '../widgets/PathText';
 
 export function RenameProjectDialog({
   project,

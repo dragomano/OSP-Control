@@ -24,7 +24,18 @@ import {
   type RustReleases,
 } from '../../ospanel';
 import type { Notify } from '../shared';
-import { Actions, Aura, Badge, Button, EmptyState, Input, Notice, OperationProgress, Panel } from '../ui';
+import {
+  Actions,
+  Aura,
+  Badge,
+  Button,
+  EmptyState,
+  Input,
+  Notice,
+  OperationProgress,
+  Panel,
+  PathText,
+} from '../ui';
 import { AvailableVersion, InstalledVersion, VersionTableHeader } from './VersionTable';
 
 export const RUSTUP_URL = 'https://rustup.rs/';
@@ -362,7 +373,9 @@ export function RustVersions({ state }: { state: ReturnType<typeof useRustAddon>
         )}
       </Panel>
       {inventory.ready && !inventory.systemPrimary && (
-        <p className="rust-activation">{t('addons.rust.activation')}</p>
+        <p className="rust-activation">
+          <PathText text={t('addons.rust.activation')} />
+        </p>
       )}
       <Actions className="rust-actions">
         {(inventory.ready || inventory.systemPrimary) && (

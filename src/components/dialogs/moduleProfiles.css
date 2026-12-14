@@ -154,16 +154,6 @@ fieldset.profiles-files {
 .profiles-feedback {
   display: contents;
 }
-.profiles-safety {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--muted);
-  font-size: 10px;
-}
-.profiles-safety svg {
-  flex-shrink: 0;
-}
 .profiles-note {
   margin: 0;
   font-size: 11px;

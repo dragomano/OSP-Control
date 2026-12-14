@@ -83,7 +83,7 @@ describe('OSPanel startup', () => {
     const input = await screen.findByRole('textbox', { name: 'OSPanel path' });
     expect(input).toHaveValue('X:\\TestPanel');
     expect(input).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByRole('alert')).toHaveTextContent(/bin\\osp\.bat/);
+    expect(screen.getByRole('alert')).toHaveTextContent('bin/osp.bat');
     expect(mocks.startOsPanel).not.toHaveBeenCalled();
     expect(localStorage.getItem('ospanel.path')).toBe('X:\\TestPanel');
 

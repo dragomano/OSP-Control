@@ -405,13 +405,15 @@ describe('project workspace drafts', () => {
     expect(screen.getByRole('button', { name: '.user.ini', pressed: true })).toBeVisible();
     expect(screen.queryByText(`${project.path}\\.user.ini`)).toBeNull();
     expect(screen.queryByText('INI')).toBeNull();
-    // Both PHP hints bold the .user.ini mention; the whole sentence still renders as one paragraph.
-    const bolded = screen.getAllByText('.user.ini', { selector: 'b' });
-    expect(bolded).toHaveLength(2);
-    expect(bolded.map((el) => el.closest('p')?.textContent)).toEqual([
-      t('workspace.phpScope'),
-      t('workspace.phpHint'),
-    ]);
+    // Both PHP hints highlight the path while preserving the surrounding sentence.
+    const badges = screen.getAllByText('.user.ini', { selector: '.ui-path-badge' });
+    expect(badges).toHaveLength(2);
+    const hints = badges.map((badge) => badge.closest('p'));
+    expect(hints.map((hint) => hint?.textContent)).toEqual([t('workspace.phpScope'), t('workspace.phpHint')]);
+    for (const hint of hints) {
+      expect(hint).toHaveClass('ui-info-notice');
+      expect(hint?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    }
     expect(screen.getByText(t('workspace.createFile'))).toBeInTheDocument();
     expect(screen.getByRole('note')).toHaveTextContent('shop.test, api.shop.test');
     expect(screen.queryByRole('link')).not.toBeInTheDocument();

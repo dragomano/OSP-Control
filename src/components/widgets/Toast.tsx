@@ -2,7 +2,7 @@ import { ShieldCheck, X } from 'lucide-react';
 import { useLayoutEffect, useState } from 'react';
 import { useI18n } from '../../i18n';
 import type { ToastAction } from '../shared';
-import { Button } from '../ui';
+import { Button, PathText } from '../ui';
 
 const TOAST_DURATION_MS = 8_000;
 
@@ -39,7 +39,9 @@ export function Toast({
       }}
     >
       <ShieldCheck size={17} />
-      <span>{message}</span>
+      <span>
+        <PathText text={message} />
+      </span>
       {action && (
         <Button
           variant="ghost"

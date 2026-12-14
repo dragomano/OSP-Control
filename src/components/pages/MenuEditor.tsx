@@ -76,14 +76,14 @@ import {
   DialogOverlay,
   EmptyState,
   Field,
+  InfoNotice,
   Input,
   MenuItem,
-  Notice,
+  PathText,
   Select,
   Toolbar,
 } from '../ui';
 import { PageHeader } from '../widgets/PageHeader';
-import { PathText } from '../widgets/PathText';
 import { SearchField } from '../widgets/SearchField';
 import '../widgets/formControls.css';
 import './menuEditor.css';
@@ -630,10 +630,7 @@ export function MenuEditor({
         />
       )}
       {!project && !isDesktopApp() && (
-        <Notice className="menu-notice">
-          <Info size={15} />
-          <span>{t('menu.browserNotice')}</span>
-        </Notice>
+        <InfoNotice className="menu-notice">{t('menu.browserNotice')}</InfoNotice>
       )}
       {saveError && (
         <div className="backup-load-error" role="alert">
@@ -950,7 +947,9 @@ export function MenuEditor({
                           {t('menu.renameCategory')}
                         </Button>
                       </form>
-                      <p className="menu-muted">{t('menu.categoryHelp')}</p>
+                      <p className="menu-muted">
+                        <PathText text={t('menu.categoryHelp')} />
+                      </p>
                       <Button
                         type="button"
                         className="secondary-button"
@@ -1099,7 +1098,9 @@ export function MenuEditor({
                     ))}
                 </Select>
               </Field>
-              <p className="menu-muted">{t('menu.categoryHelp')}</p>
+              <p className="menu-muted">
+                <PathText text={t('menu.categoryHelp')} />
+              </p>
             </DialogBody>
             <DialogFooter className="modal-foot">
               <span className="menu-muted">{t('menu.emptyCategoryHint')}</span>

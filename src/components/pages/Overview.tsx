@@ -20,8 +20,8 @@ import { horizontalKeyStep, localeTag, useI18n } from '../../i18n';
 import type { RamHistory } from '../../moduleRam';
 import type { DocumentationTopic, OsPanelProject, OverviewMetrics } from '../../ospanel';
 import { copyText, formatRam, type Notify, type Page, type Service, type SettingsTab } from '../shared';
-import { buildActivityRows, logAliasesFromTranslator } from '../tables/Logs';
-import { Aura, Button, Panel, SectionPanel } from '../ui';
+import { buildActivityRows, logAliasesFromTranslator, stripLogLevelTag } from '../tables/Logs';
+import { Aura, Button, Panel, PathText, SectionPanel } from '../ui';
 import { ActivityRow } from '../widgets/ActivityRow';
 import { Metric } from '../widgets/Metric';
 import { PageHeader } from '../widgets/PageHeader';
@@ -154,10 +154,13 @@ export function Overview({
   panelOnline?: boolean;
 }) {
   const { lang, dir, t } = useI18n();
-  const activity = useMemo(
-    () => buildActivityRows(activityLines ?? [], logAliasesFromTranslator(t)),
-    [activityLines, t],
-  );
+  const activityRows = useMemo(() => {
+    const aliases = logAliasesFromTranslator(t);
+    return buildActivityRows(activityLines ?? [], aliases)
+      .slice(-3)
+      .reverse()
+      .map((row) => ({ ...row, title: stripLogLevelTag(row.text, aliases) }));
+  }, [activityLines, t]);
   const [syncing, setSyncing] = useState(false);
   const [portsExpanded, setPortsExpanded] = useState(false);
   const portDetailsId = useId();
@@ -196,9 +199,6 @@ export function Overview({
     year: 'numeric',
   });
   const eyebrow = rawDate.charAt(0).toUpperCase() + rawDate.slice(1);
-  // Recent events of the panel log: frame separators are dropped, error blocks
-  // merged into a single entry; newest on top.
-  const activityRows = activity.slice(-3).reverse();
   const ramSamples = ramHistory?.samples;
   const ramSample = ramSamples?.[ramSamples.length - 1];
   const ramBytes = ramSample ? ramSample.bytes : metrics?.ramBytes || null;
@@ -416,7 +416,7 @@ export function Overview({
               <ActivityRow
                 key={`${row.time}-${row.text}`}
                 level={row.level}
-                title={row.text}
+                title={row.title}
                 meta={row.time}
                 status={
                   row.level === 'error'
@@ -452,7 +452,9 @@ export function Overview({
           <div>
             <span className="eyebrow">{t('overview.tipKicker')}</span>
             <h3>{t(tip.titleKey)}</h3>
-            <p>{t(tip.textKey)}</p>
+            <p>
+              <PathText text={t(tip.textKey)} />
+            </p>
             <div className="tip-actions">
               <Button
                 variant="ghost"

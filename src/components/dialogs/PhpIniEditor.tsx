@@ -13,7 +13,7 @@ import {
   uploadExceedsPost,
   validatePhpField,
 } from '../../phpIni';
-import { Button, EmptyState, Input, Select, Toolbar } from '../ui';
+import { Button, EmptyState, InfoNotice, Input, Select, Toolbar } from '../ui';
 import { SearchField } from '../widgets/SearchField';
 import { ToggleSwitch } from '../widgets/ToggleSwitch';
 import './phpIni.css';
@@ -276,7 +276,7 @@ export function PhpIniEditor({
               ))}
             </div>
           </Toolbar>
-          {!ini.scanned && <p className="profiles-note">{t('phpIni.noScan')}</p>}
+          {!ini.scanned && <InfoNotice>{t('phpIni.noScan')}</InfoNotice>}
           <div className="php-scroll" key={filter + query}>
             <div className="php-rows php-extensions">
               {visible.map((ext) => {

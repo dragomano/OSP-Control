@@ -49,12 +49,19 @@ const severityFromToken = (value: string, aliases: LogAliases): LogLevel | undef
   return undefined;
 };
 
+const BRACKET_TAG = /^\s*\[\s*([^\]]+)\]\s*/;
+
+export function stripLogLevelTag(text: string, aliases: LogAliases): string {
+  const tag = BRACKET_TAG.exec(text);
+  return tag && severityFromToken(tag[1], aliases) ? text.slice(tag[0].length) : text;
+}
+
 // Structured levels are preferred over prose: a warning block may contain fields such as
 // "error code: 1" without becoming an error itself.
 const structuredSeverity = (line: string, aliases: LogAliases): LogLevel | undefined => {
   const jsonLevel = /["'](?:level|severity)["']\s*:\s*["']([^"']+)["']/i.exec(line)?.[1];
   const keyLevel = /(?:^|[\s,;{[])(?:level|severity)\s*[:=]\s*([\w-]+)/i.exec(line)?.[1];
-  const bracketLevel = /^\s*\[\s*([^\]]+)\s*\]/.exec(line)?.[1];
+  const bracketLevel = BRACKET_TAG.exec(line)?.[1];
 
   return [jsonLevel, keyLevel, bracketLevel]
     .map((value) => (value ? severityFromToken(value, aliases) : undefined))

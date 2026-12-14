@@ -35,11 +35,10 @@ import {
 } from '../../theme';
 import { useWindowIdleBlock } from '../../windowIdle';
 import type { Notify, SettingsTab } from '../shared';
-import { Button, FormRow, Input, Panel, SectionHeader, Select, Tab, Tabs, Toggle } from '../ui';
+import { Button, FormRow, Input, Panel, PathText, SectionHeader, Select, Tab, Tabs, Toggle } from '../ui';
 import { MenuSelect } from '../widgets/MenuSelect';
 import { ModuleUpdateSources } from '../widgets/ModuleUpdateSources';
 import { PageHeader } from '../widgets/PageHeader';
-import { PathText } from '../widgets/PathText';
 import './settings.css';
 
 const settingsTabs = [
@@ -389,14 +388,16 @@ export function Settings({
                   </div>
                   {pathMessage && (
                     <div id="installation-path-error" role="alert">
-                      {pathMessage}
+                      <PathText text={pathMessage} />
                     </div>
                   )}
                 </FormRow>
                 <FormRow id="settings.panelAutostartTitle" className="setting-block" tabIndex={-1}>
                   <div>
                     <h3>{t('settings.panelAutostartTitle')}</h3>
-                    <p>{t('settings.panelAutostartText')}</p>
+                    <p>
+                      <PathText text={t('settings.panelAutostartText')} />
+                    </p>
                   </div>
                   <Toggle
                     checked={panelAutostart}
