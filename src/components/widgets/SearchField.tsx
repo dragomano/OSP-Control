@@ -9,6 +9,8 @@ type SearchFieldProps = {
   onChange: (value: string) => void;
   placeholder?: string;
   ariaLabel?: string;
+  role?: 'searchbox';
+  maxLength?: number;
   title?: string;
   iconSize?: number;
   className?: string;
@@ -23,6 +25,8 @@ export function SearchField({
   onChange,
   placeholder,
   ariaLabel,
+  role,
+  maxLength,
   title,
   iconSize = 15,
   className = 'search-field',
@@ -45,6 +49,8 @@ export function SearchField({
       <Search size={iconSize} aria-hidden="true" />
       <Input
         embedded
+        role={role}
+        maxLength={maxLength}
         ref={(node) => {
           fallbackRef.current = node;
           if (typeof inputRef === 'function') {

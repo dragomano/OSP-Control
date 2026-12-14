@@ -153,9 +153,17 @@ it('filters by a local project from the first page and keeps the text search', a
   expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
 
   list.mockResolvedValue({ ...inbox, total: 0, messages: [] });
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'absent' } });
+  const search = screen.getByRole('searchbox', { name: t('mail.search') });
+  expect(search).toHaveAttribute('maxlength', '256');
+  fireEvent.change(search, { target: { value: 'absent' } });
   expect(await screen.findByText('No messages match your search.')).toBeVisible();
   expect(list).toHaveBeenLastCalledWith(0, 'absent', projectDomain);
+  fireEvent.click(screen.getByRole('button', { name: t('common.clearSearch') }));
+  expect(search).toHaveValue('');
+  expect(search).toHaveFocus();
+  expect(screen.queryByRole('button', { name: t('common.clearSearch') })).toBeNull();
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith(0, '', projectDomain));
+  fireEvent.change(search, { target: { value: 'absent' } });
   fireEvent.change(filter, { target: { value: '' } });
   await waitFor(() => expect(list).toHaveBeenLastCalledWith(0, 'absent', ''));
 });

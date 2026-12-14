@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Inbox, MailOpen, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Inbox, MailOpen, RefreshCw, Trash2 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { errorText, localeTag, useI18n } from '../../i18n';
 import {
@@ -11,7 +11,8 @@ import {
   readMail,
 } from '../../ospanel';
 import { displayProjectDomain, normalizeProjectDomain } from '../../projectDomain';
-import { Badge, Button, Input, Notice, Select } from '../ui';
+import { Badge, Button, Notice, Select, Toolbar } from '../ui';
+import { SearchField } from '../widgets/SearchField';
 import './mail.css';
 
 type Selection = { source: string; id: string; subject: string; projectDomain?: string };
@@ -358,19 +359,15 @@ export function Mail({
         ) : (
           <div className="mail-grid">
             <div className="mail-list">
-              <div className="mail-list-header">
-                <div className="mail-search">
-                  <Search size={16} aria-hidden="true" />
-                  <Input
-                    embedded
-                    type="search"
-                    maxLength={256}
-                    aria-label={t('mail.search')}
-                    placeholder={t('mail.search')}
-                    value={filter.query}
-                    onChange={(event) => changeFilter({ ...filter, query: event.target.value, page: 0 })}
-                  />
-                </div>
+              <Toolbar className="mail-list-header">
+                <SearchField
+                  role="searchbox"
+                  iconSize={16}
+                  maxLength={256}
+                  placeholder={t('mail.search')}
+                  value={filter.query}
+                  onChange={(query) => changeFilter({ ...filter, query, page: 0 })}
+                />
                 {domains.length > 0 && (
                   <Select
                     className="mail-domain-filter"
@@ -388,7 +385,7 @@ export function Mail({
                     ))}
                   </Select>
                 )}
-              </div>
+              </Toolbar>
               {!ready ? (
                 <p className="mail-list-empty" role="status">
                   {t('common.loading')}

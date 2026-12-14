@@ -479,6 +479,7 @@ code {
 }
 .light .search-clear:hover {
   background: var(--lt-hover);
+  color: var(--lt-text);
 }
 .content-wrap {
   max-width: 1190px;
