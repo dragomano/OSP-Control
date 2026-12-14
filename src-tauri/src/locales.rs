@@ -8,7 +8,7 @@ use serde::Serialize;
 use crate::error::CommandError;
 use crate::paths::is_valid_lang;
 
-pub(crate) const LOCALE_EN: &str = include_str!("../resources/locales/en.json");
+include!(concat!(env!("OUT_DIR"), "/native_english.rs"));
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,10 +77,7 @@ fn list_locales_in(dir: Option<&Path>) -> Vec<LocaleInfo> {
     }
 
     if !list.iter().any(|item| item.code == "en") {
-        list.push(LocaleInfo {
-            code: "en".into(),
-            name: locale_name_from_content(LOCALE_EN).unwrap_or_else(|| "EN".into()),
-        });
+        list.push(LocaleInfo { code: "en".into(), name: ENGLISH_NAME.into() });
     }
     list.sort_by_key(|a| a.name.to_lowercase());
     list

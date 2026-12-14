@@ -2598,6 +2598,7 @@ name = "osp-control"
 version = "0.11.0"
 dependencies = [
  "base64 0.22.1",
+ "brotli-decompressor",
  "chrono",
  "chrono-tz",
  "flate2",
@@ -2606,6 +2607,7 @@ dependencies = [
  "mailparse",
  "md-5",
  "node-semver",
+ "percent-encoding",
  "reqwest 0.12.28",
  "semver-php",
  "serde",

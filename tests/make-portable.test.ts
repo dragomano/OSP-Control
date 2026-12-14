@@ -3,6 +3,7 @@ import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { brotliDecompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readCargoPackage } from '../scripts/cargo-package.mjs';
 import conf from '../src-tauri/tauri.conf.json';
@@ -110,6 +111,41 @@ describe('make-portable.mjs', () => {
     expect(await readFile(path.join(folder, 'docs/static/app.js'), 'utf8')).toBe('/* offline script */');
     expect(stdout).toContain(`OSP_Control_${version}_arm64/${exeName}`);
     expect(stdout).toContain('portable: ready');
+  });
+
+  it('packs versioned pages and search data losslessly while keeping the update entry points', async () => {
+    const { root, release, out } = await workspace();
+    const site = path.join(root, 'site');
+    const assets = {
+      'v6.0.0/ru/start/install.html': '<h2 id="guide">Guide</h2>'.repeat(800),
+      'ru/start/install.html': '<h2 id="guide">Guide 2</h2>'.repeat(800),
+      'static/search.json': JSON.stringify({ text: 'Résumé'.repeat(10000) }),
+      'static/app.js': '/* offline script */'.repeat(30000),
+    };
+    for (const [file, text] of Object.entries({ ...assets, 'v6.0.0/ru/index.html': 'archive' })) {
+      const dest = path.join(site, file);
+      await mkdir(path.dirname(dest), { recursive: true });
+      await writeFile(dest, text);
+    }
+
+    await makePortable([release, out, 'x64']);
+
+    const docs = path.join(out, `OSP_Control_${version}_x64`, 'docs');
+    for (const home of ['index.html', 'ru/index.html', 'v6.0.0/ru/index.html']) {
+      expect(await readFile(path.join(docs, home))).toEqual(await readFile(path.join(site, home)));
+    }
+    const packed = path.join(docs, '_packed');
+    const index = JSON.parse(await readFile(path.join(packed, 'index.json'), 'utf8'));
+    expect(Object.keys(index).sort()).toEqual(Object.keys(assets).sort());
+    expect(index['static/app.js'][0]).not.toBe(index['static/search.json'][0]);
+    for (const [file, text] of Object.entries(assets)) {
+      const [id, offset, size] = index[file];
+      const encoded = await readFile(path.join(packed, `${id}.txt`), 'utf8');
+      const block = brotliDecompressSync(Buffer.from(encoded, 'base64'));
+      expect(block.subarray(offset, offset + size).equals(Buffer.from(text))).toBe(true);
+      expect(await exists(path.join(docs, file))).toBe(false);
+      expect(await readFile(path.join(site, file), 'utf8')).toBe(text);
+    }
   });
 
   it('names the folder after productName with spaces replaced by underscores', async () => {

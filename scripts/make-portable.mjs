@@ -18,6 +18,7 @@ import { cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, sta
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readCargoPackage } from './cargo-package.mjs';
+import { packDocumentation } from './pack-documentation.mjs';
 
 // Paths of the project files are derived from this script, not from the working
 // directory: the script is run both by `pnpm tauri:build` and by its test.
@@ -162,7 +163,7 @@ try {
   }
   staging = await mkdtemp(path.join(canonicalOutRoot, `.${folderName}.staging-`));
   await cp(exeSource, path.join(staging, exeName));
-  await cp(canonicalDocs, path.join(staging, 'docs'), { recursive: true });
+  await packDocumentation(canonicalDocs, path.join(staging, 'docs'));
   let hasLocales = true;
   try {
     dictionaries = (await readdir(localesSource)).filter((name) => name.toLowerCase().endsWith('.json'));

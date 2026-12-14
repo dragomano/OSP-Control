@@ -14,7 +14,6 @@ fn invalid() -> CommandError {
 pub(crate) struct StarterLocale {
     pub(crate) language: &'static str,
     primary: Value,
-    fallback: Value,
 }
 impl StarterLocale {
     pub(crate) fn new(language: &str) -> Result<Self, CommandError> {
@@ -23,17 +22,10 @@ impl StarterLocale {
         }
         let base = language.split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();
         let language = LANGUAGES.into_iter().find(|code| *code == base).unwrap_or("en");
-        let fallback = serde_json::from_str(crate::locales::LOCALE_EN).map_err(|_| invalid())?;
         let primary = crate::locales::read_locale(language.into())?
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or(Value::Null);
-        Ok(Self { language, primary, fallback })
-    }
-    fn text(&self, key: &str) -> Result<&str, CommandError> {
-        [&self.primary, &self.fallback]
-            .into_iter()
-            .find_map(|dict| dict.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty()))
-            .ok_or_else(invalid)
+        Ok(Self { language, primary })
     }
     pub(crate) fn render(
         &self,
@@ -41,13 +33,10 @@ impl StarterLocale {
         mut values: Vec<(&str, String)>,
     ) -> Result<String, CommandError> {
         values.push(("__LANGUAGE__", self.language.to_string()));
-        for (token, key) in [
-            ("__OVERVIEW__", "nav.overview"),
-            ("__TASKS__", "workspace.tab.tasks"),
-            ("__CONFIGURE_LATER__", "projectDb.later"),
-        ] {
+        for &(token, key, fallback) in crate::locales::STARTER_LABELS {
             if source.contains(token) {
-                values.push((token, self.text(key)?.to_string()));
+                let text = self.primary.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty());
+                values.push((token, text.unwrap_or(fallback).to_string()));
             }
         }
         // Scan the template once so tokens inside translated text remain literal data.
@@ -146,6 +135,19 @@ mod tests {
         assert_eq!(StarterLocale::new("pt_BR").unwrap().language, "en");
         assert!(StarterLocale::new("../ru").is_err());
     }
+
+    #[test]
+    fn scaffold_labels_prefer_external_text_and_fall_back_for_missing_or_blank_values() {
+        let locale = StarterLocale {
+            language: "en",
+            primary: serde_json::json!({"nav.overview": "Home", "workspace.tab.tasks": " "}),
+        };
+        let template = "__OVERVIEW__ / __TASKS__ / __CONFIGURE_LATER__";
+        assert_eq!(locale.render(template, vec![]).unwrap(), "Home / Tasks / Configure later");
+        let missing = StarterLocale { language: "en", primary: Value::Null };
+        assert_eq!(missing.render(template, vec![]).unwrap(), "Overview / Tasks / Configure later");
+    }
+
     #[test]
     fn translated_text_is_html_escaped_and_unknown_tokens_stay_literal() {
         let locale = StarterLocale::new("ru").unwrap();
@@ -159,6 +161,7 @@ mod tests {
         // Unknown tokens are left untouched for the caller's own substitution passes.
         assert_eq!(locale.render("__NOT_A_KEY__", vec![]).unwrap(), "__NOT_A_KEY__");
     }
+
     #[test]
     fn installed_marker_retains_language_fingerprint_and_unknown_fields() {
         let locale = StarterLocale::new("be").unwrap();

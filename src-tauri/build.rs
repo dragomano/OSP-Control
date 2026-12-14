@@ -1,5 +1,32 @@
+use std::{fs, path::Path};
+
+// The frontend already embeds the full dictionary. Native code only needs the
+// language name and fallback labels for the shared scaffold placeholders.
+fn native_english(out: &Path) {
+    const FILE: &str = "resources/locales/en.json";
+    println!("cargo:rerun-if-changed={FILE}");
+    let dict: serde_json::Value = serde_json::from_slice(&fs::read(FILE).unwrap()).unwrap();
+    let name = dict["_meta"]["name"].as_str().expect("missing English locale name");
+    let labels = [
+        ("__OVERVIEW__", "nav.overview"),
+        ("__TASKS__", "workspace.tab.tasks"),
+        ("__CONFIGURE_LATER__", "projectDb.later"),
+    ]
+    .map(|(token, key)| {
+        let label = dict[key].as_str().filter(|s| !s.trim().is_empty()).expect(key);
+        (token, key, label)
+    });
+    fs::write(
+        out.join("native_english.rs"),
+        format!(
+            "const ENGLISH_NAME: &str = {name:?};\n\
+             pub(crate) const STARTER_LABELS: &[(&str, &str, &str)] = &{labels:?};\n"
+        ),
+    )
+    .unwrap();
+}
+
 fn main() {
-    use std::{fs, path::Path};
     fn collect(dir: &Path, root: &Path, assets: &mut Vec<(String, String)>) {
         let mut entries: Vec<_> = fs::read_dir(dir).unwrap().map(Result::unwrap).collect();
         entries.sort_by_key(|entry| entry.file_name());
@@ -25,6 +52,8 @@ fn main() {
         source.push_str(&format!("({name:?}, include_str!({path:?})),\n"));
     }
     source.push_str("];\n");
-    fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("starter_assets.rs"), source).unwrap();
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    fs::write(out.join("starter_assets.rs"), source).unwrap();
+    native_english(&out);
     tauri_build::build();
 }

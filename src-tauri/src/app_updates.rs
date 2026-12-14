@@ -273,22 +273,27 @@ fn payload(dir: &Path, ver: &str) -> Result<PathBuf, CommandError> {
         }
         // Starter packages are plain text and JSON: no binaries may hide inside them.
         if p.file_name().is_some_and(|n| n == "starters") && p.is_dir() {
-            fn walk(dir: &Path) -> Result<(), CommandError> {
+            fn walk(starters: &Path, dir: &Path) -> Result<(), CommandError> {
                 if update_files::safe_tree(dir).is_err() {
                     return Err(CommandError::new("err.appUpdateArchive"));
                 }
                 for entry in fs::read_dir(dir)? {
                     let path = entry?.path();
                     if path.is_dir() {
-                        walk(&path)?;
+                        walk(starters, &path)?;
                         continue;
                     }
-                    // ".htaccess" has no extension in Path terms — match the file name.
-                    let allowed = path.file_name().is_some_and(|n| n == ".htaccess")
-                        || path.extension().is_some_and(|e| {
-                            ["json", "conf", "md", "html", "css", "php", "mjs", "ini"]
-                                .contains(&e.to_string_lossy().as_ref())
-                        });
+                    // JavaScript and TypeScript sources belong to the generated project.
+                    let template = dir.strip_prefix(starters).ok().and_then(|p| p.iter().nth(1));
+                    let in_template = template.is_some_and(|name| name == "files" || name == "overlays");
+                    let extension = path.extension().and_then(|e| e.to_str());
+                    let allowed = matches!(
+                        extension,
+                        Some("json" | "conf" | "md" | "html" | "css" | "php" | "mjs" | "ini")
+                    ) || path.file_name().is_some_and(|n| n == ".htaccess")
+                        || (in_template
+                            && (matches!(extension, Some("js" | "ts"))
+                                || path.file_name().is_some_and(|n| n == ".gitignore")));
                     if !allowed {
                         return Err(CommandError::new("err.appUpdateArchive"));
                     }
@@ -298,7 +303,7 @@ fn payload(dir: &Path, ver: &str) -> Result<PathBuf, CommandError> {
                 }
                 Ok(())
             }
-            walk(&p)?;
+            walk(&p, &p)?;
             continue;
         }
         return Err(CommandError::new("err.appUpdateArchive"));
@@ -442,6 +447,22 @@ mod tests {
         assert!(payload(&root, "0.3.0").is_err());
         fs::write(root.join("docs/ru/index.html"), "Russian docs").unwrap();
         fs::write(root.join("docs/ru/site.js"), "/* script */").unwrap();
+        fs::create_dir_all(root.join("docs/_packed")).unwrap();
+        fs::write(root.join("docs/_packed/index.json"), r#"{"page.html":[0,0,5]}"#).unwrap();
+        fs::write(root.join("docs/_packed/0.txt"), "CwKAaGVsbG8D").unwrap();
+        let package = root.join("starters/example");
+        fs::create_dir_all(package.join("files/.config")).unwrap();
+        fs::create_dir_all(package.join("overlays/theme")).unwrap();
+        fs::write(package.join("files/.gitignore"), "cache/").unwrap();
+        fs::write(package.join("files/.config/config.ts"), "export default {};").unwrap();
+        fs::write(package.join("overlays/theme/main.js"), "/* example */").unwrap();
+        assert!(payload(&root, "0.3.0").is_ok());
+        for unexpected in ["install.js", "files/run.exe", "overlays/theme/binary.ts"] {
+            let file = package.join(unexpected);
+            fs::write(&file, if unexpected.ends_with(".ts") { "data\0" } else { "data" }).unwrap();
+            assert!(payload(&root, "0.3.0").is_err());
+            fs::remove_file(file).unwrap();
+        }
         assert!(payload(&root, "0.3.0").is_ok());
         fs::write(root.join("docs/ru/unexpected.exe"), b"no").unwrap();
         assert!(payload(&root, "0.3.0").is_err());

@@ -62,7 +62,9 @@ pnpm tauri:build     # portable distribution
 
 The demo's address is printed by Vite; open `/demo.html` for theme comparison or `/demo-app.html` for the full application. The portable build is written to `dist-portable/OSP_Control_<version>_<arch>/`; it does not produce an MSI or NSIS installer. See [AGENTS.md](AGENTS.md) for project conventions and required checks.
 
-Each `pnpm tauri:build` checks the current official OSPanel wiki revision with Git and builds the bilingual, versioned Rspress site into `docs/` in the portable distribution. It downloads the wiki only when the revision changes or the required source files are missing from `documentation/.sources/wiki/`. The build log shows the revision and its commit date. After `pnpm docs:build`, `pnpm tauri:dev` can also open the built site. The Rspress setup lives in `documentation/`, with the wiki cache and generated content kept out of version control.
+Each `pnpm tauri:build` checks the current official OSPanel wiki revision with Git. It downloads the wiki only when the revision changes or the required source files are missing from `documentation/.sources/wiki/`. The build log shows the revision and its commit date.
+
+Rspress builds the bilingual site with all documentation versions in `documentation/dist/`. Use `pnpm docs:preview` or `pnpm tauri:dev` to view it after `pnpm docs:build`. The portable build groups pages, scripts and search indexes into Brotli-compressed blocks in `docs/_packed/`. The application reads these blocks on demand, without extracting the site to disk. Keep the entire `docs/` folder beside the executable. The Rspress setup lives in `documentation/`, with the wiki cache and generated content kept out of version control.
 
 ## Code signing
 

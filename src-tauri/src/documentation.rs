@@ -1,7 +1,10 @@
 //! Serve the portable Rspress site in its own webview origin.
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
+    collections::HashMap,
     fs,
+    io::Read,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -51,7 +54,7 @@ pub(crate) fn content_type(file: &Path) -> Option<&'static str> {
 fn site_root() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     if let Ok(root) = crate::update_files::child_dir(exe.parent()?, "docs") {
-        if site_file(&root, "/").is_some() {
+        if home_file(&root, "/").is_some() {
             return Some(root);
         }
     }
@@ -59,27 +62,73 @@ fn site_root() -> Option<PathBuf> {
     {
         let root =
             fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../documentation/dist")).ok()?;
-        return site_file(&root, "/").map(|_| root);
+        return home_file(&root, "/").map(|_| root);
     }
     #[cfg(not(debug_assertions))]
     None
 }
 
-fn site_file(root: &Path, route: &str) -> Option<PathBuf> {
-    let route = route.strip_prefix('/')?.trim_end_matches('/');
-    if route.is_empty() {
-        let home = fs::canonicalize(root.join("index.html")).ok()?;
-        return (home.starts_with(root) && home.is_file()).then_some(home);
-    }
-    if !route.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"/._-".contains(&byte)) {
+fn plain_file(root: &Path, name: &str) -> Option<PathBuf> {
+    let file = fs::canonicalize(root.join(name)).ok()?;
+    (file.starts_with(root) && file.is_file()).then_some(file)
+}
+
+// The packer leaves language and version entry points on disk for discovery.
+fn home_file(root: &Path, home: &str) -> Option<PathBuf> {
+    plain_file(root, &format!("{}index.html", home.strip_prefix('/')?))
+}
+
+fn read_bounded(path: &Path, limit: u64) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path).ok()?.take(limit + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= limit).then_some(bytes)
+}
+
+fn packed_asset(root: &Path, names: &[String]) -> Option<(&'static str, Vec<u8>)> {
+    // Only numeric block IDs reach the filesystem. Offsets refer to decoded bytes.
+    const MAX_BLOCK: usize = 4 * 1024 * 1024;
+    let dir = crate::update_files::child_dir(root, "_packed").ok()?;
+    let index = read_bounded(&plain_file(&dir, "index.json")?, 1024 * 1024)?;
+    let files: HashMap<&str, [usize; 3]> = serde_json::from_slice(&index).ok()?;
+    let (mime, &[block, start, len]) =
+        names.iter().find_map(|name| Some((content_type(Path::new(name))?, files.get(name.as_str())?)))?;
+    let end = start.checked_add(len)?;
+    if end > MAX_BLOCK {
         return None;
     }
-    let relative = crate::update_files::relative(route).ok()?;
+    let text = read_bounded(&plain_file(&dir, &format!("{block}.txt"))?, MAX_BLOCK as u64)?;
+    let bytes = STANDARD.decode(text).ok()?;
+    let mut data = Vec::new();
+    brotli_decompressor::Decompressor::new(bytes.as_slice(), 4096)
+        .take(MAX_BLOCK as u64 + 1)
+        .read_to_end(&mut data)
+        .ok()?;
+    (data.len() <= MAX_BLOCK).then_some(())?;
+    Some((mime, data.get(start..end)?.to_vec()))
+}
+
+fn site_asset(root: &Path, route: &str) -> Option<(&'static str, Vec<u8>)> {
+    // Some archived titles are UTF-8 slugs. Validate decoded paths before lookup.
+    let route = percent_encoding::percent_decode_str(route).decode_utf8().ok()?;
+    let route = route.strip_prefix('/')?.trim_end_matches('/');
+    if route.split('/').next()?.eq_ignore_ascii_case("_packed")
+        || !route.chars().all(|c| c.is_alphanumeric() || "/._-".contains(c))
+    {
+        return None;
+    }
     // Rspress emits both `<page>.html` and `<section>/index.html` for clean URLs.
-    [root.join(&relative), root.join(format!("{route}.html")), root.join(relative).join("index.html")]
-        .into_iter()
-        .filter_map(|file| fs::canonicalize(file).ok())
-        .find(|file| file.starts_with(root) && content_type(file).is_some() && file.is_file())
+    let names = if route.is_empty() {
+        vec!["index.html".to_string()]
+    } else {
+        crate::update_files::relative(route).ok()?;
+        vec![route.to_string(), format!("{route}.html"), format!("{route}/index.html")]
+    };
+    for name in &names {
+        if let Some(file) = plain_file(root, name) {
+            return Some((content_type(&file)?, fs::read(file).ok()?));
+        }
+    }
+    packed_asset(root, &names)
 }
 
 pub(crate) fn serve(ctx: UriSchemeContext<'_, Wry>, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
@@ -87,10 +136,7 @@ pub(crate) fn serve(ctx: UriSchemeContext<'_, Wry>, request: Request<Vec<u8>>) -
     if ctx.webview_label() != WINDOW_LABEL || !matches!(*request.method(), Method::GET | Method::HEAD) {
         return response.status(StatusCode::FORBIDDEN).body(Vec::new()).unwrap();
     }
-    let Some((mime, body)) = site_root()
-        .and_then(|root| site_file(&root, request.uri().path()))
-        .and_then(|file| Some((content_type(&file)?, fs::read(file).ok()?)))
-    else {
+    let Some((mime, body)) = site_root().and_then(|root| site_asset(&root, request.uri().path())) else {
         return response.status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap();
     };
     response
@@ -127,7 +173,7 @@ fn archive_home(root: &Path, locale: &str, installed: &str) -> Option<String> {
             }
             let version = version_number(name)?;
             let home = format!("/{name}/{locale}");
-            (version[0] == installed[0] && site_file(root, &home).is_some()).then_some((version, home))
+            (version[0] == installed[0] && home_file(root, &home).is_some()).then_some((version, home))
         })
         .collect();
     // Newer releases are covered by the current wiki. Between archived releases, use the most
@@ -148,7 +194,7 @@ fn entry_route(root: &Path, lang: &str, version: Option<&str>, topic: Option<&st
     let home = version
         .and_then(|version| archive_home(root, locale, version))
         .unwrap_or_else(|| format!("/{locale}"));
-    site_file(root, &home)?;
+    home_file(root, &home)?;
     let (pages, anchor): (&[&str], Option<&str>) = match topic {
         Some("installation") => (&["start/installation"], None),
         Some("vpn") => (
@@ -171,11 +217,11 @@ fn entry_route(root: &Path, lang: &str, version: Option<&str>, topic: Option<&st
     };
     for page in pages {
         let mut route = format!("{home}{page}");
-        if let Some(file) = site_file(root, &route) {
+        if let Some((_, body)) = site_asset(root, &route) {
             // Some archived pages omit a subsection or use a different heading.
             if let Some(anchor) = anchor {
                 let id = format!(" id=\"{anchor}\"");
-                if fs::read_to_string(file).is_ok_and(|html| html.contains(&id)) {
+                if std::str::from_utf8(&body).is_ok_and(|html| html.contains(&id)) {
                     route.push('#');
                     route.push_str(anchor);
                 }
@@ -268,6 +314,68 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn serves_packed_pages_and_resolves_anchors_without_extracting_the_site() {
+        // A single Brotli stream with three adjacent assets, produced by node:zlib.
+        let site = Site::new(&[
+            ("v6.4.6/index.html", "archive"),
+            (
+                "_packed/index.json",
+                r#"{
+                "static/a.js":[0,0,6],
+                "v6.4.6/start/installation.html":[0,6,40],
+                "modules/index.html":[0,46,6],
+                "faq/résumé.html":[0,46,6]
+            }"#,
+            ),
+            ("_packed/0.txt", "GzMAABSh0vVkMSmykE0SssQnGBvYgAOHMMBsEDvKhrTOBPYSzJQ/SHTt0R+am3bzJQE="),
+        ]);
+        let page = "/v6.4.6/start/installation";
+        let (mime, bytes) = site_asset(&site.0, page).unwrap();
+        assert_eq!(mime, "text/html; charset=utf-8");
+        assert_eq!(bytes, br#"<h2 id="vpnproxy-configuration">VPN</h2>"#);
+        assert_eq!(site_asset(&site.0, "/static/a.js").unwrap().1, b"first|");
+        assert_eq!(site_asset(&site.0, "/modules/").unwrap().1, b"|third");
+        assert_eq!(site_asset(&site.0, "/faq/r%C3%A9sum%C3%A9").unwrap().1, b"|third");
+        assert_eq!(
+            entry_route(&site.0, "en", Some("6.4.6"), Some("vpn")).unwrap(),
+            format!("{page}#vpnproxy-configuration")
+        );
+        assert!(!site.0.join("v6.4.6/start").exists());
+    }
+
+    #[test]
+    fn rejects_invalid_packed_ranges_blocks_and_private_paths() {
+        let site = Site::new(&[
+            ("index.html", "home"),
+            (
+                "_packed/index.json",
+                r#"{
+                "bad.js":[0,0,1], "missing.json":[1,0,5], "huge.css":[0,1,4194304],
+                "short.html":[2,0,12], "bad.exe":[2,0,1], "../escape.js":[2,0,1]
+            }"#,
+            ),
+            ("_packed/0.txt", "!"),
+            ("_packed/2.txt", "CwKAaGVsbG8D"),
+        ]);
+        for route in [
+            "/bad.js",
+            "/missing.json",
+            "/huge.css",
+            "/short",
+            "/bad.exe",
+            "/../escape.js",
+            "/%2e%2e/escape.js",
+            "/%FF.js",
+            "/%5fpacked/index.json",
+            "/_packed/index.json",
+            "/_PACKED/2.txt",
+        ] {
+            assert!(site_asset(&site.0, route).is_none(), "{route}");
+        }
+        assert_eq!(site_asset(&site.0, "/").unwrap().1, b"home");
     }
 
     #[test]
