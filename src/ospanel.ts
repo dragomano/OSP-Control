@@ -257,15 +257,17 @@ function commandError(rejection: unknown): Error & { params?: Record<string, str
   return rejection instanceof Error ? rejection : new Error(String(rejection));
 }
 
-async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  return trackWindowOperation(async () => {
-    const module = await import('@tauri-apps/api/core');
-    try {
-      return await module.invoke<T>(command, args);
-    } catch (error) {
-      throw commandError(error);
-    }
-  });
+async function invokeNative<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  const module = await import('@tauri-apps/api/core');
+  try {
+    return await module.invoke<T>(command, args);
+  } catch (error) {
+    throw commandError(error);
+  }
+}
+
+function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  return trackWindowOperation(() => invokeNative<T>(command, args));
 }
 
 export async function pickOsPanelDirectory(currentPath?: string, title?: string): Promise<string | null> {
@@ -305,6 +307,19 @@ export async function pickDockerComposeFile(title: string): Promise<string | nul
 
 export function isDesktopApp() {
   return isTauri();
+}
+
+export type WindowBackdrop = 'solid' | 'mica' | 'acrylic';
+
+export async function setWindowBackdrop(backdrop: WindowBackdrop, dark: boolean): Promise<boolean> {
+  if (!isTauri()) return true;
+  try {
+    // The preference is saved separately and can be reapplied when the window is recreated.
+    await invokeNative('set_window_backdrop', { backdrop, dark });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function listMonospaceFonts(): Promise<string[]> {

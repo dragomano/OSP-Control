@@ -17,6 +17,7 @@
         "minWidth": 980,
         "minHeight": 680,
         "resizable": true,
+        "transparent": true,
         "visible": false
       }
     ],

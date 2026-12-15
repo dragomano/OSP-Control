@@ -115,7 +115,9 @@ import {
   restartOsPanel,
   restoreModule,
   saveProjectFile,
+  setWindowBackdrop,
   startOsPanel,
+  type WindowBackdrop,
   waitForPanelReady,
 } from './ospanel';
 import { displayProjectDomain } from './projectDomain';
@@ -134,6 +136,7 @@ import {
   GITHUB_STAR_DISMISSED_KEY,
   hasPendingSettings,
   settingsStorage,
+  WINDOW_BACKDROP_KEY,
 } from './settingsStorage';
 import {
   applyAccentTheme,
@@ -289,11 +292,32 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
     const stored = settingsStorage.getItem('ospanel.theme');
     return stored === 'dark' || stored === 'light' ? stored : 'system';
   });
+  const [windowBackdrop, setBackdropPreference] = useState<WindowBackdrop>(() => {
+    const stored = settingsStorage.getItem(WINDOW_BACKDROP_KEY);
+    return stored === 'mica' || stored === 'acrylic' ? stored : 'solid';
+  });
+  const [backdropState, setBackdropState] = useState<{ value: WindowBackdrop; failed: boolean }>({
+    value: 'solid',
+    failed: false,
+  });
+  const requestedNativeBackdrop = useRef<WindowBackdrop>('solid');
   const systemLight = useSystemPrefersLight();
   const [colorTheme, setColorTheme] = useState(() =>
     colorThemeId(settingsStorage.getItem('ospanel.colorTheme')),
   );
   const isLight = colorThemeIsLight(colorTheme, themeMode, systemLight);
+  const darkMica = windowBackdrop === 'mica' && !isLight;
+  useEffect(() => {
+    if (windowBackdrop === 'solid' && requestedNativeBackdrop.current === 'solid') return;
+    requestedNativeBackdrop.current = windowBackdrop;
+    let cancelled = false;
+    void setWindowBackdrop(windowBackdrop, darkMica).then((applied) => {
+      if (!cancelled) setBackdropState({ value: windowBackdrop, failed: !applied });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [windowBackdrop, darkMica]);
   const { name: themeName, Overlay: ThemeOverlay } = COLOR_THEMES[colorTheme];
   const [accent, setAccent] = useState(() => settingsStorage.getItem('ospanel.accent') ?? 'blue');
   const [font, setFont] = useState(() => settingsStorage.getItem('ospanel.font') ?? 'dm-sans');
@@ -933,6 +957,10 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
     setThemeMode(mode);
     settingsStorage.setItem('ospanel.theme', mode);
   }, []);
+  const changeWindowBackdrop = (value: WindowBackdrop) => {
+    setBackdropPreference(value);
+    settingsStorage.setItem(WINDOW_BACKDROP_KEY, value);
+  };
   const changeColorTheme = useCallback((id: string) => {
     const next = colorThemeId(id);
     setColorTheme(next);
@@ -1506,7 +1534,12 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
         blocked={panelStarting || appUpdating || panelRestarting || autostartBusy || pendingServices.size > 0}
         onBusy={onUpdateBusy}
       >
-        <div className={`app-shell ${isLight ? 'light' : ''}`}>
+        <div
+          className={`app-shell ${isLight ? 'light' : ''}`}
+          data-window-backdrop={
+            backdropState.failed || backdropState.value === 'solid' ? undefined : backdropState.value
+          }
+        >
           <AppUpdatesProvider
             blocked={
               panelStarting || moduleUpdating || panelRestarting || autostartBusy || pendingServices.size > 0
@@ -1940,6 +1973,12 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
                     }}
                     themeMode={themeMode}
                     setTheme={changeTheme}
+                    windowBackdrop={{
+                      value: windowBackdrop,
+                      pending: backdropState.value !== windowBackdrop,
+                      failed: backdropState.failed && backdropState.value === windowBackdrop,
+                      onChange: changeWindowBackdrop,
+                    }}
                     colorTheme={colorTheme}
                     onColorThemeChange={changeColorTheme}
                     accent={accent}

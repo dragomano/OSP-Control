@@ -162,6 +162,14 @@ const settingOptions: (LocalizedSearchLabel & { settingsTab: SettingsTab })[] = 
     icon: Moon,
   },
   {
+    id: 'settings.windowBackdrop',
+    settingsTab: 'interface',
+    titleKey: 'settings.windowBackdropTitle',
+    sectionKey: 'nav.settings',
+    icon: SlidersHorizontal,
+    keywordsKey: 'settings.windowBackdropText',
+  },
+  {
     id: 'settings.palette',
     settingsTab: 'interface',
     titleKey: 'settings.paletteTitle',

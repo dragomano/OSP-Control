@@ -662,6 +662,22 @@ html[data-ui-palette]:not([data-ui-palette="default"]) body {
   color: var(--color-base-content);
 }
 
+html:root:has(.app-shell[data-window-backdrop]),
+html:root:has(.app-shell[data-window-backdrop]) body {
+  background: transparent;
+}
+
+.app-shell[data-window-backdrop] {
+  --window-tint: 76%;
+  background: color-mix(in srgb, var(--bg) var(--window-tint), transparent);
+}
+.app-shell[data-window-backdrop="mica"] {
+  --window-tint: 18%;
+}
+.app-shell[data-window-backdrop] .sidebar {
+  background: color-mix(in srgb, var(--lt-sidebar, var(--dark-sidebar-top)) 16%, transparent);
+}
+
 html[data-ui-palette]:not([data-ui-palette="default"]) .app-shell {
   --k-231b1220: color-mix(in oklab, var(--color-primary) 13%, transparent);
   --k-4d3a2428: color-mix(in oklab, var(--color-primary) 16%, transparent);

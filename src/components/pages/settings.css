@@ -52,6 +52,9 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+.setting-block .settings-backdrop-error {
+  color: var(--ui-error-ink);
+}
 .setting-block.settings-code-font {
   row-gap: 12px;
 }

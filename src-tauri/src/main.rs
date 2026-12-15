@@ -61,6 +61,7 @@ mod system_runtimes;
 mod tray_panel;
 mod update_files;
 mod update_sources;
+mod window_backdrop;
 mod window_idle;
 
 use std::collections::BTreeMap;
@@ -348,6 +349,7 @@ fn main() {
             settings::load_settings,
             settings::save_settings,
             settings::migrate_settings,
+            window_backdrop::set_window_backdrop,
             code_fonts::list_monospace_fonts,
             app_updates::check_app_update,
             app_updates::install_app_update,

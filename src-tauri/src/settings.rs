@@ -28,6 +28,7 @@ fn valid_tag_color(name: &str, color: &str) -> bool {
 const FIELDS: &[(&str, &str, &str, &str)] = &[
     ("ospanel.lang", "interface", "language", "string"),
     ("ospanel.theme", "interface", "theme", "string"),
+    ("ospanel.windowBackdrop", "interface", "window_backdrop", "string"),
     ("ospanel.colorTheme", "interface", "color_theme", "string"),
     ("ospanel.accent", "interface", "accent", "string"),
     ("ospanel.font", "interface", "font", "string"),
@@ -119,6 +120,7 @@ fn valid_scalar(key: &str, v: &str) -> bool {
     match key {
         "ospanel.lang" => crate::paths::is_valid_lang(v),
         "ospanel.theme" => ["system", "dark", "light"].contains(&v),
+        "ospanel.windowBackdrop" => ["solid", "mica", "acrylic"].contains(&v),
         "ospanel.colorTheme" => {
             !v.is_empty()
                 && v.len() <= 64
@@ -661,6 +663,20 @@ mod tests {
             assert_eq!(values["ospanel.font"], "segoe");
         }
         assert!(f.store.save([("ospanel.codeFont".into(), "broken\nname".into())].into(), false).is_err());
+    }
+
+    #[test]
+    fn window_backdrop_round_trips_as_an_interface_setting() {
+        let f = Fixture::new();
+        f.save("ospanel.theme", "dark");
+        for backdrop in ["acrylic", "mica", "solid"] {
+            f.save("ospanel.windowBackdrop", backdrop);
+            let values = f.store.load().unwrap().values;
+            assert_eq!(values["ospanel.windowBackdrop"], backdrop);
+            assert_eq!(values["ospanel.theme"], "dark");
+        }
+        let invalid = [("ospanel.windowBackdrop".into(), "blur".into())].into();
+        assert!(f.store.save(invalid, false).is_err());
     }
 
     #[test]

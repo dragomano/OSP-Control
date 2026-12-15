@@ -22,6 +22,7 @@ import {
   setAutostart,
   setCloseToTray,
   validateOsPanelPath,
+  type WindowBackdrop,
 } from '../../ospanel';
 import { paletteContent } from '../../paletteColors';
 import { settingsStorage } from '../../settingsStorage';
@@ -61,6 +62,7 @@ export function Settings({
   onProjectAutostartChange,
   themeMode,
   setTheme,
+  windowBackdrop,
   colorTheme = 'default',
   onColorThemeChange,
   accent,
@@ -84,6 +86,12 @@ export function Settings({
   onProjectAutostartChange: (enabled: boolean) => void;
   themeMode: ThemeMode;
   setTheme: (mode: ThemeMode) => void;
+  windowBackdrop: {
+    value: WindowBackdrop;
+    pending: boolean;
+    failed: boolean;
+    onChange: (value: WindowBackdrop) => void;
+  };
   colorTheme?: string;
   onColorThemeChange?: (id: string) => void;
   accent: string;
@@ -504,6 +512,32 @@ export function Settings({
                       <b>{t('settings.themeLight')}</b>
                     </Button>
                   </div>
+                </FormRow>
+                <FormRow id="settings.windowBackdropTitle" className="setting-block" tabIndex={-1}>
+                  <div>
+                    <label htmlFor="window-backdrop">{t('settings.windowBackdropTitle')}</label>
+                    <p id="window-backdrop-description">{t('settings.windowBackdropText')}</p>
+                    {windowBackdrop.failed && (
+                      <p id="window-backdrop-error" className="settings-backdrop-error" role="alert">
+                        {t('err.windowBackdrop')}
+                      </p>
+                    )}
+                  </div>
+                  <Select
+                    id="window-backdrop"
+                    value={windowBackdrop.value}
+                    disabled={windowBackdrop.pending}
+                    aria-describedby={
+                      windowBackdrop.failed
+                        ? 'window-backdrop-description window-backdrop-error'
+                        : 'window-backdrop-description'
+                    }
+                    onChange={(event) => windowBackdrop.onChange(event.target.value as WindowBackdrop)}
+                  >
+                    <option value="solid">{t('settings.windowBackdropSolid')}</option>
+                    <option value="mica">{t('settings.windowBackdropMica')}</option>
+                    <option value="acrylic">{t('settings.windowBackdropAcrylic')}</option>
+                  </Select>
                 </FormRow>
                 <FormRow id="settings.paletteTitle" className="setting-block" tabIndex={-1}>
                   <div>

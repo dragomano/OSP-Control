@@ -5,9 +5,11 @@ const EVENT = 'ospanel:settings-error';
 export const CODE_FONT_KEY = 'ospanel.codeFont';
 export const GITHUB_STAR_DISMISSED_KEY = 'ospanel.githubStarDismissed';
 export const HIDDEN_NODE_PACKAGE_MANAGERS_KEY = 'ospanel.hiddenNodePackageManagers';
+export const WINDOW_BACKDROP_KEY = 'ospanel.windowBackdrop';
 const keys = new Set([
   'ospanel.lang',
   'ospanel.theme',
+  WINDOW_BACKDROP_KEY,
   'ospanel.colorTheme',
   'ospanel.accent',
   'ospanel.font',

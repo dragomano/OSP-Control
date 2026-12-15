@@ -5,7 +5,7 @@ import { APP_NAME } from '../src/brand';
 import { EMBEDDED_LANGS, embeddedDict, langDisplayName } from '../src/i18n';
 import type { OsPanelSnapshot } from '../src/ospanel';
 import * as ospanel from '../src/ospanel';
-import { CODE_FONT_KEY, GITHUB_STAR_DISMISSED_KEY } from '../src/settingsStorage';
+import { CODE_FONT_KEY, GITHUB_STAR_DISMISSED_KEY, WINDOW_BACKDROP_KEY } from '../src/settingsStorage';
 import { codeFontStack } from '../src/theme';
 import { selectOption } from './selectOption';
 
@@ -1045,6 +1045,52 @@ describe('App (browser mode: adapter serves mocks)', () => {
       await waitFor(() => expect(localStorage.getItem('ospanel.scale')).toBe('120'));
       expect(screen.getByRole('button', { name: '120%' })).toHaveAttribute('aria-pressed', 'true');
       expect(document.body.style.zoom).toBe('1.2');
+    });
+
+    it('applies Acrylic, keeps a solid fallback on failure, and can turn the effect off', async () => {
+      const applyBackdrop = vi
+        .spyOn(ospanel, 'setWindowBackdrop')
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(true);
+      const { container } = render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'Настройки' }));
+      fireEvent.click(await screen.findByRole('tab', { name: 'Интерфейс' }));
+      const control = screen.getByRole('combobox', { name: 'Фон окна' });
+      const shell = container.querySelector('.app-shell');
+      expect(control).toHaveValue('solid');
+
+      selectOption(control, 'Acrylic');
+      await waitFor(() => expect(shell).toHaveAttribute('data-window-backdrop', 'acrylic'));
+      expect(localStorage.getItem(WINDOW_BACKDROP_KEY)).toBe('acrylic');
+
+      selectOption(control, 'Mica');
+      expect(await screen.findByText(embeddedDict('ru')['err.windowBackdrop'])).toHaveAttribute(
+        'role',
+        'alert',
+      );
+      expect(shell).not.toHaveAttribute('data-window-backdrop');
+
+      selectOption(control, 'Сплошной');
+      await waitFor(() => expect(localStorage.getItem(WINDOW_BACKDROP_KEY)).toBe('solid'));
+      expect(screen.queryByText(embeddedDict('ru')['err.windowBackdrop'])).not.toBeInTheDocument();
+      expect(applyBackdrop.mock.calls.map(([mode]) => mode)).toEqual(['acrylic', 'mica', 'solid']);
+    });
+
+    it('restores Mica and keeps its native color scheme in sync with the interface theme', async () => {
+      localStorage.setItem(WINDOW_BACKDROP_KEY, 'mica');
+      localStorage.setItem('ospanel.theme', 'light');
+      const applyBackdrop = vi.spyOn(ospanel, 'setWindowBackdrop').mockResolvedValue(true);
+      const { container } = render(<App />);
+      const shell = container.querySelector('.app-shell');
+      await waitFor(() => expect(shell).toHaveAttribute('data-window-backdrop', 'mica'));
+      expect(applyBackdrop).toHaveBeenLastCalledWith('mica', false);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Настройки' }));
+      fireEvent.click(await screen.findByRole('tab', { name: 'Интерфейс' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Тёмная$/ }));
+      await waitFor(() => expect(applyBackdrop).toHaveBeenLastCalledWith('mica', true));
+      expect(shell).toHaveAttribute('data-window-backdrop', 'mica');
     });
 
     it('previews installed code fonts and restores the code font independently of the interface', async () => {

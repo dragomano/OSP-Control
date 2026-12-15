@@ -34,6 +34,7 @@ const baseProps = () => ({
   onProjectAutostartChange: vi.fn(),
   themeMode: 'system' as ThemeMode,
   setTheme: vi.fn(),
+  windowBackdrop: { value: 'solid' as const, pending: false, failed: false, onChange: vi.fn() },
   accent: 'green',
   onAccentChange: vi.fn(),
   font: 'dm-sans',
