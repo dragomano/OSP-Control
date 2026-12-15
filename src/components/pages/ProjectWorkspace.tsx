@@ -163,7 +163,7 @@ export function ProjectWorkspace({
   const [engine, setEngine] = useState('nginx');
   const [apacheFile, setApacheFile] = useState('');
   const [applicationFile, setApplicationFile] = useState('.env');
-  const [phpFile, setPhpFile] = useState('.user.ini');
+  const [phpFile, setPhpFile] = useState('');
   const [loadingFiles, setLoadingFiles] = useState<ReadonlySet<string>>(() => new Set());
   const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
   const [fileRetry, setFileRetry] = useState(0);
@@ -259,12 +259,13 @@ export function ProjectWorkspace({
     menuState.busy ||
     nodeActionRun?.state === 'running';
   const applicationFiles = doc?.applicationFiles ?? [];
-  const phpFiles = doc?.files.filter(isPhpFile) ?? [];
+  const phpFiles = doc?.phpFiles?.[domain] ?? [];
   const htaccessFiles = doc?.files.filter(isHtaccess) ?? [];
   const apacheConfig = `apache/${domain}.conf`;
   const selectedApacheFile = htaccessFiles.includes(apacheFile) ? apacheFile : apacheConfig;
   const isRootFile = (path: string) => isPhpFile(path) || isHtaccess(path) || applicationFiles.includes(path);
-  const selectedPhpFile = phpFiles.includes(phpFile) ? phpFile : (phpFiles[0] ?? '.user.ini');
+  const selectedPhpFile = phpFiles.includes(phpFile) ? phpFile : (phpFiles[0] ?? '');
+  const sharedPhpDomains = domains.filter(({ domain }) => doc?.phpFiles?.[domain]?.includes(selectedPhpFile));
   const tabs = TABS.filter(([key]) => key !== 'application' || applicationFiles.length > 0);
   const selectedApplicationFile = applicationFiles.includes(applicationFile)
     ? applicationFile
@@ -444,7 +445,7 @@ export function ProjectWorkspace({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: fetch only when the selected file or workspace changes
   useEffect(() => {
-    if (!doc || !editingFile || file === 'project.ini') return;
+    if (!doc || !editingFile || !file || file === 'project.ini') return;
     void loadFiles([file], true);
   }, [doc, file, editingFile, fileRetry]);
 
@@ -523,7 +524,12 @@ export function ProjectWorkspace({
         const refreshed = await readProjectWorkspace(project);
         setDoc(
           (current) =>
-            current && { ...current, files: refreshed.files, applicationFiles: refreshed.applicationFiles },
+            current && {
+              ...current,
+              files: refreshed.files,
+              phpFiles: refreshed.phpFiles,
+              applicationFiles: refreshed.applicationFiles,
+            },
         );
         if (tab === 'application' && !refreshed.applicationFiles?.length) setTab('overview');
       }
@@ -1521,19 +1527,19 @@ export function ProjectWorkspace({
                           </Button>
                         ))}
                       </div>
-                      {engine === 'apache'
-                        ? fileTabs([apacheConfig, ...htaccessFiles], setApacheFile)
-                        : engine === 'php'
-                          ? fileTabs(phpFiles.length ? phpFiles : [file], setPhpFile)
-                          : fileTabs()}
-                      {engine === 'php' && (
+                      {engine !== 'php' &&
+                        (engine === 'apache'
+                          ? fileTabs([apacheConfig, ...htaccessFiles], setApacheFile)
+                          : fileTabs())}
+                      {engine === 'php' && file && (
                         <>
+                          {fileTabs(phpFiles, setPhpFile)}
                           <InfoNotice className="workspace-hint">{t('workspace.phpScope')}</InfoNotice>
-                          {domains.length > 1 && (
+                          {sharedPhpDomains.length > 1 && (
                             <NoticeText className="workspace-error" role="note">
                               <PathText
                                 text={t('workspace.phpShared', {
-                                  domains: domains
+                                  domains: sharedPhpDomains
                                     .map((item) => displayProjectDomain(item.domain))
                                     .join(', '),
                                 })}
@@ -1542,8 +1548,12 @@ export function ProjectWorkspace({
                           )}
                         </>
                       )}
-                      {codeEditor}
-                      {!isHtaccess(file) && (
+                      {file ? (
+                        codeEditor
+                      ) : (
+                        <InfoNotice className="workspace-hint">{t('diag.hint.webRoot')}</InfoNotice>
+                      )}
+                      {file && !isHtaccess(file) && (
                         <InfoNotice className="workspace-hint">
                           {t(engine === 'php' ? 'workspace.phpHint' : 'workspace.localConfigs')}
                         </InfoNotice>

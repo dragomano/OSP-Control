@@ -16,6 +16,7 @@ export type ProjectWorkspace = {
   baseDir: string;
   content: string | null;
   files: string[];
+  phpFiles?: Record<string, string[]>;
   // Environment files and starter configuration shown in the "Application files" tab.
   applicationFiles?: string[];
   readme?: string | null;

@@ -31,6 +31,7 @@ beforeEach(() => {
     baseDir: project.path,
     content: '[shop.test]\r\n',
     files: ['.user.ini'],
+    phpFiles: { 'shop.test': ['.user.ini'] },
   });
   mocks.getProjectModuleOptions.mockResolvedValue({ httpEngines: [], phpEngines: [], nodeEngines: [] });
   mocks.getGlobalProjectEngines.mockResolvedValue({ httpEngine: 'Nginx', phpEngine: '', nodeEngine: '' });

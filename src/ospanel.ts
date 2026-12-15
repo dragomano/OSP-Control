@@ -24,6 +24,7 @@ import {
   isProjectEnvironmentFile,
   type ProjectFileSave,
   type ProjectWorkspace,
+  projectDomains,
   type WorkspaceDatabase,
   type WorkspaceExampleInstaller,
 } from './projectWorkspace';
@@ -1695,16 +1696,44 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
     ...(await listProjectStarters()).flatMap(({ document }) => (document ? [document] : [])),
   ];
   const declaredFiles = packages.flatMap((doc) => doc.manifest.applicationFiles ?? []);
-  const applicationFiles = Array.from(demoProjectFiles.keys())
+  const projectFiles = Array.from(demoProjectFiles.keys())
     .filter((path) => path.startsWith(prefix))
-    .map((path) => path.slice(prefix.length))
-    .filter(
-      (path) =>
-        // .htaccess files belong to the Apache configuration tabs, as in read_project_workspace.
-        !/(?:^|\/)\.htaccess$/.test(path) &&
-        (isProjectEnvironmentFile(path) ||
-          declaredFiles.some((file) => path === file || path.endsWith(`/${file}`))),
-    );
+    .map((path) => path.slice(prefix.length));
+  const applicationFiles = projectFiles.filter(
+    (path) =>
+      // .htaccess files belong to the Apache configuration tabs, as in read_project_workspace.
+      !/(?:^|\/)\.htaccess$/.test(path) &&
+      (isProjectEnvironmentFile(path) ||
+        declaredFiles.some((file) => path === file || path.endsWith(`/${file}`))),
+  );
+  const content = demoProjectFiles.get(key) ?? null;
+  const phpFiles = Object.fromEntries(
+    projectDomains(content, project.domain).map(({ domain, values }) => {
+      const setting = (value: string | undefined, fallback: string) =>
+        value && value.toLowerCase() !== 'auto' ? value.replace(/\\/g, '/').replace(/^"|"$/g, '') : fallback;
+      const projectRoot = setting(values.project_root, '{base_dir}');
+      const webRoot = setting(values.web_root, '{project_root}')
+        .replace('{project_root}', projectRoot)
+        .replace('{base_dir}', '.');
+      const parts = webRoot.split('/').filter((part) => part && part !== '.');
+      if (
+        webRoot.startsWith('/') ||
+        parts.some((part) => part === '..' || /[:{}]/.test(part)) ||
+        parts[0]?.toLowerCase() === '.osp'
+      )
+        return [domain, []];
+      const prefix = parts.length ? `${parts.join('/')}/` : '';
+      const rootFile = `${prefix}.user.ini`;
+      const nested = projectFiles.filter(
+        (file) =>
+          file.startsWith(prefix) &&
+          file !== rootFile &&
+          file.endsWith('/.user.ini') &&
+          !file.startsWith('.osp/'),
+      );
+      return [domain, [rootFile, ...nested.sort()]];
+    }),
+  );
   const htaccessFiles = ['public/.htaccess'].filter((file) =>
     demoProjectFiles.has(`${project.path}/${file}`),
   );
@@ -1720,7 +1749,8 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
   const toolInstalled = tool ? demoExampleTools.has(tool.executable) : false;
   return {
     baseDir: project.path,
-    content: demoProjectFiles.get(key) ?? null,
+    content,
+    phpFiles,
     exampleInstaller: example && {
       ...example.view,
       tool:
@@ -1754,8 +1784,7 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
       'env.ini',
       'menu.ini',
       'tasks.ini',
-      '.user.ini',
-      'public/.user.ini',
+      ...(phpFiles[project.domain] ?? []),
       ...applicationFiles,
       ...htaccessFiles,
       ...['nginx', 'apache', 'caddy'].map((engine) => `${engine}/${project.domain}.conf`),

@@ -394,16 +394,21 @@ describe('project workspace drafts', () => {
     mocks.readProjectWorkspace.mockResolvedValue({
       baseDir: project.path,
       content,
-      files: ['.user.ini', 'api/.user.ini'],
+      files: ['public/.user.ini', 'public/assets/.user.ini'],
+      phpFiles: {
+        'shop.test': ['public/.user.ini', 'public/assets/.user.ini'],
+        'api.shop.test': ['public/.user.ini', 'public/assets/.user.ini'],
+      },
     });
     const { notify } = setup();
     fireEvent.click(await screen.findByRole('tab', { name: 'Environment' }));
     fireEvent.click(screen.getByRole('button', { name: t('workspace.phpSettings') }));
     expect(screen.getByRole('tab', { name: 'Configurations' })).toHaveAttribute('aria-selected', 'true');
-    const editor = await screen.findByRole('textbox', { name: 'Contents of .user.ini' });
+    const editor = await screen.findByRole('textbox', { name: 'Contents of public/.user.ini' });
     // The PHP file tab already names the file, so the editor head repeats neither its path nor language.
-    expect(screen.getByRole('button', { name: '.user.ini', pressed: true })).toBeVisible();
-    expect(screen.queryByText(`${project.path}\\.user.ini`)).toBeNull();
+    expect(screen.getByRole('button', { name: 'public/.user.ini', pressed: true })).toBeVisible();
+    expect(screen.queryByRole('button', { name: '.user.ini' })).not.toBeInTheDocument();
+    expect(screen.queryByText(`${project.path}\\public\\.user.ini`)).toBeNull();
     expect(screen.queryByText('INI')).toBeNull();
     // Both PHP hints highlight the path while preserving the surrounding sentence.
     const badges = screen.getAllByText('.user.ini', { selector: '.ui-path-badge' });
@@ -422,30 +427,58 @@ describe('project workspace drafts', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Domain' }), {
       target: { value: 'api.shop.test' },
     });
-    expect(screen.getByRole('textbox', { name: 'Contents of .user.ini' })).toHaveValue('memory_limit=256M\n');
-    fireEvent.click(screen.getByRole('button', { name: 'api/.user.ini' }));
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Contents of api/.user.ini' }), {
+    expect(screen.getByRole('textbox', { name: 'Contents of public/.user.ini' })).toHaveValue(
+      'memory_limit=256M\n',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'public/assets/.user.ini' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Contents of public/assets/.user.ini' }), {
       target: { value: 'memory_limit=128M\n' },
     });
-    fireEvent.click(screen.getByRole('button', { name: '.user.ini' }));
-    expect(await screen.findByRole('textbox', { name: 'Contents of .user.ini' })).toHaveValue(
+    fireEvent.click(screen.getByRole('button', { name: 'public/.user.ini' }));
+    expect(await screen.findByRole('textbox', { name: 'Contents of public/.user.ini' })).toHaveValue(
       'memory_limit=256M\n',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(notify).toHaveBeenCalledWith(t('workspace.savedFiles'), undefined));
-    expect(mocks.saveProjectFile).toHaveBeenCalledWith(project, '.user.ini', null, 'memory_limit=256M\n');
-    expect(mocks.saveProjectFile).toHaveBeenCalledWith(project, 'api/.user.ini', null, 'memory_limit=128M\n');
+    expect(mocks.saveProjectFile).toHaveBeenCalledWith(
+      project,
+      'public/.user.ini',
+      null,
+      'memory_limit=256M\n',
+    );
+    expect(mocks.saveProjectFile).toHaveBeenCalledWith(
+      project,
+      'public/assets/.user.ini',
+      null,
+      'memory_limit=128M\n',
+    );
     expect(screen.queryByText(t('workspace.createFile'))).not.toBeInTheDocument();
     expect(screen.queryByText(t('workspace.restartNeeded'))).not.toBeInTheDocument();
   });
 
   it('saves PHP drafts before changing their configured root and refreshes available paths', async () => {
     mocks.readProjectWorkspace
-      .mockResolvedValueOnce({ baseDir: project.path, content, files: ['api/.user.ini'] })
-      .mockResolvedValue({ baseDir: project.path, content, files: ['new-api/.user.ini'] });
+      .mockResolvedValueOnce({
+        baseDir: project.path,
+        content,
+        files: ['public/.user.ini'],
+        phpFiles: { 'shop.test': ['public/.user.ini'], 'api.shop.test': ['api/.user.ini'] },
+      })
+      .mockResolvedValue({
+        baseDir: project.path,
+        content,
+        files: ['public/.user.ini'],
+        phpFiles: { 'shop.test': ['public/.user.ini'], 'api.shop.test': ['new-api/.user.ini'] },
+      });
     setup();
     fireEvent.click(await screen.findByRole('tab', { name: 'Configurations' }));
     fireEvent.click(screen.getByRole('button', { name: 'PHP' }));
+    expect(screen.getByRole('button', { name: 'public/.user.ini', pressed: true })).toBeVisible();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Domain' }), {
+      target: { value: 'api.shop.test' },
+    });
+    expect(screen.queryByRole('button', { name: 'public/.user.ini' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
     fireEvent.change(await screen.findByRole('textbox', { name: 'Contents of api/.user.ini' }), {
       target: { value: 'memory_limit=256M\n' },
     });
@@ -470,6 +503,7 @@ describe('project workspace drafts', () => {
       baseDir: project.path,
       content: '[shop.test]\n',
       files: ['.user.ini'],
+      phpFiles: { 'shop.test': ['.user.ini'] },
     });
     mocks.readProjectFile.mockResolvedValue('memory_limit=128M\n');
     mocks.saveProjectFile.mockRejectedValueOnce(new Error('err.projectWorkspaceConflict'));
@@ -1099,7 +1133,8 @@ describe('project workspace drafts', () => {
     mocks.readProjectWorkspace.mockResolvedValue({
       baseDir: project.path,
       content,
-      files: ['.user.ini', 'public/.user.ini', 'public/.htaccess'],
+      files: ['public/.user.ini', 'public/assets/.user.ini', 'public/.htaccess'],
+      phpFiles: { 'shop.test': ['public/.user.ini', 'public/assets/.user.ini'] },
     });
     mocks.readProjectFile.mockImplementation(async (_project, file) => `# ${file}\n`);
     setup();
@@ -1107,12 +1142,12 @@ describe('project workspace drafts', () => {
     await screen.findByRole('textbox', { name: 'Contents of nginx/shop.test.conf' });
     await waitFor(() =>
       expect(mocks.readProjectFile.mock.calls.map((call) => call[1]).sort()).toEqual([
-        '.user.ini',
         'apache/shop.test.conf',
         'caddy/shop.test.conf',
         'nginx/shop.test.conf',
         'public/.htaccess',
         'public/.user.ini',
+        'public/assets/.user.ini',
       ]),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Caddy' }));
@@ -1121,10 +1156,12 @@ describe('project workspace drafts', () => {
       '# caddy/shop.test.conf\n',
     );
     fireEvent.click(screen.getByRole('button', { name: 'PHP' }));
-    expect(screen.getByRole('textbox', { name: 'Contents of .user.ini' })).toHaveValue('# .user.ini\n');
-    fireEvent.click(screen.getByRole('button', { name: 'public/.user.ini' }));
     expect(screen.getByRole('textbox', { name: 'Contents of public/.user.ini' })).toHaveValue(
       '# public/.user.ini\n',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'public/assets/.user.ini' }));
+    expect(screen.getByRole('textbox', { name: 'Contents of public/assets/.user.ini' })).toHaveValue(
+      '# public/assets/.user.ini\n',
     );
   });
 

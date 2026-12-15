@@ -623,13 +623,13 @@ describe('demo isolation and navigation', () => {
   });
 
   it.each([
-    ['wordpress.test', '.user.ini', 'memory_limit = 128M'],
+    ['wordpress.test', 'public/uploads/.user.ini', 'memory_limit = 128M'],
     ['wordpress.test', 'public/.user.ini', 'upload_max_filesize = 32M'],
     ['wordpress.test', 'nginx/wordpress.test.conf', 'env/wordpress.test.conf'],
     ['wordpress.test', 'apache/wordpress.test.conf', 'Header set X-Demo-Project "wordpress.test"'],
     ['wordpress.test', 'caddy/wordpress.test.conf', 'php_fastcgi {php_engine}:9000'],
     ['wordpress.test', 'public/.htaccess', 'RewriteRule . /index.php'],
-    ['symfony.test', '.user.ini', 'log_errors = On'],
+    ['symfony.test', 'public/.user.ini', 'log_errors = On'],
     ['php.test', 'public/.user.ini', 'post_max_size = 40M'],
   ])('exposes %s configuration %s with sample content', async (domain, file, expectedContent) => {
     const { projects } = await discoverOsPanel();
@@ -637,6 +637,7 @@ describe('demo isolation and navigation', () => {
     if (!project) throw new Error(`Missing demo project ${domain}`);
     const workspace = await readProjectWorkspace(project);
     expect(workspace.files).toContain(file);
+    expect(workspace.files).not.toContain('.user.ini');
     expect(workspace.applicationFiles).not.toContain(file);
     await expect(readProjectFile(project, file)).resolves.toContain(expectedContent);
   });

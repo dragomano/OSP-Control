@@ -62,6 +62,7 @@ $sourcedir = __DIR__ . '/Sources';
     '.env.dev.local': 'APP_DEBUG=0\n',
   },
   wordpress: {
+    'public/uploads/.user.ini': 'memory_limit = 128M\n',
     'public/wp-config.php': `<?php
 define('DB_NAME', 'wordpress_demo');
 define('DB_USER', 'demo');
@@ -81,26 +82,21 @@ require_once ABSPATH . 'wp-settings.php';
   },
 };
 
-const samplePhpSettings = {
-  '.user.ini': `; PHP settings for scripts served from the project directory.
-display_errors = Off
+const samplePhpSettings = `; PHP settings for the public document root, including media uploads.
 log_errors = On
-memory_limit = 128M
-max_execution_time = 30
-`,
-  'public/.user.ini': `; PHP settings for the public document root, including media uploads.
 memory_limit = 256M
 upload_max_filesize = 32M
 post_max_size = 40M
 max_execution_time = 60
-`,
-};
+`;
 
 function exampleFiles(template: ProjectTemplate, domain: string): Record<string, string> {
   const files: Record<string, string> = {
-    ...(template.php ? samplePhpSettings : {}),
     ...sampleFiles[template.id],
   };
+  if (template.php && template.webRoot === '{base_dir}\\public') {
+    files['public/.user.ini'] = samplePhpSettings;
+  }
   const assets = template.starter?.assets;
   for (const engine of ['nginx', 'apache', 'caddy']) {
     const config = assets?.[`${engine}.conf`];

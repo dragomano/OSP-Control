@@ -13,7 +13,9 @@ use serde::Serialize;
 
 use crate::{
     error::CommandError,
+    panel_api::dat_field,
     paths::{external_path, normalize_project_domain, resolve_installation},
+    project_diagnostics::{expand, field, globals},
 };
 
 pub(crate) const MAX_FILE: u64 = 1_048_576;
@@ -26,6 +28,7 @@ pub(crate) struct ProjectWorkspace {
     base_dir: String,
     content: Option<String>,
     files: Vec<String>,
+    php_files: BTreeMap<String, Vec<String>>,
     application_files: Vec<String>,
     readme: Option<String>,
     installers: BTreeMap<String, String>,
@@ -208,14 +211,85 @@ fn configuration_directories(dir: &Path) -> Result<BTreeSet<String>, CommandErro
     Ok(directories)
 }
 
-fn php_files(dir: &Path) -> Result<BTreeSet<String>, CommandError> {
-    Ok(configuration_directories(dir)?
-        .into_iter()
-        .filter(|directory| {
-            directory.is_empty() || application_path(dir, directory).is_ok_and(|path| path.is_dir())
+fn is_public_directory(dir: &Path, path: &Path) -> bool {
+    path.strip_prefix(dir).is_ok_and(|relative| {
+        !relative.components().next().is_some_and(|part| part.as_os_str().eq_ignore_ascii_case(".osp"))
+    })
+}
+
+fn php_roots(root: &Path, dir: &Path, domain: &str, sections: &Sections) -> BTreeMap<String, PathBuf> {
+    let global = globals(root);
+    let defaults = global.as_ref().and_then(|json| dat_field(json, "projects"));
+    let empty = BTreeMap::new();
+    let domains = sections.iter().map(|(domain, settings)| (domain.as_str(), settings));
+    let implicit_domain = std::iter::once((domain, &empty)).filter(|_| sections.is_empty());
+    domains
+        .chain(implicit_domain)
+        .filter_map(|(domain, settings)| {
+            let is_set = |value: &str| !value.is_empty() && !value.eq_ignore_ascii_case("auto");
+            let setting = |key, fallback: &str| {
+                let default = field(defaults, key);
+                settings
+                    .get(key)
+                    .filter(|value| is_set(value))
+                    .cloned()
+                    .unwrap_or_else(|| if is_set(&default) { default } else { fallback.into() })
+            };
+            let project = expand(&setting("project_root", "{base_dir}"), root, dir, domain, "{base_dir}");
+            let web = setting("web_root", "{project_root}");
+            let project = project.as_deref().or_else(|| (!web.contains("{project_root}")).then_some(""))?;
+            let expanded = expand(&web, root, dir, domain, project)?;
+            let path = configured_directory(dir, dir, &expanded)?;
+            (path.is_dir() && is_public_directory(dir, &path)).then(|| (domain.to_owned(), path))
         })
-        .map(|directory| configuration_file(&directory, ".user.ini"))
-        .collect())
+        .collect()
+}
+
+fn php_files(dir: &Path, web: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    let mut directories = vec![web.to_path_buf()];
+    while let Some(directory) = directories.pop() {
+        if child(&directory, ".user.ini")
+            .is_ok_and(|path| path.is_file() || (directory == web && !path.exists()))
+        {
+            let relative = directory.strip_prefix(dir).expect("public directories are within the project");
+            files.push(configuration_file(&relative.to_string_lossy().replace('\\', "/"), ".user.ini"));
+        }
+        let Ok(entries) = fs::read_dir(&directory) else { continue };
+        directories.extend(entries.flatten().filter_map(|entry| {
+            if !entry.file_type().ok()?.is_dir() {
+                return None;
+            }
+            let path = child(&directory, entry.file_name().to_str()?).ok()?;
+            is_public_directory(dir, &path).then_some(path)
+        }));
+    }
+    files.sort_unstable_by(|a, b| a.matches('/').count().cmp(&b.matches('/').count()).then_with(|| a.cmp(b)));
+    files
+}
+
+fn php_file_path(root: &Path, dir: &Path, domain: &str, directory: &str) -> Result<PathBuf, CommandError> {
+    let denied = || CommandError::new("err.accessDenied");
+    if directory.contains('\\')
+        || (!directory.is_empty()
+            && directory
+                .split('/')
+                .any(|part| matches!(part, "" | "." | "..") || part.contains([':', '{', '}'])))
+    {
+        return Err(denied());
+    }
+    let path = application_path(dir, directory)?;
+    if !path.is_dir() || !is_public_directory(dir, &path) {
+        return Err(denied());
+    }
+    let file = child(&path, ".user.ini")?;
+    let roots = php_roots(root, dir, &name(domain)?, &sections_at(dir)?);
+    if roots.values().any(|web| path.starts_with(web) && (file.is_file() || (&path == web && !file.exists())))
+    {
+        Ok(file)
+    } else {
+        Err(denied())
+    }
 }
 
 fn configuration_file(directory: &str, file: &str) -> String {
@@ -407,13 +481,19 @@ pub(crate) fn manifest_directory(
     candidates.next().is_none().then_some(only)
 }
 
-fn file_path(dir: &Path, domain: &str, file: &str, create: bool) -> Result<PathBuf, CommandError> {
+fn file_path(
+    root: &Path,
+    dir: &Path,
+    domain: &str,
+    file: &str,
+    create: bool,
+) -> Result<PathBuf, CommandError> {
     let (directory, filename) = file.rsplit_once('/').unwrap_or(("", file));
     if filename == ".user.ini" {
-        if !php_files(dir)?.contains(file) {
+        if file.starts_with('/') {
             return Err(CommandError::new("err.accessDenied"));
         }
-        return application_path(dir, file);
+        return php_file_path(root, dir, domain, directory);
     }
     let directories = configuration_directories(dir)?;
     let managed_directory = !file.starts_with('/') && directories.contains(directory);
@@ -462,14 +542,23 @@ fn file_path(dir: &Path, domain: &str, file: &str, create: bool) -> Result<PathB
 
 fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspace, CommandError> {
     let dir = base(root, domain, base_dir)?;
-    let content = read(&file_path(&dir, domain, "project.ini", false)?)?;
+    let domain = name(domain)?;
+    let content = read(&file_path(root, &dir, &domain, "project.ini", false)?)?;
     let sections = content.as_ref().map(|c| parse(c)).transpose()?.unwrap_or_default();
     let mut domains: Vec<_> = sections.keys().cloned().collect();
     if domains.is_empty() {
-        domains.push(name(domain)?);
+        domains.push(domain.clone());
     }
     let mut files = vec!["project.ini".into(), "env.ini".into(), "menu.ini".into(), "tasks.ini".into()];
-    files.extend(php_files(&dir)?);
+    let mut php_by_root = BTreeMap::new();
+    let php_files: BTreeMap<_, _> = php_roots(root, &dir, &domain, &sections)
+        .into_iter()
+        .map(|(domain, web)| {
+            let files = php_by_root.entry(web.clone()).or_insert_with(|| php_files(&dir, &web));
+            (domain, files.clone())
+        })
+        .collect();
+    files.extend(php_files.get(&domain).into_iter().flatten().cloned());
     let directories = configuration_directories(&dir)?;
     files.extend(
         directories
@@ -500,7 +589,6 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
         .flatten()
         .filter(|database| database.engine != "none")
         .map(|database| WorkspaceDatabase { engine: database.engine, name: database.name });
-    let domain = name(domain)?;
     let settings = sections.get(&domain);
     let node_dir = manifest_directory(root, &dir, settings, "package.json");
     let site_url = sections
@@ -510,6 +598,7 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
         base_dir: external_path(&dir).to_string_lossy().into_owned(),
         content,
         files,
+        php_files,
         application_files: application,
         readme: readme_candidates()
             .into_iter()
@@ -721,7 +810,7 @@ pub(crate) fn save(
         return Err(invalid());
     }
     let dir = base(root, domain, base_dir)?;
-    let path = file_path(&dir, domain, file, false)?;
+    let path = file_path(root, &dir, domain, file, false)?;
     if read(&path)?.as_deref() != original {
         return Err(conflict());
     }
@@ -747,7 +836,7 @@ pub(crate) fn save(
     if original == Some(next.as_str()) {
         return Ok(ProjectFileSave { content: next, backup_path: None });
     }
-    let path = file_path(&dir, domain, file, true)?;
+    let path = file_path(root, &dir, domain, file, true)?;
     let stamp = format!(
         "{}-{}",
         std::process::id(),
@@ -771,7 +860,7 @@ pub(crate) fn save(
         out.sync_all()?;
         drop(out);
         if base(root, domain, base_dir)? != dir
-            || file_path(&dir, domain, file, false)? != path
+            || file_path(root, &dir, domain, file, false)? != path
             || read(&path)?.as_deref() != original
         {
             return Err(conflict());
@@ -809,7 +898,7 @@ fn project_menu_document(content: Option<&str>) -> Result<crate::menu::MenuDocum
 
 fn read_menu(root: &Path, domain: &str, base_dir: &str) -> Result<crate::menu::MenuDocument, CommandError> {
     let dir = base(root, domain, base_dir)?;
-    project_menu_document(read(&file_path(&dir, domain, "menu.ini", false)?)?.as_deref())
+    project_menu_document(read(&file_path(root, &dir, domain, "menu.ini", false)?)?.as_deref())
 }
 
 fn write_menu(
@@ -820,7 +909,7 @@ fn write_menu(
     expected_revision: &str,
 ) -> Result<crate::menu::MenuSaveResult, CommandError> {
     let dir = base(root, domain, base_dir)?;
-    let original = read(&file_path(&dir, domain, "menu.ini", false)?)?;
+    let original = read(&file_path(root, &dir, domain, "menu.ini", false)?)?;
     if project_menu_document(original.as_deref())?.revision != expected_revision {
         return Err(conflict());
     }
@@ -866,7 +955,7 @@ pub fn read_project_file(
     custom_path: Option<String>,
 ) -> Result<Option<String>, CommandError> {
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
-    read(&file_path(&base(&root, &domain, &base_dir)?, &domain, &file, false)?)
+    read(&file_path(&root, &base(&root, &domain, &base_dir)?, &domain, &file, false)?)
 }
 
 #[tauri::command]
@@ -941,8 +1030,12 @@ mod tests {
         assert!(doc.files.contains(&"nginx/shop.test.conf".into()));
         assert!(base(&f.0, "unknown.test", &f.dir()).is_err());
         assert!(base(&f.0, "shop.test", f.0.to_str().unwrap()).is_err());
-        assert!(file_path(&PathBuf::from(f.dir()), "shop.test", "../../system/program.dat", false).is_err());
-        assert!(file_path(&PathBuf::from(f.dir()), "shop.test", "nginx/unknown.test.conf", false).is_err());
+        assert!(
+            file_path(&f.0, &PathBuf::from(f.dir()), "shop.test", "../../system/program.dat", false).is_err()
+        );
+        assert!(
+            file_path(&f.0, &PathBuf::from(f.dir()), "shop.test", "nginx/unknown.test.conf", false).is_err()
+        );
     }
 
     #[test]
@@ -987,7 +1080,7 @@ mod tests {
         for file in [".osp/laravel-readme.md", ".osp/wordpress-readme.md"] {
             fs::write(dir.join(file), "# Starter instructions").unwrap();
             assert_eq!(workspace(&f.0, "shop.test", &f.dir()).unwrap().readme.as_deref(), Some(file));
-            assert!(file_path(&dir, "shop.test", file, true).is_err());
+            assert!(file_path(&f.0, &dir, "shop.test", file, true).is_err());
             fs::remove_file(dir.join(file)).unwrap();
         }
         fs::remove_file(dir.join("README.md")).unwrap();
@@ -1017,7 +1110,7 @@ mod tests {
         assert!(!doc.files.contains(&"wp-config.php".into()));
         assert!(save(&f.0, "shop.test", &f.dir(), "wp-config.php", None, "new").is_err());
         for file in ["../.env", "public/../.env", "other/.env", "public/index.php"] {
-            assert!(file_path(&dir, "shop.test", file, false).is_err());
+            assert!(file_path(&f.0, &dir, "shop.test", file, false).is_err());
         }
     }
 
@@ -1039,13 +1132,13 @@ mod tests {
         let doc = workspace(&f.0, "shop.test", &f.dir()).unwrap();
         assert_eq!(doc.application_files, [config]);
         assert_eq!(
-            read(&file_path(&dir, "shop.test", config, false).unwrap()).unwrap().as_deref(),
+            read(&file_path(&f.0, &dir, "shop.test", config, false).unwrap()).unwrap().as_deref(),
             Some(original)
         );
         let result = save(&f.0, "shop.test", &f.dir(), config, Some(original), edited).unwrap();
         assert_eq!(fs::read_to_string(dir.join(config)).unwrap(), edited.replace('\n', "\r\n"));
         assert_eq!(fs::read_to_string(result.backup_path.unwrap()).unwrap(), original);
-        assert!(file_path(&dir, "shop.test", ".vitepress/internal.ts", false).is_err());
+        assert!(file_path(&f.0, &dir, "shop.test", ".vitepress/internal.ts", false).is_err());
     }
 
     #[test]
@@ -1064,7 +1157,7 @@ mod tests {
         assert!(doc.files.contains(&"application/.env".into()));
         assert!(doc.files.contains(&"application/www/wp-config.php".into()));
         fs::write(dir.join(".osp/project.ini"), "[shop.test]\nweb_root = {base_dir}\\..\\outside\n").unwrap();
-        assert!(file_path(&dir, "shop.test", "../outside/wp-config.php", false).is_err());
+        assert!(file_path(&f.0, &dir, "shop.test", "../outside/wp-config.php", false).is_err());
     }
 
     #[test]
@@ -1091,11 +1184,11 @@ mod tests {
         let doc = workspace(&f.0, "shop.test", &f.dir()).unwrap();
         assert_eq!(doc.application_files, managed);
         for file in doc.application_files {
-            let path = file_path(&dir, "shop.test", &file, false).unwrap();
+            let path = file_path(&f.0, &dir, "shop.test", &file, false).unwrap();
             assert_eq!(read(&path).unwrap().as_deref(), Some("APP_DEBUG=0\n"));
         }
         for file in unmanaged.into_iter().chain(["/.env.dev", "api/../.env.dev", "api/.env.staging:stream"]) {
-            assert!(file_path(&dir, "shop.test", file, false).is_err());
+            assert!(file_path(&f.0, &dir, "shop.test", file, false).is_err());
         }
         let edited = save(
             &f.0,
@@ -1120,9 +1213,9 @@ mod tests {
         fs::write(dir.join("api/.env.example"), template).unwrap();
         let doc = workspace(&f.0, "shop.test", &f.dir()).unwrap();
         assert_eq!(doc.application_files, ["api/.env.example"]);
-        let example = file_path(&dir, "shop.test", "api/.env.example", false).unwrap();
+        let example = file_path(&f.0, &dir, "shop.test", "api/.env.example", false).unwrap();
         assert_eq!(read(&example).unwrap().as_deref(), Some(template));
-        assert!(file_path(&dir, "shop.test", "../api/.env.example", false).is_err());
+        assert!(file_path(&f.0, &dir, "shop.test", "../api/.env.example", false).is_err());
         assert!(save(&f.0, "shop.test", &f.dir(), "api/.env.example", Some(template), "").is_err());
         assert!(save(&f.0, "shop.test", &f.dir(), ".env", None, template).is_err());
         let created = save(&f.0, "shop.test", &f.dir(), "api/.env", None, template).unwrap();
@@ -1162,7 +1255,7 @@ mod tests {
         assert!(!doc.files.contains(&"api/.htaccess".into()));
         assert!(!doc.files.contains(&"other/.htaccess".into()));
         for invalid in ["/.htaccess", "public/../.htaccess", "other/.htaccess"] {
-            assert!(file_path(&dir, "shop.test", invalid, false).is_err());
+            assert!(file_path(&f.0, &dir, "shop.test", invalid, false).is_err());
         }
         assert!(
             save(&f.0, "shop.test", &f.dir(), "api/.htaccess", None, "DirectoryIndex index.php\n").is_err()
@@ -1186,10 +1279,13 @@ mod tests {
         let dir = PathBuf::from(f.dir());
         fs::create_dir_all(dir.join("public")).unwrap();
         fs::create_dir_all(dir.join("api")).unwrap();
+        fs::write(dir.join(".user.ini"), "memory_limit=64M\n").unwrap();
         let doc = workspace(&f.0, "shop.test", &f.dir()).unwrap();
-        for file in [".user.ini", "public/.user.ini", "api/.user.ini"] {
-            assert!(doc.files.contains(&file.into()));
-            let path = file_path(&dir, "shop.test", file, false).unwrap();
+        assert_eq!(doc.php_files["shop.test"], ["public/.user.ini"]);
+        assert_eq!(doc.php_files["api.shop.test"], ["api/.user.ini"]);
+        assert!(!doc.files.contains(&".user.ini".into()));
+        for file in ["public/.user.ini", "api/.user.ini"] {
+            let path = file_path(&f.0, &dir, "shop.test", file, false).unwrap();
             assert_eq!(read(&path).unwrap(), None);
             assert!(!path.exists());
             let first = save(&f.0, "shop.test", &f.dir(), file, None, "memory_limit=256M\n").unwrap();
@@ -1202,26 +1298,50 @@ mod tests {
             assert_eq!(fs::read_to_string(updated.backup_path.unwrap()).unwrap(), first.content);
         }
         assert!(!dir.join(".osp/.user.ini").exists());
-        for file in
-            ["../.user.ini", "public/../.user.ini", "other/.user.ini", ".osp/.user.ini", "public/.USER.INI"]
-        {
-            assert!(file_path(&dir, "shop.test", file, true).is_err());
+        for file in [
+            ".user.ini",
+            "/.user.ini",
+            "../.user.ini",
+            "public/../.user.ini",
+            "other/.user.ini",
+            ".osp/.user.ini",
+            "public/.USER.INI",
+        ] {
+            assert!(file_path(&f.0, &dir, "shop.test", file, true).is_err());
         }
+        assert_eq!(fs::read_to_string(dir.join(".user.ini")).unwrap(), "memory_limit=64M\n");
     }
 
     #[test]
     fn php_settings_follow_existing_configured_roots_only() {
         let f = Fixture::new();
         let dir = PathBuf::from(f.dir());
-        fs::create_dir_all(dir.join("app/www")).unwrap();
-        fs::write(dir.join(".osp/project.ini"), "[shop.test]\nproject_root={base_dir}/app\nweb_root={base_dir}/app/www\n[api.shop.test]\nweb_root={base_dir}/missing\n").unwrap();
+        fs::create_dir_all(dir.join("app/www/assets/images")).unwrap();
+        fs::create_dir_all(dir.join("app/www/empty")).unwrap();
+        fs::create_dir_all(dir.join("public")).unwrap();
+        for file in ["app/.user.ini", "app/www/assets/images/.user.ini", "public/.user.ini", ".osp/.user.ini"]
+        {
+            fs::write(dir.join(file), "memory_limit=64M\n").unwrap();
+        }
+        fs::write(dir.join(".osp/project.ini"), "[shop.test]\nproject_root={base_dir}/app\nweb_root=\"{project_root}\\www\"\n[api.shop.test]\nweb_root={base_dir}/missing\n").unwrap();
         let doc = workspace(&f.0, "shop.test", &f.dir()).unwrap();
-        assert!(doc.files.contains(&"app/.user.ini".into()));
-        assert!(doc.files.contains(&"app/www/.user.ini".into()));
-        assert!(!doc.files.contains(&"missing/.user.ini".into()));
-        assert!(save(&f.0, "shop.test", &f.dir(), "missing/.user.ini", None, "test").is_err());
+        assert_eq!(doc.php_files["shop.test"], ["app/www/.user.ini", "app/www/assets/images/.user.ini"]);
+        assert!(!doc.php_files.contains_key("api.shop.test"));
+        let nested = "app/www/assets/images/.user.ini";
+        let previous = read(&file_path(&f.0, &dir, "shop.test", nested, false).unwrap()).unwrap();
+        assert!(
+            save(&f.0, "shop.test", &f.dir(), nested, previous.as_deref(), "memory_limit=128M\n").is_ok()
+        );
+        for file in ["app/.user.ini", "public/.user.ini", "missing/.user.ini", "app/www/empty/.user.ini"] {
+            assert!(file_path(&f.0, &dir, "shop.test", file, false).is_err());
+        }
         fs::write(dir.join(".osp/project.ini"), "[shop.test]\nweb_root={base_dir}/../outside\n").unwrap();
-        assert!(file_path(&dir, "shop.test", "../outside/.user.ini", false).is_err());
+        assert!(workspace(&f.0, "shop.test", &f.dir()).unwrap().php_files.is_empty());
+        assert!(file_path(&f.0, &dir, "shop.test", "../outside/.user.ini", false).is_err());
+        fs::write(dir.join(".osp/project.ini"), "[shop.test]\nweb_root={base_dir}\n").unwrap();
+        let doc = workspace(&f.0, "shop.test", &f.dir()).unwrap();
+        assert_eq!(doc.php_files["shop.test"], [".user.ini", "app/.user.ini", "public/.user.ini", nested]);
+        assert!(file_path(&f.0, &dir, "shop.test", ".osp/.user.ini", false).is_err());
     }
 
     #[test]
