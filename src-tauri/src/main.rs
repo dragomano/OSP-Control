@@ -468,6 +468,7 @@ fn main() {
             locales::read_locale,
             locales::list_locales,
             shell::list_log_sources,
+            shell::find_project_log_source,
             shell::read_log_tail,
             shell::clear_logs,
             backups::list_backups_command,

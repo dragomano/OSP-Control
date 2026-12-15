@@ -4,6 +4,7 @@ import {
   Check,
   Clock3,
   FileCode2,
+  FileText,
   FolderOpen,
   Globe2,
   Hammer,
@@ -52,6 +53,7 @@ import { type ProjectTask, parseProjectTasks, renderProjectTasks, taskErrors } f
 import { projectTemplate, type StarterManifest, starterText } from '../../projectTemplates';
 import {
   appendProjectDomain,
+  type ProjectLogTarget,
   patchProjectIni,
   projectDomains,
   projectOpeningUrl,
@@ -131,6 +133,7 @@ export function ProjectWorkspace({
   onClose,
   onOpenTerminal,
   onRestartPanel,
+  onOpenLog,
   onStateChange,
 }: {
   project: OsPanelProject;
@@ -139,6 +142,7 @@ export function ProjectWorkspace({
   onClose: () => void;
   onOpenTerminal: () => void;
   onRestartPanel: () => void;
+  onOpenLog?: (project: OsPanelProject, target: ProjectLogTarget) => Promise<void>;
   onStateChange?: (state: { dirty: boolean; busy: boolean }) => void;
 }) {
   const { t, lang, dir } = useI18n();
@@ -164,6 +168,7 @@ export function ProjectWorkspace({
   const [apacheFile, setApacheFile] = useState('');
   const [applicationFile, setApplicationFile] = useState('.env');
   const [phpFile, setPhpFile] = useState('');
+  const [openingLog, setOpeningLog] = useState(false);
   const [loadingFiles, setLoadingFiles] = useState<ReadonlySet<string>>(() => new Set());
   const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
   const [fileRetry, setFileRetry] = useState(0);
@@ -577,6 +582,15 @@ export function ProjectWorkspace({
       await action();
     } catch (error) {
       notify(errorText(t, error, 'workspace.failed'));
+    }
+  };
+  const openLog = async (target: ProjectLogTarget) => {
+    if (!onOpenLog || openingLog) return;
+    setOpeningLog(true);
+    try {
+      await run(() => onOpenLog(project, target));
+    } finally {
+      setOpeningLog(false);
     }
   };
   const runTask = async ({ command, domain, name }: ProjectTask) => {
@@ -1527,13 +1541,50 @@ export function ProjectWorkspace({
                           </Button>
                         ))}
                       </div>
-                      {engine !== 'php' &&
-                        (engine === 'apache'
-                          ? fileTabs([apacheConfig, ...htaccessFiles], setApacheFile)
-                          : fileTabs())}
+                      {(file || onOpenLog) && (
+                        <div className="workspace-file-head workspace-config-files">
+                          {engine === 'php'
+                            ? file && fileTabs(phpFiles, setPhpFile)
+                            : engine === 'apache'
+                              ? fileTabs([apacheConfig, ...htaccessFiles], setApacheFile)
+                              : fileTabs()}
+                          {onOpenLog && (
+                            <Actions>
+                              {engine === 'php' && selectedPhpFile && (
+                                <Button
+                                  type="button"
+                                  className="secondary-button"
+                                  disabled={locked || openingLog}
+                                  onClick={() => void openLog({ domain, kind: 'php', file: selectedPhpFile })}
+                                >
+                                  <FileText size={15} />
+                                  {t('workspace.openPhpLog')}
+                                </Button>
+                              )}
+                              <Button
+                                type="button"
+                                className="secondary-button"
+                                disabled={locked || openingLog}
+                                onClick={() => void openLog({ domain, kind: 'access' })}
+                              >
+                                <FileText size={15} />
+                                {t('workspace.openAccessLog')}
+                              </Button>
+                              <Button
+                                type="button"
+                                className="secondary-button"
+                                disabled={locked || openingLog}
+                                onClick={() => void openLog({ domain, kind: 'error' })}
+                              >
+                                <FileText size={15} />
+                                {t('workspace.openErrorLog')}
+                              </Button>
+                            </Actions>
+                          )}
+                        </div>
+                      )}
                       {engine === 'php' && file && (
                         <>
-                          {fileTabs(phpFiles, setPhpFile)}
                           <InfoNotice className="workspace-hint">{t('workspace.phpScope')}</InfoNotice>
                           {sharedPhpDomains.length > 1 && (
                             <NoticeText className="workspace-error" role="note">

@@ -96,6 +96,9 @@ function exampleFiles(template: ProjectTemplate, domain: string): Record<string,
   };
   if (template.php && template.webRoot === '{base_dir}\\public') {
     files['public/.user.ini'] = samplePhpSettings;
+    if (domain === 'php.test') {
+      files['public/.user.ini'] += 'error_log = "C:/OSPanel/home/php.test/php-errors.log"\n';
+    }
   }
   const assets = template.starter?.assets;
   for (const engine of ['nginx', 'apache', 'caddy']) {

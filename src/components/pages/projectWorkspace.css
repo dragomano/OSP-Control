@@ -206,6 +206,11 @@
 .workspace-file-head > .workspace-file-tabs {
   margin-bottom: 0;
 }
+.workspace-config-files > .ui-actions {
+  margin-inline-start: auto;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
 .workspace-file-head b {
   font-weight: 500;
   overflow-wrap: anywhere;

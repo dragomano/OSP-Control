@@ -91,6 +91,7 @@ import {
   discoverOsPanel,
   fetchLogTail,
   fetchOverviewMetrics,
+  findProjectLogSource,
   getMailUnreadCount,
   getProjectModuleOptions,
   getUserInfo,
@@ -130,7 +131,7 @@ import {
   type StarterEntry,
   starterText,
 } from './projectTemplates';
-import { patchProjectIni } from './projectWorkspace';
+import { type ProjectLogTarget, patchProjectIni, projectLogSource } from './projectWorkspace';
 import {
   CODE_FONT_KEY,
   GITHUB_STAR_DISMISSED_KEY,
@@ -355,12 +356,18 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
   const ramHistory = useModuleRamHistory(snapshot?.path ?? null, page === 'overview');
   const [activityLines, setActivityLines] = useState<string[] | null>(null);
   const [logSources, setLogSources] = useState<LogSource[]>([]);
+  const [logCatalogState, setLogCatalogState] = useState<'loading' | 'ready' | 'unavailable'>('unavailable');
   const [logSource, setLogSource] = useState('general.log');
   const [logLines, setLogLines] = useState<string[]>([]);
+  const [logReading, setLogReading] = useState(false);
   const [logAuto, setLogAuto] = useState(false);
   const [logClearing, setLogClearing] = useState(false);
   const logClearingRef = useRef(false);
   const logSourceRef = useRef(logSource);
+  const logSourcesRequestRef = useRef(0);
+  const openedProjectLog = useRef<
+    { source: LogSource; baseDir: string; target: ProjectLogTarget } | undefined
+  >(undefined);
   logSourceRef.current = logSource;
   // Local edits to the project list: the panel rescans home/ only at its own startup,
   // so created and deleted domains diverge from the API data until a restart.
@@ -732,10 +739,10 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
 
   // The log tail loading lives in App so the "Logs" badge and the page show the same data.
   const loadLogTail = useCallback(
-    async (silent = false) => {
+    async (silent = false, source = logSourceRef.current) => {
       if (logClearingRef.current) return;
       const request = ++logRequestRef.current;
-      const source = logSource;
+      setLogReading(true);
 
       try {
         const lines = await fetchLogTail(source, 300);
@@ -744,9 +751,11 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
         if (!silent && request === logRequestRef.current && source === logSourceRef.current) {
           notify(errorText(t, error, 'logs.toastReadFailed'));
         }
+      } finally {
+        if (request === logRequestRef.current && source === logSourceRef.current) setLogReading(false);
       }
     },
-    [logSource, notify, t],
+    [notify, t],
   );
 
   const selectLogSource = useCallback((source: string) => {
@@ -755,6 +764,7 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
     logSourceRef.current = source;
     logRequestRef.current += 1;
     setLogLines([]);
+    setLogReading(true);
     setLogSource(source);
   }, []);
 
@@ -780,7 +790,12 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
       const count = await clearLogs(source);
       if (source === null || source === logSourceRef.current) setLogLines([]);
       if (source === null || source === 'general.log') setActivityLines([]);
-      notify(source === null ? t('logs.toastAllCleared', { count }) : t('logs.toastCleared', { source }));
+      const target = logSources.find(({ name }) => name === source);
+      notify(
+        source === null
+          ? t('logs.toastAllCleared', { count })
+          : t('logs.toastCleared', { source: target?.projectPath ? target.label : source }),
+      );
       return null;
     } catch (error) {
       return errorText(t, error, 'logs.toastClearFailed');
@@ -794,22 +809,71 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
     }
   };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the source list is read once at startup — no need to refetch on every log switch
-  useEffect(() => {
-    void (async () => {
-      try {
-        const list = await listLogSources();
-        setLogSources(list);
-        if (list.length > 0 && !list.some((item) => item.name === logSource)) selectLogSource(list[0].name);
-      } catch (error) {
-        notify(errorText(t, error, 'logs.toastSourcesFailed'));
+  const loadLogSources = useCallback(async () => {
+    const request = ++logSourcesRequestRef.current;
+    setLogCatalogState('loading');
+    try {
+      const catalog = await listLogSources();
+      if (request !== logSourcesRequestRef.current) return;
+      const opened = openedProjectLog.current;
+      const alias =
+        opened?.source.php && opened.source.name === logSourceRef.current
+          ? projectLogSource(catalog, opened.baseDir, opened.target)
+          : undefined;
+      // The catalog groups .user.ini files that use the same log. Keep the selected file's source ID
+      // when the grouped entry still includes it, so loading the catalog does not reload the tail.
+      const list =
+        opened && alias && alias.projectPath === opened.source.projectPath
+          ? catalog.map((item) => (item === alias ? { ...item, name: opened.source.name } : item))
+          : catalog;
+      setLogSources(list);
+      setLogCatalogState('ready');
+      if (list.length > 0 && !list.some((item) => item.name === logSourceRef.current)) {
+        selectLogSource(list.find(({ name }) => name === 'general.log')?.name ?? list[0].name);
       }
-    })();
-  }, []);
+    } catch (error) {
+      if (request !== logSourcesRequestRef.current) return;
+      setLogCatalogState('unavailable');
+      notify(errorText(t, error, 'logs.toastSourcesFailed'));
+    }
+  }, [notify, selectLogSource, t]);
+
+  const openProjectLog = async (project: OsPanelProject, target: ProjectLogTarget) => {
+    const request = ++logSourcesRequestRef.current;
+    try {
+      const log = await findProjectLogSource(project, target);
+      if (request !== logSourcesRequestRef.current) return;
+      if (!log) {
+        const domain = displayProjectDomain(target.domain);
+        const source = target.kind === 'php' ? `${domain} · ${target.file}` : `${domain}_${target.kind}.log`;
+        notify(t('err.logNotFound', { source }));
+        return;
+      }
+      openedProjectLog.current = { source: log, baseDir: project.path, target };
+      setLogSources((current) => {
+        const previous = projectLogSource(current, project.path, target);
+        return [log, ...current.filter((item) => item !== previous && item.name !== log.name)];
+      });
+      setLogCatalogState('loading');
+      if (log.name === logSourceRef.current) void loadLogTail();
+      else selectLogSource(log.name);
+      setPage('logs');
+    } catch (error) {
+      if (request === logSourcesRequestRef.current) notify(errorText(t, error, 'logs.toastReadFailed'));
+    }
+  };
 
   useEffect(() => {
-    void loadLogTail();
-  }, [loadLogTail]);
+    void loadLogTail(false, logSource);
+  }, [loadLogTail, logSource]);
+
+  useEffect(() => {
+    if (page === 'logs') void loadLogSources();
+    else if (page !== 'projects') return;
+    return () => {
+      logSourcesRequestRef.current += 1;
+    };
+  }, [page, loadLogSources]);
 
   useEffect(() => {
     if (!logAuto) return;
@@ -1899,6 +1963,7 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
                       onProjectRenamed={projectRenamed}
                       onToggleSsl={(domain, next) => void toggleProjectSsl(domain, next)}
                       onRestartPanel={() => void restartPanel()}
+                      onOpenLog={openProjectLog}
                       onStarterCreated={showGithubStar}
                       blocked={panelRestarting || moduleUpdating || appUpdating || autostartBusy}
                       workspaceState={projectState}
@@ -1943,7 +2008,12 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
                     sources={logSources}
                     source={logSource}
                     onSourceChange={selectLogSource}
+                    onSourceOpen={() => {
+                      if (logCatalogState !== 'loading') void loadLogSources();
+                    }}
+                    catalogState={logCatalogState}
                     lines={logLines}
+                    reading={logReading}
                     auto={logAuto}
                     onAutoChange={setLogAuto}
                     clearing={logClearing}

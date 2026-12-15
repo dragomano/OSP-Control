@@ -1,6 +1,7 @@
 import { Eraser, Files, FileText, X } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
 import { useI18n } from '../../i18n';
+import type { LogSource } from '../../ospanel';
 import { useDismiss } from '../shared';
 import { Button, DialogFooter, DialogHeader, DialogOverlay, DialogPanel } from '../ui';
 
@@ -12,7 +13,7 @@ export function ClearLogsDialog({
   onConfirm,
   onClose,
 }: {
-  source: string | null;
+  source: LogSource | null;
   count: number;
   busy: boolean;
   error: string | null;
@@ -89,8 +90,10 @@ export function ClearLogsDialog({
         <div className="log-clear-target">
           <Icon size={18} />
           <div>
-            <strong>{all ? t('logs.allLogs') : source}</strong>
-            <span>{all ? t('logs.clearFileCount', { count }) : `logs/${source}`}</span>
+            <strong>{source ? (source.projectPath ? source.label : source.name) : t('logs.allLogs')}</strong>
+            <span>
+              {source ? (source.projectPath ?? `logs/${source.name}`) : t('logs.clearFileCount', { count })}
+            </span>
           </div>
         </div>
         <p className="modal-hint">{t('logs.clearNote')}</p>

@@ -1,5 +1,7 @@
 //! Project-scoped configuration files with optimistic concurrency and exact backups.
 
+pub(crate) mod php_logs;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,

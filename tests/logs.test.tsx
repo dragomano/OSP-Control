@@ -1,16 +1,32 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
+import type { LogSource } from '../src/ospanel';
+import { projectLogSource } from '../src/projectWorkspace';
 
 // Only the logs page reads are counted: they use maxLines = 300, whereas the
 // "recent activity" tail on the overview reads the same file with maxLines = 60.
 const logPageReads: string[] = [];
-const logMocks = vi.hoisted(() => ({ clearLogs: vi.fn(), fetchLogTail: vi.fn() }));
+const phpLog = 'project-php/php.test/php.test/public/.user.ini|php-errors.log';
+const logMocks = vi.hoisted(() => ({
+  clearLogs: vi.fn(),
+  fetchLogTail: vi.fn(),
+  addSources: vi.fn(),
+  waitForCatalog: vi.fn(),
+}));
 vi.mock('../src/ospanel', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/ospanel')>();
+  const fixtureSources = async () => [...(await actual.listLogSources()), ...(logMocks.addSources() ?? [])];
   return {
     ...actual,
     clearLogs: logMocks.clearLogs,
+    listLogSources: async () => {
+      await logMocks.waitForCatalog();
+      return fixtureSources();
+    },
+    findProjectLogSource: (async (project, target) =>
+      projectLogSource(await fixtureSources(), project.path, target) ??
+      null) satisfies typeof actual.findProjectLogSource,
     fetchLogTail: (source: string, maxLines = 300) => {
       if (maxLines === 300) logPageReads.push(source);
       return logMocks.fetchLogTail(source, maxLines) ?? actual.fetchLogTail(source, maxLines);
@@ -24,10 +40,13 @@ describe('Log cleanup', () => {
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem('ospanel.lang', 'en');
+    logMocks.addSources.mockReset();
+    logMocks.waitForCatalog.mockReset();
     contents = new Map([
       ['general.log', ['[09:41:00] [error] CURRENT_ERROR', '[09:41:01] [info] CURRENT_INFO']],
       ['Apache.log', ['[09:42:00] [info] OTHER_LOG']],
       ['domains/example.test_error.log', ['[09:43:00] [error] DOMAIN_ERROR']],
+      [phpLog, ['[09:44:00] PHP Warning: CUSTOM_PHP_WARNING']],
     ]);
     logMocks.fetchLogTail
       .mockReset()
@@ -79,21 +98,119 @@ describe('Log cleanup', () => {
     ).toBeInTheDocument();
   });
 
-  it('clears all logs including domain logs and refreshes their displayed contents', async () => {
+  it('clears domain and PHP logs and counts a shared PHP file once', async () => {
+    logMocks.addSources.mockReturnValue([
+      {
+        name: 'project-php/php.test/api.php.test/api/.user.ini|php-errors.log',
+        label: 'api.php.test php-errors.log',
+        domain: true,
+        projectPath: 'home/php.test/php-errors.log',
+      },
+    ] satisfies LogSource[]);
     await openLogs();
     fireEvent.click(screen.getByRole('button', { name: 'Clear all logs' }));
-    expect(within(screen.getByRole('dialog')).getByText('Files: 3')).toBeInTheDocument();
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('Files: 4')).toBeInTheDocument();
+    expect(dialog.getByText(/including custom PHP logs from \.user\.ini/)).toBeInTheDocument();
     confirmCleanup();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(logMocks.clearLogs).toHaveBeenCalledExactlyOnceWith(null);
-    expect(screen.getByText('Logs cleared (files: 3)')).toBeInTheDocument();
+    expect(screen.getByText('Logs cleared (files: 4)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'general.log' }));
     fireEvent.click(screen.getByRole('option', { name: 'example.test error' }));
     await waitFor(() => expect(screen.queryByText('[error] DOMAIN_ERROR')).not.toBeInTheDocument());
     expect(contents.get('domains/example.test_error.log')).toEqual([]);
+    expect(contents.get(phpLog)).toEqual([]);
     expect(
       screen.getByText('The log is empty. New events will appear as the module runs.'),
     ).toBeInTheDocument();
+  });
+
+  it('confirms the project path and clears only the selected PHP log', async () => {
+    await openLogs();
+    fireEvent.click(screen.getByRole('button', { name: 'general.log' }));
+    const picker = screen.getByRole('dialog');
+    fireEvent.change(within(picker).getByRole('combobox'), { target: { value: 'php.test' } });
+    fireEvent.click(await within(picker).findByRole('option', { name: 'php.test php-errors.log' }));
+    expect(await screen.findByText('PHP Warning: CUSTOM_PHP_WARNING')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear current log' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('php.test php-errors.log')).toBeInTheDocument();
+    expect(dialog.getByText('home/php.test/php-errors.log')).toBeInTheDocument();
+    expect(logMocks.clearLogs).not.toHaveBeenCalled();
+    confirmCleanup();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(logMocks.clearLogs).toHaveBeenCalledExactlyOnceWith(phpLog);
+    expect(
+      screen.getByText((_, element) => element?.textContent === 'Log php.test php-errors.log cleared', {
+        selector: '.toast',
+      }),
+    ).toBeInTheDocument();
+    expect(contents.get(phpLog)).toEqual([]);
+    expect(contents.get('general.log')).toHaveLength(2);
+    expect(contents.get('domains/example.test_error.log')).toHaveLength(1);
+
+    contents.set(phpLog, ['[09:45:00] PHP Warning: NEW_PHP_WARNING']);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all logs' }));
+    expect(within(screen.getByRole('dialog')).getByText('Files: 4')).toBeInTheDocument();
+    confirmCleanup();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(contents.get(phpLog)).toEqual([]);
+    expect(screen.queryByText('PHP Warning: NEW_PHP_WARNING')).not.toBeInTheDocument();
+  });
+
+  it('opens project logs before the full catalog is ready and preserves the configuration draft', async () => {
+    const phpSource = 'project-php/my-shop/my-shop.test/public/.user.ini|php-errors.log';
+    const accessSource = 'domains/MY-SHOP.TEST_access.LOG';
+    const errorSource = 'domains/my-shop.test_error.log';
+    logMocks.addSources.mockReturnValue([
+      {
+        name: phpSource,
+        label: 'my-shop.test php-errors.log',
+        domain: true,
+        projectPath: 'home/my-shop/php-errors.log',
+        php: { domain: 'my-shop.test', folder: 'my-shop', files: ['public/.user.ini'] },
+      },
+      { name: accessSource, label: 'my-shop.test access', domain: true },
+      { name: errorSource, label: 'my-shop.test error', domain: true },
+    ] satisfies LogSource[]);
+    contents.set(phpSource, ['[09:49:00] PHP Warning: PROJECT_PHP']);
+    contents.set(accessSource, ['[09:49:00] GET / 200']);
+    contents.set(errorSource, ['[09:49:00] [error] PROJECT_WEB']);
+    let finishCatalog!: () => void;
+    logMocks.waitForCatalog.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishCatalog = resolve;
+        }),
+    );
+    render(<App initialPage="projects" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'my-shop.test' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Configurations' }));
+    fireEvent.click(screen.getByRole('button', { name: 'PHP' }));
+    const draft = 'memory_limit=384M\n';
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Contents of public/.user.ini' }), {
+      target: { value: draft },
+    });
+
+    for (const [action, label, content] of [
+      ['Open PHP log', 'my-shop.test php-errors.log', 'PHP Warning: PROJECT_PHP'],
+      ['Open access log', 'my-shop.test access', 'GET / 200'],
+      ['Open error log', 'my-shop.test error', '[error] PROJECT_WEB'],
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name: action }));
+      expect(await screen.findByRole('button', { name: label })).toBeVisible();
+      expect(await screen.findByText(content)).toBeVisible();
+      if (action === 'Open PHP log') {
+        expect(screen.getByRole('button', { name: 'Clear all logs' })).toBeDisabled();
+        await act(async () => finishCatalog());
+        expect(screen.getByRole('button', { name: 'Clear all logs' })).toBeEnabled();
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
+      expect(screen.getByRole('textbox', { name: 'Contents of public/.user.ini' })).toHaveValue(draft);
+    }
   });
 
   it('retains the log on failure and keeps confirmation available for retry', async () => {
@@ -134,7 +251,7 @@ describe('Log cleanup', () => {
     );
     await waitFor(() => expect(screen.queryByText('[error] CURRENT_ERROR')).not.toBeInTheDocument());
     expect(contents.get('Apache.log')).toHaveLength(1);
-    expect(screen.queryByText('Logs cleared (files: 3)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Logs cleared (files: 4)')).not.toBeInTheDocument();
   });
 
   it('blocks repeat cleanup and source changes while the operation is running', async () => {

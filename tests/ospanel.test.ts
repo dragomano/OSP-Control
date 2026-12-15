@@ -15,6 +15,7 @@ import {
   exportProjectDocker,
   fetchOverviewMetrics,
   filterProjects,
+  findProjectLogSource,
   getProjectSettings,
   getUserInfo,
   installProjectStarter,
@@ -394,6 +395,15 @@ describe('adapter in Tauri mode (invoke mocked)', () => {
       type: 'Apache',
       ssl: true,
     };
+    const target = { kind: 'php', domain: 'api.old.test', file: 'public/.user.ini' } as const;
+    invokeMock.mockResolvedValueOnce(null);
+    await expect(findProjectLogSource(project, target)).resolves.toBeNull();
+    expect(invokeMock).toHaveBeenLastCalledWith('find_project_log_source', {
+      baseDir: project.path,
+      target,
+      customPath: 'X:\\TestPanel',
+    });
+
     const renamed = { domain: 'new.test', path: 'X:\\TestPanel\\home\\new.test' };
     invokeMock.mockResolvedValueOnce(renamed);
     await expect(renameProject(project, 'new.test')).resolves.toEqual(renamed);

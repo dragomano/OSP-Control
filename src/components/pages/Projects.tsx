@@ -57,6 +57,7 @@ import {
   writeProjectTags,
 } from '../../projectTags';
 import type { ProjectStarterDocument } from '../../projectTemplates';
+import type { ProjectLogTarget } from '../../projectWorkspace';
 import { useWindowIdleBlock } from '../../windowIdle';
 import { CreateProjectDialog } from '../dialogs/CreateProjectDialog';
 import { DockerExportDialog } from '../dialogs/DockerExportDialog';
@@ -100,6 +101,7 @@ type ProjectsProps = {
   onProjectRenamed: (domain: string, renamed: OsPanelProject) => void;
   onToggleSsl: (domain: string, next: boolean) => void;
   onRestartPanel: () => void;
+  onOpenLog?: (project: OsPanelProject, target: ProjectLogTarget) => Promise<void>;
   onStarterCreated?: () => void;
   blocked?: boolean;
   workspaceState?: EditorState;
@@ -122,6 +124,7 @@ function ProjectsContent({
   onProjectRenamed,
   onToggleSsl,
   onRestartPanel,
+  onOpenLog,
   onStarterCreated,
   blocked,
   workspaceState,
@@ -899,6 +902,7 @@ function ProjectsContent({
               notify={notify}
               onOpenTerminal={() => void openConsole(modulesFor)}
               onRestartPanel={onRestartPanel}
+              onOpenLog={onOpenLog}
               blocked={blocked}
               onStateChange={onWorkspaceStateChange}
               onClose={() => {

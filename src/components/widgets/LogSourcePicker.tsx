@@ -10,12 +10,16 @@ export function LogSourcePicker({
   sources,
   value,
   disabled = false,
+  loading = false,
   onChange,
+  onOpen,
 }: {
   sources: LogSource[];
   value: string;
   disabled?: boolean;
+  loading?: boolean;
   onChange: (source: string) => void;
+  onOpen?: () => void;
 }) {
   const { t, dir } = useI18n();
   const id = useId();
@@ -116,6 +120,7 @@ export function LogSourcePicker({
     setActive(value);
     setPosition(null);
     setOpen(true);
+    onOpen?.();
   };
 
   return (
@@ -255,9 +260,11 @@ export function LogSourcePicker({
               );
             })}
           </div>
-          {filtered.length === 0 && <div className="log-source-empty">{t('logs.sourceEmpty')}</div>}
+          {!loading && filtered.length === 0 && (
+            <div className="log-source-empty">{t('logs.sourceEmpty')}</div>
+          )}
           <div className="log-source-count" role="status">
-            {t('logs.sourceCount', { count: filtered.length })}
+            {loading ? t('common.loading') : t('logs.sourceCount', { count: filtered.length })}
           </div>
         </div>
       )}

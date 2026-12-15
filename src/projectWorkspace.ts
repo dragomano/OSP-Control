@@ -1,4 +1,5 @@
 import type { NodePackageManager } from './nodePackageManagers';
+import type { LogSource } from './ospanel';
 import { displayProjectDomain, normalizeProjectDomain } from './projectDomain';
 import type { ExampleInstaller } from './projectTemplates';
 
@@ -34,6 +35,28 @@ export type ProjectWorkspace = {
 };
 export type ProjectFileSave = { content: string; backupPath: string | null };
 export type ProjectDomainSettings = { domain: string; values: Record<string, string> };
+export type ProjectLogTarget = { domain: string } & (
+  | { kind: 'access' | 'error' }
+  | { kind: 'php'; file: string }
+);
+
+export function projectLogSource(
+  sources: LogSource[],
+  baseDir: string,
+  target: ProjectLogTarget,
+): LogSource | undefined {
+  const domain = normalizeProjectDomain(target.domain);
+  if (!domain) return undefined;
+  if (target.kind !== 'php') {
+    const name = `domains/${domain}_${target.kind}.log`;
+    return sources.find((source) => source.name.toLowerCase() === name);
+  }
+  const folder = baseDir.split(/[\\/]/).filter(Boolean).pop()?.toLowerCase();
+  return sources.find(
+    ({ php }) =>
+      php?.domain === domain && php.folder.toLowerCase() === folder && php.files.includes(target.file),
+  );
+}
 
 // INI comments start outside quotes, after whitespace; commands may contain literal # and ;.
 export function iniValueEnd(value: string): number {

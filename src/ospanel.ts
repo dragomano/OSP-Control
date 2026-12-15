@@ -23,8 +23,10 @@ import {
 import {
   isProjectEnvironmentFile,
   type ProjectFileSave,
+  type ProjectLogTarget,
   type ProjectWorkspace,
   projectDomains,
+  projectLogSource,
   type WorkspaceDatabase,
   type WorkspaceExampleInstaller,
 } from './projectWorkspace';
@@ -762,7 +764,14 @@ export async function openPanelFolder(): Promise<void> {
   throw new Error('err.desktopOnly');
 }
 
-export type LogSource = { name: string; label: string; domain: boolean };
+export type LogSource = {
+  name: string;
+  label: string;
+  domain: boolean;
+  projectPath?: string;
+  php?: { domain: string; folder: string; files: string[] };
+};
+const demoPhpLog = 'project-php/php.test/php.test/public/.user.ini|php-errors.log';
 // Module, database and project backups name their subject.
 export type BackupKind = 'config' | 'db' | 'project' | 'menu' | 'module';
 export type BackupEntry = {
@@ -782,12 +791,38 @@ export async function listLogSources(): Promise<LogSource[]> {
     { name: 'general.log', label: 'general.log', domain: false },
     { name: 'Apache.log', label: 'Apache.log', domain: false },
     { name: 'domains/example.test_error.log', label: 'example.test error', domain: true },
+    {
+      name: demoPhpLog,
+      label: 'php.test php-errors.log',
+      domain: true,
+      projectPath: 'home/php.test/php-errors.log',
+      php: { domain: 'php.test', folder: 'php.test', files: ['public/.user.ini'] },
+    },
   ];
+}
+
+export async function findProjectLogSource(
+  project: OsPanelProject,
+  target: ProjectLogTarget,
+): Promise<LogSource | null> {
+  if (isTauri()) {
+    return invoke<LogSource | null>('find_project_log_source', {
+      ...customPathArgs(),
+      baseDir: project.path,
+      target,
+    });
+  }
+  return projectLogSource(await listLogSources(), project.path, target) ?? null;
 }
 
 export async function fetchLogTail(source: string, maxLines = 300): Promise<string[]> {
   if (isTauri()) return invoke<string[]>('read_log_tail', { source, maxLines, ...customPathArgs() });
 
+  if (source === demoPhpLog) {
+    return [
+      '[05-Oct-2026 12:41:57 UTC] PHP Warning: Undefined array key "page" in public/index.php on line 12',
+    ];
+  }
   return [
     '[2026-10-05 12:42:08] [info] Apache/2.4.62 started successfully',
     '[2026-10-05 12:42:08] [info] PHP 8.3.14 FPM pool ready',
@@ -797,7 +832,7 @@ export async function fetchLogTail(source: string, maxLines = 300): Promise<stri
   ];
 }
 
-// A null source clears every log exposed by listLogSources, including domain logs.
+// A null source clears the logs listed by the picker, including project PHP logs.
 export async function clearLogs(source: string | null): Promise<number> {
   if (isTauri()) return invoke<number>('clear_logs', { source, ...customPathArgs() });
 

@@ -1,27 +1,52 @@
 //! Opening things (URLs, folders, files, editors) plus the config and log table readers.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{CommandError, spawn_failed};
 use crate::panel_api::{api_json, dat_field, services_from_json};
 use crate::paths::{
-    explorer_open, external_path, hidden_command, is_valid_module_name, modified_secs, resolve_installation,
-    within_installation,
+    explorer_open, external_path, hidden_command, is_valid_module_name, modified_secs,
+    normalize_project_domain, resolve_installation, within_installation,
 };
+use crate::project_workspace::php_logs;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LogSource {
     name: String,
     label: String,
-    // true for domain logs — the label is translated in the frontend via logs.sourceDomain.
     domain: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    php: Option<php_logs::PhpLogOrigin>,
+}
+
+impl From<php_logs::ProjectLogSource> for LogSource {
+    fn from(source: php_logs::ProjectLogSource) -> Self {
+        Self {
+            name: source.name,
+            label: source.label,
+            domain: true,
+            project_path: Some(source.path),
+            php: Some(source.origin),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub(crate) enum ProjectLogTarget {
+    Php { domain: String, file: String },
+    Access { domain: String },
+    Error { domain: String },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -290,9 +315,73 @@ fn is_log_file(path: &Path) -> bool {
 }
 
 #[tauri::command]
-pub fn list_log_sources(custom_path: Option<String>) -> Result<Vec<LogSource>, CommandError> {
-    let root = resolve_installation(custom_path.as_deref())?;
-    scan_log_sources(&logs_directory(&root)?)
+pub async fn list_log_sources(custom_path: Option<String>) -> Result<Vec<LogSource>, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || log_sources(&resolve_installation(custom_path.as_deref())?))
+        .await
+        .map_err(|error| CommandError::new("err.ioFailed").with("detail", error.to_string()))?
+}
+
+fn log_sources(root: &Path) -> Result<Vec<LogSource>, CommandError> {
+    let root = fs::canonicalize(root)?;
+    let mut sources = scan_log_sources(&logs_directory(&root)?)?;
+    sources.extend(php_logs::sources(&root).into_iter().map(LogSource::from));
+    sources.sort_by_key(|source| source.label.to_lowercase());
+    Ok(sources)
+}
+
+#[tauri::command]
+pub async fn find_project_log_source(
+    base_dir: String,
+    target: ProjectLogTarget,
+    custom_path: Option<String>,
+) -> Result<Option<LogSource>, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = resolve_installation(custom_path.as_deref())?;
+        project_log_source(&root, &base_dir, target)
+    })
+    .await
+    .map_err(|error| CommandError::new("err.ioFailed").with("detail", error.to_string()))?
+}
+
+fn project_log_source(
+    root: &Path,
+    base_dir: &str,
+    target: ProjectLogTarget,
+) -> Result<Option<LogSource>, CommandError> {
+    let (domain, kind) = match target {
+        ProjectLogTarget::Php { domain, file } => {
+            let root = fs::canonicalize(root)?;
+            return Ok(php_logs::source_for_file(&root, &domain, base_dir, &file)?.map(LogSource::from));
+        }
+        ProjectLogTarget::Access { domain } => (domain, "access"),
+        ProjectLogTarget::Error { domain } => (domain, "error"),
+    };
+    let filename = format!("{}_{kind}.log", normalize_project_domain(&domain)?);
+    let logs = logs_directory(root)?;
+    let entries = match fs::read_dir(logs.join("domains")) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    for entry in entries.flatten() {
+        let file = entry.file_name();
+        if file.eq_ignore_ascii_case(&filename) {
+            let source = domain_log_source(&file.to_string_lossy());
+            log_path(&logs, &source.name)?;
+            return Ok(Some(source));
+        }
+    }
+    Ok(None)
+}
+
+fn domain_log_source(file: &str) -> LogSource {
+    LogSource {
+        label: file.trim_end_matches(".log").replacen('_', " ", 1),
+        name: format!("domains/{file}"),
+        domain: true,
+        project_path: None,
+        php: None,
+    }
 }
 
 fn logs_directory(root: &Path) -> Result<PathBuf, CommandError> {
@@ -324,13 +413,16 @@ fn scan_log_sources(logs: &Path) -> Result<Vec<LogSource>, CommandError> {
 
     let mut sources: Vec<LogSource> = scan(logs)?
         .into_iter()
-        .map(|file| LogSource { label: file.clone(), name: file, domain: false })
+        .map(|file| LogSource {
+            label: file.clone(),
+            name: file,
+            domain: false,
+            project_path: None,
+            php: None,
+        })
         .collect();
 
-    for file in scan(&logs.join("domains"))? {
-        let label = file.trim_end_matches(".log").replacen('_', " ", 1);
-        sources.push(LogSource { label, name: format!("domains/{}", file), domain: true });
-    }
+    sources.extend(scan(&logs.join("domains"))?.iter().map(|file| domain_log_source(file)));
 
     sources.sort_by_key(|a| a.label.to_lowercase());
     Ok(sources)
@@ -357,19 +449,67 @@ fn log_path(logs_root: &Path, source: &str) -> Result<PathBuf, CommandError> {
     Ok(path)
 }
 
-fn truncate_log(logs_root: &Path, source: &str) -> Result<(), CommandError> {
-    let path = log_path(logs_root, source)?;
+fn log_source_name(source: &str) -> &str {
+    if source.starts_with(php_logs::SOURCE_PREFIX) {
+        source.split_once('|').map_or(source, |(_, file)| file)
+    } else {
+        source
+    }
+}
+
+fn source_log_path(root: &Path, source: &str) -> Result<PathBuf, CommandError> {
+    if source.starts_with(php_logs::SOURCE_PREFIX) {
+        php_logs::resolve(&fs::canonicalize(root)?, source)
+            .ok_or_else(|| CommandError::new("err.logNotFound").with("source", log_source_name(source)))
+    } else {
+        log_path(&logs_directory(root)?, source)
+    }
+}
+
+#[cfg(windows)]
+fn opened_project_log_matches(file: &fs::File, path: &Path) -> std::io::Result<bool> {
+    use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
+    use windows::Win32::{
+        Foundation::HANDLE,
+        Storage::FileSystem::{FILE_NAME_NORMALIZED, GetFinalPathNameByHandleW},
+    };
+    let handle = HANDLE(file.as_raw_handle());
+    let mut buffer = vec![0; 260];
+    let mut length = unsafe { GetFinalPathNameByHandleW(handle, &mut buffer, FILE_NAME_NORMALIZED) } as usize;
+    if length >= buffer.len() {
+        buffer.resize(length, 0);
+        length = unsafe { GetFinalPathNameByHandleW(handle, &mut buffer, FILE_NAME_NORMALIZED) } as usize;
+    }
+    if length == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(length < buffer.len() && path.as_os_str().encode_wide().eq(buffer[..length].iter().copied()))
+}
+
+#[cfg(not(windows))]
+fn opened_project_log_matches(file: &fs::File, path: &Path) -> std::io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let opened = file.metadata()?;
+    let current = fs::symlink_metadata(path)?;
+    Ok(opened.dev() == current.dev() && opened.ino() == current.ino() && fs::canonicalize(path)? == path)
+}
+
+fn truncate_log(root: &Path, source: &str) -> Result<(), CommandError> {
+    let path = source_log_path(root, source)?;
     // Keep the file and its permissions; active modules may still have it open.
     // Opening without create/truncate also avoids recreating a file removed during the scan.
     let clear = || -> std::io::Result<()> {
-        let file = fs::OpenOptions::new().write(true).open(path)?;
-        // A hard link may refer to data outside logs even after canonicalization.
-        if log_has_multiple_links(&file)? {
+        let file = fs::OpenOptions::new().write(true).open(&path)?;
+        // Check the opened file before modifying it, including redirected paths and hard links.
+        if log_has_multiple_links(&file)?
+            || (source.starts_with(php_logs::SOURCE_PREFIX) && !opened_project_log_matches(&file, &path)?)
+        {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
         file.set_len(0)
     };
     clear().map_err(|error| {
+        let source = log_source_name(source);
         if cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33)) {
             return CommandError::new("err.logLocked").with("source", source);
         }
@@ -559,15 +699,23 @@ fn clear_logs_with_panel(
     source: Option<&str>,
     panel: &mut impl LogPanel,
 ) -> Result<usize, CommandError> {
-    let logs = logs_directory(root)?;
     let targets = match source {
         Some(source) => vec![source.to_string()],
-        None => scan_log_sources(&logs)?.into_iter().map(|source| source.name).collect(),
+        None => {
+            // A PHP log may appear under several domains, all pointing to the same file.
+            let mut project_paths = BTreeSet::new();
+            log_sources(root)?
+                .into_iter()
+                .filter_map(|source| {
+                    source.project_path.is_none_or(|path| project_paths.insert(path)).then_some(source.name)
+                })
+                .collect()
+        }
     };
     let mut cleared = 0;
     let mut failed = Vec::new();
     for name in targets {
-        match truncate_log(&logs, &name) {
+        match truncate_log(root, &name) {
             Ok(()) => cleared += 1,
             Err(error) => failed.push((name, error)),
         }
@@ -581,7 +729,7 @@ fn clear_logs_with_panel(
                     for (name, error) in previous {
                         if error.code != "err.logLocked" {
                             failed.push((name, error));
-                        } else if let Err(error) = truncate_log(&logs, &name) {
+                        } else if let Err(error) = truncate_log(root, &name) {
                             failed.push((name, error));
                         } else {
                             cleared += 1;
@@ -608,9 +756,10 @@ fn clear_logs_with_panel(
         if source.is_some() {
             return Err(failed.remove(0).1);
         }
-        return Err(CommandError::new("err.logClearPartial")
-            .with("count", cleared.to_string())
-            .with("sources", failed.into_iter().map(|(name, _)| name).collect::<Vec<_>>().join(", ")));
+        return Err(CommandError::new("err.logClearPartial").with("count", cleared.to_string()).with(
+            "sources",
+            failed.iter().map(|(name, _)| log_source_name(name)).collect::<Vec<_>>().join(", "),
+        ));
     }
     Ok(cleared)
 }
@@ -628,21 +777,32 @@ pub async fn clear_logs(source: Option<String>, custom_path: Option<String>) -> 
 }
 
 #[tauri::command]
-pub fn read_log_tail(
+pub async fn read_log_tail(
     source: String,
     max_lines: usize,
     custom_path: Option<String>,
 ) -> Result<Vec<String>, CommandError> {
-    let root = resolve_installation(custom_path.as_deref())?;
-    let logs_root = logs_directory(&root)?;
-    let path = log_path(&logs_root, &source)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = resolve_installation(custom_path.as_deref())?;
+        log_tail(&root, &source, max_lines)
+    })
+    .await
+    .map_err(|error| CommandError::new("err.ioFailed").with("detail", error.to_string()))?
+}
 
+fn log_tail(root: &Path, source: &str, max_lines: usize) -> Result<Vec<String>, CommandError> {
+    let path = source_log_path(root, source)?;
     let mut file = fs::File::open(&path)?;
+    if source.starts_with(php_logs::SOURCE_PREFIX)
+        && (log_has_multiple_links(&file)? || !opened_project_log_matches(&file, &path)?)
+    {
+        return Err(CommandError::new("err.accessDenied"));
+    }
     let len = file.metadata()?.len();
     let start = len.saturating_sub(256 * 1024);
     file.seek(SeekFrom::Start(start))?;
     let mut buf = Vec::new();
-    file.read_to_end(&mut buf)?;
+    file.take(len - start).read_to_end(&mut buf)?;
 
     let text = String::from_utf8_lossy(&buf);
     let mut lines: Vec<String> = text
@@ -997,16 +1157,19 @@ mod tests {
         use std::cell::Cell;
         use std::os::windows::fs::OpenOptionsExt;
         let fixture = LogFixture::new();
-        let mut locked: Vec<_> = ["general.log", "domains/shop.test_error.log"]
-            .into_iter()
-            .map(|name| {
-                fs::OpenOptions::new()
-                    .read(true)
-                    .share_mode(0)
-                    .open(fixture.0.join("logs").join(name))
-                    .unwrap()
-            })
-            .collect();
+        let project = fixture.0.join("home/shop.test");
+        fs::create_dir_all(&project).unwrap();
+        let php_log = project.join("php-errors.log");
+        fs::write(&php_log, "PHP warning\n").unwrap();
+        fs::write(project.join(".user.ini"), format!("error_log=\"{}\"\n", php_log.display())).unwrap();
+        let mut locked: Vec<_> = [
+            fixture.0.join("logs/general.log"),
+            fixture.0.join("logs/domains/shop.test_error.log"),
+            php_log.clone(),
+        ]
+        .into_iter()
+        .map(|path| fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap())
+        .collect();
         let stops = Cell::new(0);
         let starts = Cell::new(0);
         let mut panel = TestPanel {
@@ -1020,7 +1183,8 @@ mod tests {
                 Ok(())
             },
         };
-        assert_eq!(clear_logs_with_panel(&fixture.0, None, &mut panel).unwrap(), 3);
+        assert_eq!(clear_logs_with_panel(&fixture.0, None, &mut panel).unwrap(), 4);
+        assert_eq!(fs::metadata(php_log).unwrap().len(), 0);
         assert_eq!((stops.get(), starts.get()), (1, 1));
     }
 
@@ -1160,6 +1324,151 @@ mod tests {
         }
         assert_eq!(fs::read_to_string(fixture.0.join("logs/settings.ini")).unwrap(), "keep");
         assert!(fixture.0.join("logs/archive.log").is_dir());
+    }
+
+    #[test]
+    fn bulk_cleanup_clears_each_configured_php_log_once_across_domains() {
+        use std::io::Write;
+
+        let fixture = LogFixture::new();
+        let root = fs::canonicalize(&fixture.0).unwrap();
+        let project = root.join("home/shared");
+        for folder in [".osp", "www/assets", "www/admin", "api"] {
+            fs::create_dir_all(project.join(folder)).unwrap();
+        }
+        fs::write(
+            project.join(".osp/project.ini"),
+            "[shop.test]\nweb_root={base_dir}/www\n[api.shop.test]\nweb_root={base_dir}/api\n[store.test]\nweb_root={base_dir}/www\n",
+        )
+        .unwrap();
+        let shop_log = project.join("php errors.log");
+        let admin_log = project.join("admin.LOG");
+        let api_log = project.join("api.log");
+        for (path, line) in
+            [(&shop_log, "shop warning\n"), (&admin_log, "admin warning\n"), (&api_log, "api warning\n")]
+        {
+            fs::write(path, line).unwrap();
+        }
+        let unrelated = project.join("unconfigured.log");
+        fs::write(&unrelated, "keep\n").unwrap();
+        let forward = external_path(&shop_log).to_string_lossy().replace('\\', "/");
+        let shop_ini = format!("\u{feff}; ignored\nerror_log=syslog\nerror_log=\"{forward}\"; custom file\n");
+        fs::write(project.join("www/.user.ini"), &shop_ini).unwrap();
+        fs::write(project.join("www/assets/.user.ini"), &shop_ini).unwrap();
+        for (ini, log) in [("www/admin/.user.ini", &admin_log), ("api/.user.ini", &api_log)] {
+            fs::write(project.join(ini), format!("error_log=\"{}\"\n", external_path(log).display()))
+                .unwrap();
+        }
+        fs::write(project.join("www/admin/unrelated.ini"), &shop_ini).unwrap();
+        let list = log_sources(&root).unwrap();
+        let custom: Vec<_> = list.iter().filter(|source| source.project_path.is_some()).collect();
+        assert_eq!(
+            custom.iter().map(|source| source.label.as_str()).collect::<Vec<_>>(),
+            [
+                "api.shop.test api.log",
+                "shop.test admin.LOG",
+                "shop.test php errors.log",
+                "store.test admin.LOG",
+                "store.test php errors.log"
+            ]
+        );
+        for (source, expected) in custom.iter().zip([
+            "api warning",
+            "admin warning",
+            "shop warning",
+            "admin warning",
+            "shop warning",
+        ]) {
+            assert!(source.domain);
+            assert_eq!(log_tail(&root, &source.name, 20).unwrap(), [expected]);
+        }
+        let shop = &custom[2].name;
+        assert_eq!(custom[2].project_path.as_deref(), Some("home/shared/php errors.log"));
+        let origin = custom[2].php.as_ref().unwrap();
+        assert_eq!(origin.domain, "shop.test");
+        assert_eq!(origin.folder, "shared");
+        assert_eq!(origin.files, ["www/.user.ini", "www/assets/.user.ini"]);
+        let opened = project_log_source(
+            &root,
+            project.to_str().unwrap(),
+            ProjectLogTarget::Php { domain: "shop.test".into(), file: "www/assets/.user.ini".into() },
+        )
+        .unwrap()
+        .unwrap();
+        assert!(opened.name.contains("/www/assets/.user.ini|"));
+        assert_eq!(opened.project_path, custom[2].project_path);
+        assert_eq!(log_tail(&root, &opened.name, 20).unwrap(), ["shop warning"]);
+
+        let access = root.join("logs/domains/SHOP.TEST_access.LOG");
+        fs::write(&access, "GET / 200\n").unwrap();
+        let opened = project_log_source(
+            &root,
+            project.to_str().unwrap(),
+            ProjectLogTarget::Access { domain: "shop.test".into() },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(opened.name, "domains/SHOP.TEST_access.LOG");
+        assert_eq!(log_tail(&root, &opened.name, 20).unwrap(), ["GET / 200"]);
+        fs::remove_file(access).unwrap();
+        let forged = shop.replace("/shop.test/www/", "/api.shop.test/www/");
+        assert!(clear_logs_in(&root, Some(&forged)).is_err());
+
+        let mut writer = fs::OpenOptions::new().append(true).open(&shop_log).unwrap();
+        assert_eq!(clear_logs_in(&root, Some(shop)).unwrap(), 1);
+        assert!(log_tail(&root, shop, 20).unwrap().is_empty());
+        assert_eq!(fs::read_to_string(&admin_log).unwrap(), "admin warning\n");
+        assert_eq!(fs::read_to_string(&api_log).unwrap(), "api warning\n");
+        assert_eq!(fs::read_to_string(root.join("logs/general.log")).unwrap(), "panel events\n");
+
+        writer.write_all(b"new PHP warning\n").unwrap();
+        assert_eq!(clear_logs_in(&root, None).unwrap(), 6);
+        for path in [&shop_log, &admin_log, &api_log, &root.join("logs/general.log")] {
+            assert_eq!(fs::metadata(path).unwrap().len(), 0);
+        }
+        assert_eq!(fs::read_to_string(unrelated).unwrap(), "keep\n");
+
+        fs::write(&admin_log, "new admin warning\n").unwrap();
+        fs::write(
+            project.join("www/.user.ini"),
+            format!("error_log=\"{}\"\n", external_path(&admin_log).display()),
+        )
+        .unwrap();
+        assert!(clear_logs_in(&root, Some(shop)).is_err());
+        assert!(log_tail(&root, shop, 20).is_err());
+        assert_eq!(fs::read_to_string(&admin_log).unwrap(), "new admin warning\n");
+    }
+
+    #[test]
+    fn project_php_sources_require_an_absolute_local_log_and_reject_links_to_other_data() {
+        let fixture = LogFixture::new();
+        let root = fs::canonicalize(&fixture.0).unwrap();
+        let project = root.join("home/shop.test");
+        fs::create_dir_all(project.join(".osp")).unwrap();
+        let panel_log = root.join("logs/general.log");
+        let protected_log = root.join("protected.log");
+        fs::write(&protected_log, "keep\n").unwrap();
+        fs::hard_link(&protected_log, project.join("linked.log")).unwrap();
+        let ini = project.join(".user.ini");
+        for value in [
+            "relative.log".to_owned(),
+            external_path(&panel_log).to_string_lossy().into_owned(),
+            external_path(&project.join(".osp/project.ini")).to_string_lossy().into_owned(),
+        ] {
+            fs::write(&ini, format!("error_log=\"{value}\"\n")).unwrap();
+            assert!(php_logs::sources(&root).is_empty());
+        }
+        let linked = external_path(&project.join("linked.log"));
+        fs::write(ini, format!("error_log=\"{}\"\n", linked.display())).unwrap();
+        let source = php_logs::sources(&root).pop().unwrap();
+        assert_eq!(log_tail(&root, &source.name, 20).unwrap_err().code, "err.accessDenied");
+        assert!(clear_logs_in(&root, Some(&source.name)).is_err());
+        assert_eq!(fs::read_to_string(panel_log).unwrap(), "panel events\n");
+        let error = clear_logs_in(&root, None).unwrap_err();
+        assert_eq!(error.code, "err.logClearPartial");
+        assert_eq!(error.params["count"], "3");
+        assert_eq!(error.params["sources"], "linked.log");
+        assert_eq!(fs::read_to_string(protected_log).unwrap(), "keep\n");
     }
 
     #[test]

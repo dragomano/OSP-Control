@@ -24,14 +24,17 @@ import {
   type DownloadProgress,
   type deleteProject as deleteBrowserProject,
   discoverOsPanel as discoverBrowserPanel,
+  fetchLogTail as fetchBrowserLogTail,
   fetchOverviewMetrics as fetchBrowserMetrics,
   type fetchModuleRamHistory as fetchBrowserRamHistory,
+  type findProjectLogSource as findBrowserProjectLogSource,
   type GoVersionAction,
   type GoVersions,
   getGlobalProjectEngines as getBrowserGlobalProjectEngines,
   getProjectModuleOptions as getBrowserProjectModuleOptions,
   getProjectSettings as getBrowserProjectSettings,
   type ImportedDockerProject,
+  listLogSources as listBrowserLogSources,
   listModuleProfiles,
   type MailInbox,
   type MailMessage,
@@ -56,7 +59,7 @@ import {
   type SystemRuntimeUpdate,
 } from '../ospanel';
 import type { RuntimeAddon } from '../projectTemplates';
-import { projectDomains } from '../projectWorkspace';
+import { projectDomains, projectLogSource } from '../projectWorkspace';
 import { demoText } from './localization';
 import { demoNodeReleases, getDemoNodeVersions, updateDemoNodeVersions } from './nodeVersions';
 import { getDemoProjects } from './projects';
@@ -64,6 +67,26 @@ import { getDemoProjects } from './projects';
 const nodeEngine = (version: string) => `Node-${version}`;
 const waitForDemoOperation = (ms: number) =>
   import.meta.env.VITE_UI_WORKSHOP === '1' ? wait(ms) : Promise.resolve();
+
+const demoWebLogs = new Map([
+  [
+    'domains/php.test_access.log',
+    ['[2026-10-05 12:41:55] GET /index.php 200', '[2026-10-05 12:42:01] GET /assets/app.css 200'],
+  ],
+  ['domains/php.test_error.log', ['[2026-10-05 12:42:03] [error] File not found: /favicon.ico']],
+]);
+
+export const listLogSources: typeof listBrowserLogSources = async () => [
+  ...(await listBrowserLogSources()),
+  { name: 'domains/php.test_access.log', label: 'php.test access', domain: true },
+  { name: 'domains/php.test_error.log', label: 'php.test error', domain: true },
+];
+
+export const findProjectLogSource: typeof findBrowserProjectLogSource = async (project, target) =>
+  projectLogSource(await listLogSources(), project.path, target) ?? null;
+
+export const fetchLogTail: typeof fetchBrowserLogTail = async (source, maxLines) =>
+  demoWebLogs.get(source) ?? fetchBrowserLogTail(source, maxLines);
 
 let demoConsolePhp: ConsolePhp = { configured: false, selected: null, active: null, conflict: null };
 

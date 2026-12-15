@@ -163,7 +163,10 @@ export function Logs({
   sources,
   source,
   onSourceChange,
+  onSourceOpen,
+  catalogState = 'ready',
   lines,
+  reading = false,
   auto,
   onAutoChange,
   clearing,
@@ -174,7 +177,10 @@ export function Logs({
   sources: LogSource[];
   source: string;
   onSourceChange: (source: string) => void;
+  onSourceOpen?: () => void;
+  catalogState?: 'loading' | 'ready' | 'unavailable';
   lines: string[];
+  reading?: boolean;
   auto: boolean;
   onAutoChange: (auto: boolean) => void;
   clearing: boolean;
@@ -186,9 +192,9 @@ export function Logs({
   const [query, setQuery] = useState('');
   const [level, setLevel] = useState<'all' | 'error' | 'warning'>('all');
   const tabsId = useId();
-  const [clearTarget, setClearTarget] = useState<{ source: string | null } | null>(null);
+  const [clearTarget, setClearTarget] = useState<{ source: LogSource | null } | null>(null);
   const [clearError, setClearError] = useState<string | null>(null);
-  const openClearDialog = (target: string | null) => {
+  const openClearDialog = (target: LogSource | null) => {
     setClearError(null);
     setClearTarget({ source: target });
   };
@@ -224,6 +230,7 @@ export function Logs({
     );
   }, [events, level, query]);
   const activeSource = sources.find((item) => item.name === source);
+  const fileCount = new Set(sources.map(({ name, projectPath }) => projectPath ?? `logs/${name}`)).size;
   // The rows of the active tab: raw tail lines on "All events", merged events on the level tabs.
   const rendered =
     level === 'all'
@@ -268,7 +275,7 @@ export function Logs({
               type="button"
               className="secondary-button log-clear-all"
               onClick={() => openClearDialog(null)}
-              disabled={clearing || blocked || sources.length === 0}
+              disabled={clearing || blocked || catalogState !== 'ready' || fileCount === 0}
             >
               <Trash2 size={16} />
               {t('logs.clearAll')}
@@ -283,7 +290,14 @@ export function Logs({
           placeholder={t('logs.searchPlaceholder')}
           iconSize={16}
         />
-        <LogSourcePicker sources={sources} value={source} onChange={onSourceChange} disabled={clearing} />
+        <LogSourcePicker
+          sources={sources}
+          value={source}
+          onChange={onSourceChange}
+          onOpen={onSourceOpen}
+          disabled={clearing}
+          loading={catalogState === 'loading'}
+        />
       </Toolbar>
       <div className="log-panel">
         <div className="log-tabs">
@@ -348,7 +362,7 @@ export function Logs({
               type="button"
               className="secondary-button log-clear-current"
               disabled={clearing || blocked || !activeSource}
-              onClick={() => openClearDialog(source)}
+              onClick={() => activeSource && openClearDialog(activeSource)}
             >
               <Eraser size={15} />
               {t('logs.clearCurrent')}
@@ -380,7 +394,11 @@ export function Logs({
           role="tabpanel"
           aria-labelledby={`${tabsId}-${level}`}
         >
-          {rendered.length > 0 ? (
+          {reading && lines.length === 0 ? (
+            <EmptyState className="empty-note" role="status">
+              {t('common.loading')}
+            </EmptyState>
+          ) : rendered.length > 0 ? (
             rendered
           ) : (
             <EmptyState className="empty-note">
@@ -392,13 +410,13 @@ export function Logs({
       {clearTarget && (
         <ClearLogsDialog
           source={clearTarget.source}
-          count={sources.length}
+          count={fileCount}
           busy={clearing}
           error={clearError}
           onClose={() => setClearTarget(null)}
           onConfirm={() => {
             setClearError(null);
-            void onClear(clearTarget.source).then((error) => {
+            void onClear(clearTarget.source?.name ?? null).then((error) => {
               if (error) setClearError(error);
               else setClearTarget(null);
             });
