@@ -8,16 +8,21 @@ import { Addons, type AddonsView } from '../src/components/pages/Addons';
 import {
   checkAppUpdate,
   checkModuleUpdates,
+  createProject,
   deleteBackup,
+  deleteProject,
   discoverOsPanel,
   fetchOverviewMetrics,
   getGlobalProjectEngines,
   getNodePackageManagers,
   getProjectActivity,
   getProjectModuleOptions,
+  importDockerProject,
   installModuleUpdate,
   listMail,
   listModuleProfiles,
+  pickDockerComposeFile,
+  previewDockerImport,
   previewProjectDocker,
   refreshService,
   removeModule,
@@ -36,6 +41,7 @@ import {
   openInBrowser,
   readProjectFile,
   readProjectWorkspace,
+  saveProjectFile,
 } from '../src/ospanel';
 import {
   colorForTag,
@@ -499,6 +505,40 @@ describe('demo isolation and navigation', () => {
       if (template.starter?.manifest.nodeTools)
         expect(nodeStarterId).toBe(template.starter.manifest.install?.nodeScaffold ? undefined : template.id);
     }
+  });
+
+  it('rejects occupied demo domains and aliases before creating or importing files', async () => {
+    const { projects } = await discoverOsPanel();
+    const existing = projects.find(({ domain }) => domain === 'static.test');
+    if (!existing) throw new Error('Missing demo static project');
+    const original = await readProjectFile(existing, 'project.ini');
+    const occupied = (domain: string) => ({ message: 'err.projectExists', params: { domain } });
+    await expect(createProject({ domain: ' STATIC.test ' })).rejects.toMatchObject(occupied('static.test'));
+    await expect(createProject({ domain: 'www.static.test' })).rejects.toMatchObject(
+      occupied('www.static.test'),
+    );
+    expect(await readProjectFile(existing, 'project.ini')).toBe(original);
+    const compose = await pickDockerComposeFile();
+    const { revision } = await previewDockerImport(compose);
+    const onProgress = vi.fn();
+    await expect(importDockerProject(compose, 'static.test', revision, onProgress)).rejects.toMatchObject(
+      occupied('static.test'),
+    );
+    expect(onProgress).not.toHaveBeenCalled();
+
+    const domain = 'test-project.test';
+    const ini = '[test-project.test]\n[shared.test]\nserver_aliases = shop.{host} *.preview.test\n';
+    try {
+      const created = await createProject({ domain });
+      await saveProjectFile({ ...created, type: created.http }, 'project.ini', null, ini);
+      for (const name of [domain, 'shared.test', 'shop.shared.test', 'api.preview.test']) {
+        await expect(createProject({ domain: name })).rejects.toMatchObject(occupied(name));
+      }
+    } finally {
+      await deleteProject(domain);
+    }
+    await expect(createProject({ domain })).resolves.toMatchObject({ domain });
+    await deleteProject(domain);
   });
 
   it('uses existing demo projects for mail labels and filters them before pagination', async () => {

@@ -64,6 +64,11 @@
 .create-project-window :is(.modal-head, .modal-foot) {
   flex-shrink: 0;
 }
+.create-project-error {
+  flex-shrink: 0;
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
 .create-project-engines {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -861,6 +861,7 @@ fn import(
         return Err(CommandError::new("err.dockerImportChanged"));
     }
     let source = source.ok_or_else(|| CommandError::new("err.dockerImportSourceFolder"))?;
+    crate::project_workspace::domains::check_new_project(root, &domain)?;
     let home = child(root, "home")?;
     if home.starts_with(&source) {
         return Err(CommandError::new("err.dockerImportSources"));
@@ -1391,6 +1392,31 @@ services:
         let preview = inspect(&fixture.0, path).unwrap().preview;
         assert_eq!(preview.php_engine, "auto");
         assert!(preview.php_unavailable);
+    }
+
+    #[test]
+    fn import_checks_project_names_before_copying_and_again_before_publication() {
+        let fixture = Fixture::new();
+        let config = fixture.file("source/compose.yaml", "services: { app: { build: '.' } }\n");
+        fixture.file("source/public/index.html", "<main>Example</main>");
+        let ini = fixture.file("home/shared/.osp/project.ini", "[owner.test]\nserver_aliases = app.test\n");
+        let path = config.to_str().unwrap();
+        let preview = inspect(&fixture.0, path).unwrap().preview;
+        let error = import(&fixture.0, path, "APP.test", &preview.revision, |_| panic!("unexpected copy"))
+            .unwrap_err();
+        assert_eq!(error.code, "err.projectExists");
+
+        fs::write(&ini, "[owner.test]\n").unwrap();
+        let error = import(&fixture.0, path, "app.test", &preview.revision, |progress| {
+            if progress.phase == Phase::Publishing {
+                fs::write(&ini, "[owner.test]\n[app.test]\n")?;
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(error.code, "err.projectExists");
+        assert_eq!(fs::read_dir(fixture.0.join("home")).unwrap().count(), 1);
+        assert_eq!(fs::read_to_string(ini).unwrap(), "[owner.test]\n[app.test]\n");
     }
 
     #[test]

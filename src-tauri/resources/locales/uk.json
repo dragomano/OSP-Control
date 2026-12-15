@@ -1168,6 +1168,7 @@
   "projects.createDomain": "Назва домену",
   "projects.createDomainPlaceholder": "my-project.test",
   "projects.createHint": "Буде створено теку home/<домен> із файлом .osp/project.ini.",
+  "projects.createHintPath": "Буде створено теку {path} із файлом .osp/project.ini.",
   "projects.defaultNotSet": "не задано",
   "projects.delete": "Видалити проєкт",
   "projects.deleteConfirm": "Видалити проєкт {domain}? Каталог home/{domain} буде видалено разом з усіма файлами — дія незворотна.",

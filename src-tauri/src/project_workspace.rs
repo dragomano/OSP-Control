@@ -1,5 +1,6 @@
 //! Project-scoped configuration files with optimistic concurrency and exact backups.
 
+pub(crate) mod domains;
 pub(crate) mod php_logs;
 
 use std::{
@@ -626,25 +627,9 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
     })
 }
 
-fn aliases(domain: &str, values: &BTreeMap<String, String>) -> Vec<String> {
-    values
-        .get("server_aliases")
-        .map(|s| {
-            s.split_whitespace()
-                .map(|a| {
-                    let alias = a.replace("{host}", domain).to_lowercase();
-                    if let Some(plain) = alias.strip_prefix("*.") {
-                        format!("*.{}", name(plain).unwrap_or_else(|_| plain.into()))
-                    } else {
-                        name(&alias).unwrap_or(alias)
-                    }
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 fn validate(root: &Path, dir: &Path, old: &str, next: &str) -> Result<(), CommandError> {
+    use domains::aliases;
+
     let before = parse(old)?;
     let after = parse(next)?;
     if after.is_empty() {
@@ -705,35 +690,9 @@ fn validate(root: &Path, dir: &Path, old: &str, next: &str) -> Result<(), Comman
             }
         }
     }
-    // Compare new domain names and aliases against the complete current installation.
-    for candidate in &added {
-        if root.join("modules").join(candidate).exists() || root.join("addons").join(candidate).exists() {
-            return Err(CommandError::new("err.projectExists").with("domain", candidate));
-        }
-    }
     if !added.is_empty() {
         let home = child(root, "home")?;
-        for entry in fs::read_dir(&home)? {
-            let entry = entry?;
-            if !entry.file_type()?.is_dir() {
-                continue;
-            }
-            let other = child(&home, entry.file_name().to_str().ok_or_else(invalid)?)?;
-            if other == dir {
-                continue;
-            }
-            if added.contains(&entry.file_name().to_string_lossy().to_lowercase()) {
-                return Err(CommandError::new("err.projectExists")
-                    .with("domain", entry.file_name().to_string_lossy().into_owned()));
-            }
-            for (domain, fields) in sections_at(&other)? {
-                for candidate in std::iter::once(domain.clone()).chain(aliases(&domain, &fields)) {
-                    if added.contains(&candidate) {
-                        return Err(CommandError::new("err.projectExists").with("domain", candidate));
-                    }
-                }
-            }
-        }
+        domains::check_disk(&home, Some(dir), &added)?;
     }
     let mut owned = BTreeSet::new();
     for (domain, fields) in &after {

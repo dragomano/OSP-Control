@@ -1167,6 +1167,7 @@
   "projects.createDomain": "Nombre de dominio",
   "projects.createDomainPlaceholder": "mi-proyecto.test",
   "projects.createHint": "Se creará la carpeta home/<dominio> con el archivo .osp/project.ini.",
+  "projects.createHintPath": "Se creará la carpeta {path} con el archivo .osp/project.ini.",
   "projects.defaultNotSet": "no configurado",
   "projects.delete": "Eliminar proyecto",
   "projects.deleteConfirm": "¿Eliminar el proyecto {domain}? Se borrará la carpeta home/{domain} con todos sus archivos: la acción es irreversible.",

@@ -1170,6 +1170,7 @@
   "projects.createDomain": "اسم النطاق",
   "projects.createDomainPlaceholder": "my-project.test",
   "projects.createHint": "سيُنشأ المجلد home/<domain> وفيه ملف .osp/project.ini.",
+  "projects.createHintPath": "سيُنشأ المجلد {path} وفيه ملف .osp/project.ini.",
   "projects.defaultNotSet": "غير معيّن",
   "projects.delete": "حذف المشروع",
   "projects.deleteConfirm": "هل تريد حذف المشروع {domain}؟ سيُحذف المجلد home/{domain} وكل ملفاته نهائيًا.",

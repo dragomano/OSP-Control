@@ -707,12 +707,22 @@ describe('CreateProjectDialog', () => {
     expect(create).toBeDisabled();
 
     const domain = screen.getByLabelText('Domain name');
+    const pathBadge = { selector: '.ui-path-badge' };
+    expect(screen.getByText('home/<domain>', pathBadge)).toBeVisible();
     fireEvent.change(domain, { target: { value: '   ' } });
     expect(create).toBeDisabled();
 
+    fireEvent.change(domain, { target: { value: 'shop' } });
+    expect(screen.getByText('home/shop', pathBadge)).toBeVisible();
+
     fireEvent.change(domain, { target: { value: 'shop.test' } });
     expect(create).toBeEnabled();
+    expect(screen.getByText('home/shop.test', pathBadge)).toBeVisible();
     expect(screen.getByText('home/shop.test/.osp/project.ini')).toBeInTheDocument();
+
+    fireEvent.change(domain, { target: { value: '../example' } });
+    expect(screen.getByText('home/<domain>', pathBadge)).toBeVisible();
+    expect(create).toBeDisabled();
   });
 
   it('creates the project with trimmed domain and omitted auto engines', async () => {
@@ -749,6 +759,7 @@ describe('CreateProjectDialog', () => {
     const { onCreated } = renderDialog();
 
     fireEvent.change(await screen.findByLabelText('Domain name'), { target: { value: input } });
+    expect(screen.getByText(`home/${domain}`, { selector: '.ui-path-badge' })).toBeVisible();
     expect(screen.getByText(`home/${domain}/.osp/project.ini`)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
 
@@ -793,8 +804,42 @@ describe('CreateProjectDialog', () => {
     fireEvent.change(await screen.findByLabelText('Domain name'), { target: { value: 'shop.test' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
 
-    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Failed to create project'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to create project');
+    expect(notify).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('shows the occupied domain in the form without notifications and lets the user retry', async () => {
+    mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
+    mocks.createProject
+      .mockRejectedValueOnce(
+        Object.assign(new Error('err.projectExists'), { params: { domain: 'taken.test' } }),
+      )
+      .mockResolvedValueOnce(createdProject);
+    const { notify, onCreated, onClose } = renderDialog();
+    const domain = await screen.findByLabelText('Domain name');
+    const create = screen.getByRole('button', { name: 'Create project' });
+
+    fireEvent.change(domain, { target: { value: 'taken.test' } });
+    fireEvent.click(create);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Project taken.test already exists');
+    expect(domain.closest('label')?.nextElementSibling).toBe(alert);
+    expect(domain).toHaveAccessibleDescription('Project taken.test already exists');
+    expect(domain).toHaveAttribute('aria-invalid', 'true');
+    expect(domain).toHaveFocus();
+    expect(notify).not.toHaveBeenCalled();
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(domain).toHaveValue('taken.test');
+
+    fireEvent.change(domain, { target: { value: createdProject.domain } });
+    expect(alert).not.toBeInTheDocument();
+    expect(domain).toHaveAttribute('aria-invalid', 'false');
+    fireEvent.click(create);
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith(createdProject));
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('closes with a notification when the module options fail to load', async () => {

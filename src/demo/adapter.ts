@@ -18,7 +18,7 @@ import {
   type BackupEntry,
   type BackupKind,
   type ConsolePhp,
-  createProject,
+  createProject as createBrowserProject,
   type DockerImportPreview,
   type DockerImportProgress,
   type DownloadProgress,
@@ -43,6 +43,7 @@ import {
   type ModuleUpdateProgress,
   type NodeRelease,
   type NodeVersionAction,
+  type OsPanelProject,
   type OsPanelService,
   type PhpComponent,
   type PhpComponents,
@@ -58,6 +59,7 @@ import {
   type SystemRuntimeId,
   type SystemRuntimeUpdate,
 } from '../ospanel';
+import { normalizeProjectDomain } from '../projectDomain';
 import type { RuntimeAddon } from '../projectTemplates';
 import { projectDomains, projectLogSource } from '../projectWorkspace';
 import { demoText } from './localization';
@@ -67,6 +69,62 @@ import { getDemoProjects } from './projects';
 const nodeEngine = (version: string) => `Node-${version}`;
 const waitForDemoOperation = (ms: number) =>
   import.meta.env.VITE_UI_WORKSHOP === '1' ? wait(ms) : Promise.resolve();
+
+const addedDemoProjects = new Map<string, OsPanelProject>();
+const deletedDemoProjects = new Set<string>();
+const creatingDemoDomains = new Set<string>();
+
+async function listDemoProjects(): Promise<OsPanelProject[]> {
+  const examples = await getDemoProjects();
+  return [
+    ...examples.filter(({ domain }) => !deletedDemoProjects.has(domain)),
+    ...addedDemoProjects.values(),
+  ];
+}
+
+function projectExists(domain: string) {
+  return Object.assign(new Error('err.projectExists'), { params: { domain } });
+}
+
+async function checkDemoDomain(domain: string): Promise<void> {
+  const projects = await listDemoProjects();
+  for (const project of projects) {
+    if (project.domain === domain) throw projectExists(domain);
+    const content = await readProjectFile(project, 'project.ini');
+    for (const { domain: owner, values } of projectDomains(content, project.domain)) {
+      if (owner === domain) throw projectExists(domain);
+      const configured = values.server_aliases;
+      const aliases =
+        configured === undefined || configured.toLowerCase() === 'auto' ? 'www.{host}' : configured;
+      for (const token of aliases.split(/\s+/)) {
+        const alias = token
+          .replace(/^['"]|['"]$/g, '')
+          .toLowerCase()
+          .replace(/\{host\}/g, owner);
+        const wildcard = alias.startsWith('*.');
+        const host = normalizeProjectDomain(wildcard ? alias.slice(2) : alias);
+        if (host && (wildcard ? domain.endsWith(`.${host}`) : domain === host)) {
+          throw projectExists(domain);
+        }
+      }
+    }
+  }
+}
+
+export const createProject: typeof createBrowserProject = async (params) => {
+  const domain = normalizeProjectDomain(params.domain);
+  if (!domain) throw new Error('err.invalidDomain');
+  if (creatingDemoDomains.has(domain)) throw projectExists(domain);
+  creatingDemoDomains.add(domain);
+  try {
+    await checkDemoDomain(domain);
+    const project = await createBrowserProject({ ...params, domain });
+    addedDemoProjects.set(domain, { ...project, type: project.http });
+    return project;
+  } finally {
+    creatingDemoDomains.delete(domain);
+  }
+};
 
 const demoWebLogs = new Map([
   [
@@ -366,6 +424,10 @@ export async function importDockerProject(
   const preview = await previewDockerImport(path, sourceDirectory);
   if (revision !== preview.revision) throw new Error('err.dockerImportChanged');
   if (cancelDemoImport) throw new Error('err.dockerImportBusy');
+  const canonical = normalizeProjectDomain(domain);
+  if (!canonical) throw new Error('err.invalidDomain');
+  await checkDemoDomain(canonical);
+  if (cancelDemoImport) throw new Error('err.dockerImportBusy');
   onProgress({ phase: 'copying', bytes: 256 * 1024, total: 512 * 1024 });
   try {
     await new Promise<void>((resolve, reject) => {
@@ -380,7 +442,7 @@ export async function importDockerProject(
   }
   onProgress({ phase: 'publishing', bytes: 512 * 1024, total: 512 * 1024 });
   const project = await createProject({
-    domain,
+    domain: canonical,
     httpEngine: preview.httpEngine,
     phpEngine: preview.phpEngine,
   });
@@ -713,7 +775,7 @@ const restoredServices = new Map([[previewRemovedService.name, previewRemovedSer
 export async function discoverOsPanel() {
   const [panel, projects, phpProfiles] = await Promise.all([
     discoverBrowserPanel(),
-    getDemoProjects(),
+    listDemoProjects(),
     Promise.all(
       phpReleases.map(async ({ name }) => [name, (await listModuleProfiles(name)).active] as const),
     ),
@@ -1032,7 +1094,13 @@ export const createDbBackup = (module: string) =>
       : undefined,
   );
 export const createProjectBackup = (domain: string) => addBackup('project', domain);
-export const deleteProject: typeof deleteBrowserProject = async () => ({});
+export const deleteProject: typeof deleteBrowserProject = async (domain) => {
+  const canonical = normalizeProjectDomain(domain);
+  if (!canonical) throw new Error('err.invalidDomain');
+  deletedDemoProjects.add(canonical);
+  addedDemoProjects.delete(canonical);
+  return {};
+};
 export async function deleteBackup(id: string) {
   backups = backups.filter((entry) => entry.id !== id);
   archivedServices.delete(id);

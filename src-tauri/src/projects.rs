@@ -21,7 +21,7 @@ use crate::paths::{
     external_path, hidden_command, is_valid_domain, normalize_project_domain, resolve_installation,
 };
 use crate::project_database::{self, DeletionTarget};
-use crate::project_workspace::child;
+use crate::project_workspace::{child, domains};
 
 mod subdomain;
 
@@ -722,22 +722,10 @@ fn rename_project_directory(
     {
         return Err(CommandError::new("err.projectRenameLayout"));
     }
-    let target = home.join(new_domain);
-    if fs::symlink_metadata(&target).is_ok()
-        || registered.iter().any(|project| project.domain.eq_ignore_ascii_case(new_domain))
-        || root.join("modules").join(new_domain).exists()
-    {
+    if registered.iter().any(|project| project.domain.eq_ignore_ascii_case(new_domain)) {
         return Err(CommandError::new("err.projectExists").with("domain", new_domain));
     }
-    // Include domains defined in other project.ini files before the panel has been restarted.
-    for entry in fs::read_dir(&home)? {
-        let path = entry?.path().join(".osp/project.ini");
-        if let Ok(content) = fs::read_to_string(&path) {
-            if ini_sections(&content).iter().any(|(section, _)| section.eq_ignore_ascii_case(new_domain)) {
-                return Err(CommandError::new("err.projectExists").with("domain", new_domain));
-            }
-        }
-    }
+    let target = domains::check_target(&home, new_domain, Some(&source))?;
     let osp = fs::canonicalize(source.join(".osp"))?;
     let ini = fs::canonicalize(osp.join("project.ini"))?;
     if !osp.starts_with(&source)
@@ -1047,6 +1035,7 @@ fn create_project_with_modules(
 ) -> Result<CreatedProject, CommandError> {
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
     let domain = normalize_project_domain(&params.domain)?;
+    domains::check_new_project(&root, &domain)?;
     let mut template = match params.template.as_deref() {
         Some(id) => crate::project_templates::template(id)?,
         None => crate::project_templates::default_template()?,
@@ -1210,10 +1199,6 @@ fn create_project_with_modules(
         crate::project_database::validate(db, &families, &options.database_engines)?;
     }
     if let Some(approved) = approved_module_starts {
-        let home = crate::project_workspace::child(&root, "home")?;
-        if fs::symlink_metadata(home.join(&domain)).is_ok() {
-            return Err(CommandError::new("err.projectExists").with("domain", &domain));
-        }
         let db = params.database.as_ref();
         let engines = crate::project_modules::required(&http, &php, db);
         crate::project_modules::ensure_ready(&root, &engines, db, approved)?;
@@ -1223,6 +1208,10 @@ fn create_project_with_modules(
         // A scaffold without its own installer creates a server database right away: the module
         // must be running, otherwise creation fails before any project file is written.
         if scaffold && !matches!(db.engine.as_str(), "none" | "sqlite") {
+            if approved_module_starts.is_some() {
+                // Starting modules can take several seconds, during which another project can claim the name.
+                domains::check_new_project(&root, &domain)?;
+            }
             project_database::create_database(&root, &mut db)?;
         }
         files.extend(crate::project_database::files(&db)?);
@@ -1558,6 +1547,47 @@ mod tests {
         for template in ["wordpress", "laravel"] {
             assert_eq!(create(template, "fallback", None).http, "Nginx");
         }
+    }
+
+    #[test]
+    fn creation_rejects_shared_sections_and_aliases_before_module_or_database_setup() {
+        let fixture = RenameFixture::empty();
+        let home = fixture.0.join("home");
+        let shared = home.join("shared/.osp");
+        fs::create_dir_all(&shared).unwrap();
+        let ini = concat!(
+            "\u{feff}[primary.test]\r\n[Shop.Test] ; shared domain\r\n",
+            "Server_Aliases = STORE.test www.{host} café.test *.preview.test ; comment\r\n",
+        );
+        fs::write(shared.join("project.ini"), ini).unwrap();
+        for module in ["Nginx", "PHP-8.4", "MySQL-8.4"] {
+            fs::create_dir_all(fixture.0.join("modules").join(module)).unwrap();
+        }
+        for domain in ["SHOP.TEST", "store.test", "www.Shop.test", "xn--caf-dma.test", "api.preview.test"] {
+            for approved_module_starts in [None, Some(vec!["PHP-8.4".into(), "MySQL-8.4".into()])] {
+                let error = create_project_with_modules(
+                    CreateProjectParams {
+                        domain: domain.into(),
+                        template: Some("bitrix".into()),
+                        approved_module_starts,
+                        database: Some(
+                            serde_json::from_value(serde_json::json!({
+                                "engine": "MySQL-8.4", "name": "example_db", "username": "example_user"
+                            }))
+                            .unwrap(),
+                        ),
+                        ..Default::default()
+                    },
+                    Some(fixture.0.to_string_lossy().into_owned()),
+                    |_| panic!("unexpected module lookup for a taken domain"),
+                )
+                .unwrap_err();
+                assert_eq!(error.code, "err.projectExists");
+                assert_eq!(error.params["domain"], normalize_project_domain(domain).unwrap());
+            }
+        }
+        assert_eq!(fs::read_to_string(shared.join("project.ini")).unwrap(), ini);
+        assert_eq!(fs::read_dir(home).unwrap().count(), 1);
     }
 
     #[test]
@@ -1904,8 +1934,13 @@ mod tests {
         fs::create_dir(fixture.0.join("home/taken.test")).unwrap();
         assert_eq!(fixture.rename("taken.test").unwrap_err().code, "err.projectExists");
         fs::create_dir_all(fixture.0.join("home/another/.osp")).unwrap();
-        fs::write(fixture.0.join("home/another/.osp/project.ini"), "[pending.test]\n").unwrap();
+        fs::write(
+            fixture.0.join("home/another/.osp/project.ini"),
+            "[pending.test]\nserver_aliases = alt.{host}\n",
+        )
+        .unwrap();
         assert_eq!(fixture.rename("pending.test").unwrap_err().code, "err.projectExists");
+        assert_eq!(fixture.rename("alt.pending.test").unwrap_err().code, "err.projectExists");
         let wrong = rename_project_directory(
             &fixture.0,
             "example.test",

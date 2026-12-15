@@ -59,6 +59,7 @@ import {
   DialogOverlay,
   DialogPanel,
   EmptyState,
+  ErrorNotice,
   Field,
   Input,
   NoticeText,
@@ -265,11 +266,18 @@ export function CreateProjectDialog({
   const [phpEngineChoice, setPhpEngine] = useState('auto');
   const [nodeEngine, setNodeEngine] = useState('auto');
   const [busy, setBusy] = useState(false);
-  const [createError, setCreateError] = useState('');
+  const [createError, setCreateError] = useState<{ message: string; field?: 'domain' } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const windowRef = useRef<HTMLDivElement>(null);
   const domainRef = useRef<HTMLInputElement>(null);
+  const domainErrorId = useId();
   const normalizedDomain = normalizeProjectDomain(domain);
+  const domainError =
+    domain.trim() && !normalizedDomain
+      ? t('err.invalidDomain')
+      : createError?.field === 'domain'
+        ? createError.message
+        : null;
   const database = template.database;
   const hasDatabase = database?.enabled ?? false;
   const dbName = databaseName ?? suggestedDatabaseName(normalizedDomain ?? '');
@@ -341,6 +349,10 @@ export function CreateProjectDialog({
     if (loaded) domainRef.current?.focus();
   }, [loaded]);
 
+  useEffect(() => {
+    if (!busy && createError?.field === 'domain') domainRef.current?.focus();
+  }, [busy, createError]);
+
   const refreshVersions = async () => {
     if (refreshing || busy) return;
     setRefreshing(true);
@@ -395,7 +407,7 @@ export function CreateProjectDialog({
   const selectTemplate = (id: ProjectTemplateId) => {
     setTemplateId(id);
     setExampleId('');
-    setCreateError('');
+    setCreateError(null);
     if (id === DOCKER_IMPORT) return;
     const next = templates.find((item) => item.id === id) ?? projectTemplate(id);
     selectDatabaseDefault(next);
@@ -467,7 +479,7 @@ export function CreateProjectDialog({
       source: current.path.trim() === path.trim() ? current.source : '',
       delay,
     }));
-    setCreateError('');
+    setCreateError(null);
   };
 
   const browseComposeSource = async () => {
@@ -480,10 +492,10 @@ export function CreateProjectDialog({
       );
       if (source) {
         setComposeFile((current) => ({ ...current, source, delay: 0 }));
-        setCreateError('');
+        setCreateError(null);
       }
     } catch (error) {
-      setCreateError(errorText(t, error, 'err.dockerImportSourceFolder'));
+      setCreateError({ message: errorText(t, error, 'err.dockerImportSourceFolder') });
     } finally {
       setBusy(false);
     }
@@ -496,7 +508,7 @@ export function CreateProjectDialog({
       const path = await pickDockerComposeFile(t('dockerImport.file'));
       if (path) changeComposePath(path);
     } catch (error) {
-      setCreateError(errorText(t, error, 'err.dockerImportFile'));
+      setCreateError({ message: errorText(t, error, 'err.dockerImportFile') });
     } finally {
       setBusy(false);
     }
@@ -508,14 +520,14 @@ export function CreateProjectDialog({
       if (!(await cancelDockerImport())) setCancellingCompose(false);
     } catch (error) {
       setCancellingCompose(false);
-      setCreateError(errorText(t, error, 'projects.toastCreateFailed'));
+      setCreateError({ message: errorText(t, error, 'projects.toastCreateFailed') });
     }
   };
 
   const restoreDependencies = async () => {
     if (!importedProject || busy || dependenciesRestored) return;
     setBusy(true);
-    setCreateError('');
+    setCreateError(null);
     setDependencyOutput('');
     try {
       await restoreDockerDependencies(
@@ -527,21 +539,26 @@ export function CreateProjectDialog({
       );
       setDependenciesRestored(true);
     } catch (error) {
-      setCreateError(errorText(t, error, 'err.dockerImportDependencies'));
+      setCreateError({ message: errorText(t, error, 'err.dockerImportDependencies') });
     } finally {
       setBusy(false);
     }
   };
 
+  const changeDomain = (value: string) => {
+    setDomain(value);
+    setCreateError(null);
+  };
+
   const create = async () => {
     if (busy || refreshing || creationBlocked) return;
     if (!normalizedDomain) {
-      notify(t('err.invalidDomain'));
+      setCreateError({ message: t('err.invalidDomain'), field: 'domain' });
       return;
     }
 
     setBusy(true);
-    setCreateError('');
+    setCreateError(null);
     let acceptingProgress = true;
 
     try {
@@ -600,11 +617,14 @@ export function CreateProjectDialog({
         setImportedProject(imported);
       else onClose();
     } catch (error) {
-      const message = errorText(t, error, 'projects.toastCreateFailed');
-      if (importing) setCreateError(message);
-      else if (template.inheritEngines) notify(message);
-      else {
-        setCreateError(message);
+      const domainFailed =
+        error instanceof Error &&
+        (error.message === 'err.projectExists' || error.message === 'err.invalidDomain');
+      setCreateError({
+        message: errorText(t, error, 'projects.toastCreateFailed'),
+        field: domainFailed ? 'domain' : undefined,
+      });
+      if (!importing && !template.inheritEngines) {
         await getProjectModuleOptions()
           .then(setOptions)
           .catch(() => {});
@@ -646,7 +666,13 @@ export function CreateProjectDialog({
         </DialogHeader>
         {!importedProject && (
           <p className="modal-hint">
-            <PathText text={t('projects.createHint')} />
+            <PathText
+              text={
+                normalizedDomain
+                  ? t('projects.createHintPath', { path: `home/${normalizedDomain}` })
+                  : t('projects.createHint')
+              }
+            />
           </p>
         )}
         {importedProject ? (
@@ -661,7 +687,7 @@ export function CreateProjectDialog({
                 </p>
               ))}
             {importedProject.hasPackageJson && <ProjectApplicationNotice application={application} />}
-            {createError && <NoticeText role="alert">{createError}</NoticeText>}
+            {createError && <NoticeText role="alert">{createError.message}</NoticeText>}
             {dependencyOutput && (
               <details open={!!createError}>
                 <summary>{t('dockerImport.output')}</summary>
@@ -678,16 +704,13 @@ export function CreateProjectDialog({
                   ref={domainRef}
                   type="text"
                   value={domain}
-                  aria-invalid={!!domain.trim() && !normalizedDomain}
-                  onChange={(event) => setDomain(event.target.value)}
+                  aria-invalid={!!domainError}
+                  aria-describedby={domainError ? domainErrorId : undefined}
+                  onChange={(event) => changeDomain(event.target.value)}
                   placeholder={t('projects.createDomainPlaceholder')}
                 />
               </Field>
-              {domain.trim() && !normalizedDomain && (
-                <p className="modal-hint" role="alert">
-                  {t('err.invalidDomain')}
-                </p>
-              )}
+              {domainError && <ErrorNotice id={domainErrorId}>{domainError}</ErrorNotice>}
               {normalizedDomain && !normalizedDomain.includes('.') && (
                 <div className="modal-hint">
                   <p>{t('projects.domainZoneHint')}</p>
@@ -695,7 +718,7 @@ export function CreateProjectDialog({
                     variant="ghost"
                     type="button"
                     className="text-button"
-                    onClick={() => setDomain(`${normalizedDomain}.test`)}
+                    onClick={() => changeDomain(`${normalizedDomain}.test`)}
                   >
                     {t('projects.useTestDomain', {
                       domain: displayProjectDomain(`${normalizedDomain}.test`),
@@ -929,7 +952,7 @@ export function CreateProjectDialog({
                         }))}
                         onChange={(id) => {
                           setExampleId(id);
-                          setCreateError('');
+                          setCreateError(null);
                           if (baseTemplate.starter)
                             selectDatabaseDefault(starterTemplate(baseTemplate.starter, id));
                         }}
@@ -1082,7 +1105,6 @@ export function CreateProjectDialog({
                   )}
                 </>
               )}
-              {createError && <NoticeText role="alert">{createError}</NoticeText>}
               {!createError && missingAddon && (
                 <NoticeText role="alert">
                   {t('err.projectTemplateAddon', { addon: t(`addons.${missingAddon}.title`) })}
@@ -1092,6 +1114,9 @@ export function CreateProjectDialog({
           </DialogBody>
         ) : (
           <EmptyState className="empty-note">{t('common.loading')}</EmptyState>
+        )}
+        {createError && !createError.field && !importedProject && (
+          <ErrorNotice className="create-project-error">{createError.message}</ErrorNotice>
         )}
         {composeProgress && (
           <OperationProgress

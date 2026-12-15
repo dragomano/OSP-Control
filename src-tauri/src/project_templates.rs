@@ -254,10 +254,7 @@ pub(crate) fn publish(
         {
             return Err(CommandError::new("err.accessDenied"));
         }
-        if fs::symlink_metadata(&target).is_ok() {
-            return Err(CommandError::new("err.projectExists").with("domain", domain));
-        }
-        fs::rename(&stage, &target)?;
+        crate::project_workspace::domains::publish(home, &stage, domain)?;
         Ok(external_path(&target))
     })();
     if result.is_err()

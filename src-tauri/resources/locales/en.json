@@ -1166,6 +1166,7 @@
   "projects.createDomain": "Domain name",
   "projects.createDomainPlaceholder": "my-project.test",
   "projects.createHint": "Will create the home/<domain> folder with .osp/project.ini.",
+  "projects.createHintPath": "Will create the {path} folder with .osp/project.ini.",
   "projects.defaultNotSet": "not set",
   "projects.delete": "Delete project",
   "projects.deleteConfirm": "Delete project {domain}? The home/{domain} folder and all of its files will be removed — this cannot be undone.",
