@@ -142,7 +142,8 @@ fn metadata_error() -> CommandError {
 
 fn metadata_content(content: &str, version: &str, timestamp: u64) -> Result<String, CommandError> {
     if (crate::php_releases::package_version(version).is_none()
-        && crate::php_releases::version(&format!("{version}.0")).is_none())
+        && crate::php_releases::version(&format!("{version}.0")).is_none()
+        && !crate::module_releases::security_update_release(version))
         || timestamp == 0
     {
         return Err(metadata_error());
@@ -368,6 +369,15 @@ mod tests {
         assert!(updated.contains("version                  = 8.5.12-1"));
         assert!(metadata_content(METADATA, "8.5.12-RC1", 1792616076).is_err());
         assert!(metadata_content(METADATA, "8.5.12-1\narchitecture = x86", 1792616076).is_err());
+    }
+
+    #[test]
+    fn metadata_preserves_the_mysql_security_update_version() {
+        let updated = metadata_content(METADATA, "8.4.13.1", 1792616076).unwrap();
+        assert!(updated.contains("version                  = 8.4.13.1"));
+        for version in ["8.4.13.1.2", "8.4.13.x", "8.4.13.1a"] {
+            assert!(metadata_content(METADATA, version, 1792616076).is_err(), "{version}");
+        }
     }
 
     #[test]

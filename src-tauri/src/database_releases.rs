@@ -21,6 +21,21 @@ pub(super) fn branch(kind: Kind, name: &str) -> Option<&str> {
     (series == suffix).then_some(suffix)
 }
 
+// MySQL security updates append an update component to an unchanged three-part version.
+pub(super) fn update_component(value: &str) -> Option<(&str, u32)> {
+    let (base, update) = value.rsplit_once('.')?;
+    let update = update.parse::<u32>().ok()?;
+    php::version(base).is_some().then_some((base, update))
+}
+
+fn rank(kind: Kind, value: &str) -> Option<((u32, u32, u32), u32)> {
+    let (base, update) = match kind {
+        Kind::Mysql => update_component(value).unwrap_or((value, 0)),
+        _ => (value, 0),
+    };
+    Some((version(kind, base)?, update))
+}
+
 fn version(kind: Kind, value: &str) -> Option<(u32, u32, u32)> {
     if kind == Kind::Postgres
         && let Some((major, minor)) = value.split_once('.')
@@ -29,7 +44,11 @@ fn version(kind: Kind, value: &str) -> Option<(u32, u32, u32)> {
         let (major, minor, _) = php::version(&format!("{major}.{minor}.0"))?;
         return (major >= 10).then_some((major, minor, 0));
     }
-    let v = php::version(value)?;
+    let base = match kind {
+        Kind::Mysql => update_component(value).map_or(value, |(base, _)| base),
+        _ => value,
+    };
+    let v = php::version(base)?;
     (kind != Kind::Postgres || v.0 < 10).then_some(v)
 }
 
@@ -47,12 +66,37 @@ pub(super) fn matches_module(kind: Kind, name: &str, installed: &str) -> bool {
 }
 
 pub(super) fn is_upgrade(kind: Kind, old: &str, new: &str) -> bool {
-    let Some((old, new)) = version(kind, old).zip(version(kind, new)) else { return false };
-    new > old
+    let Some(((old, old_update), (new, new_update))) = rank(kind, old).zip(rank(kind, new)) else {
+        return false;
+    };
+    (new > old
         && new.0 == old.0
         && (new.1 == old.1
             || (kind == Kind::Postgres && old.0 >= 10)
-            || (kind == Kind::PocketBase && old.0 == 0))
+            || (kind == Kind::PocketBase && old.0 == 0)))
+        || (new == old && new_update > old_update)
+}
+
+// MySQL binaries report only the three-part base of a security update.
+pub(super) fn binary_version(kind: Kind, declared: &str) -> &str {
+    match kind {
+        Kind::Mysql => update_component(declared).map_or(declared, |(base, _)| base),
+        _ => declared,
+    }
+}
+
+pub(super) fn security_update(installed: &str, release: &str) -> bool {
+    update_component(release).is_some_and(|(base, _)| base == installed)
+}
+
+// Releases that the mirrors no longer carry stay in the MariaDB archive; the digest still comes from the REST API.
+pub(super) fn archive_url(kind: Kind, url: &reqwest::Url) -> Option<reqwest::Url> {
+    if kind != Kind::Mariadb || url.host_str() != Some("mirror.mariadb.org") {
+        return None;
+    }
+    let mut archive = url.clone();
+    archive.set_host(Some("archive.mariadb.org")).ok()?;
+    Some(archive)
 }
 
 pub(super) fn archive_version(kind: Kind, file: &str) -> Option<(&str, u32)> {
@@ -216,11 +260,17 @@ fn mongodb(json: &serde_json::Value, build: &Build) -> Result<Option<Release>, C
 
 fn mariadb(build: &Build, force: bool) -> Result<Option<Release>, CommandError> {
     let series = series(Kind::Mariadb, &build.version).ok_or_else(unsupported)?;
-    let json: serde_json::Value = serde_json::from_slice(&metadata(
-        &format!("https://downloads.mariadb.org/rest-api/mariadb/{series}/latest/?os=windows"),
-        force,
-    )?)
-    .map_err(|_| catalog_error())?;
+    let base = format!("https://downloads.mariadb.org/rest-api/mariadb/{series}");
+    // The "latest" view exists only for series that are still supported.
+    let body = match fetch(&format!("{base}/latest/?os=windows"), force)? {
+        Some(body) => body,
+        None => metadata(&format!("{base}/?os=windows"), force)?,
+    };
+    let json: serde_json::Value = serde_json::from_slice(&body).map_err(|_| catalog_error())?;
+    mariadb_release(&json, build)
+}
+
+fn mariadb_release(json: &serde_json::Value, build: &Build) -> Result<Option<Release>, CommandError> {
     let releases = json["releases"].as_object().ok_or_else(catalog_error)?;
     let mut best = None;
     for entry in releases.values() {
@@ -338,7 +388,7 @@ fn mysql_catalog(
         }
         found_series = true;
         if !is_upgrade(Kind::Mysql, &build.version, v)
-            || result.as_ref().is_some_and(|best| php::version(&best.version) >= php::version(v))
+            || result.as_ref().is_some_and(|best| rank(Kind::Mysql, &best.version) >= rank(Kind::Mysql, v))
         {
             continue;
         }
@@ -451,6 +501,115 @@ mod tests {
     }
 
     #[test]
+    fn mysql_security_updates_rank_above_their_three_part_release() {
+        for (old, new) in [
+            ("8.4.13", "8.4.13.1"),
+            ("8.4.13.1", "8.4.13.2"),
+            ("8.4.13.2", "8.4.14"),
+            ("8.4.13.1", "8.4.14.0"),
+        ] {
+            assert!(is_upgrade(Kind::Mysql, old, new), "{old} -> {new}");
+            assert!(!is_upgrade(Kind::Mysql, new, old), "{new} -> {old}");
+        }
+        for (old, new) in [("8.4.13.1", "8.4.13.1"), ("8.0.13.1", "8.4.13")] {
+            assert!(!is_upgrade(Kind::Mysql, old, new), "{old} -> {new}");
+        }
+        assert!(matches_module(Kind::Mysql, "MySQL-8.4", "8.4.13.1"));
+        assert_eq!(binary_version(Kind::Mysql, "8.4.13.1"), "8.4.13");
+        assert_eq!(binary_version(Kind::Mysql, "8.4.13"), "8.4.13");
+        assert_eq!(binary_version(Kind::Mariadb, "11.4.13.1"), "11.4.13.1");
+        assert!(security_update("8.4.13", "8.4.13.1"));
+        assert!(!security_update("8.4.13.1", "8.4.13.1"));
+        assert!(!security_update("8.4.12", "8.4.13.1"));
+    }
+
+    #[test]
+    fn mysql_catalog_reads_the_four_part_zip_row_of_a_security_update() {
+        let html = include_str!("../tests/fixtures/mysql-catalog-2026-12-16.html");
+        let release = mysql_catalog(html, &build("8.4.13"), "8.4", false).unwrap().unwrap();
+        assert_eq!(release.version, "8.4.13.1");
+        assert_eq!(release.checksum, "md5-d05e97a33b1bb0f49d88f09447bc3f9c");
+        assert_eq!(release.url, "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13.1-winx64.zip");
+        assert!(mysql_catalog(html, &build("8.4.13.1"), "8.4", false).unwrap().is_none());
+        assert!(mysql_catalog(html, &build("8.4.7"), "8.4", false).is_ok());
+        assert!(mysql_catalog(html, &build("8.0.44"), "8.0", false).is_err());
+    }
+
+    #[test]
+    fn mysql_catalog_orders_mixed_three_and_four_part_rows_by_version() {
+        let html = r#"
+          <tr><td>(mysql-8.4.13-winx64.zip)</td><td><code class="md5">00000000000000000000000000000001</code></td></tr>
+          <tr><td>(mysql-8.4.13.1-winx64.zip)</td><td><code class="md5">00000000000000000000000000000002</code></td></tr>
+          <tr><td>(mysql-8.4.14-winx64.zip)</td><td><code class="md5">00000000000000000000000000000003</code></td></tr>
+          <tr><td>(mysql-8.4.14.2-winx64.zip)</td><td><code class="md5">00000000000000000000000000000004</code></td></tr>
+          <tr><td>(mysql-8.5.1-winx64.zip)</td><td><code class="md5">00000000000000000000000000000005</code></td></tr>
+        "#;
+        for (installed, expected) in [
+            ("8.4.7", "8.4.14.2"),
+            ("8.4.13", "8.4.14.2"),
+            ("8.4.13.1", "8.4.14.2"),
+            ("8.4.14", "8.4.14.2"),
+            ("8.4.14.2", ""),
+            ("8.4.15", ""),
+        ] {
+            let release = mysql_catalog(html, &build(installed), "8.4", false).unwrap();
+            assert_eq!(release.as_ref().map_or("", |r| r.version.as_str()), expected, "{installed}");
+        }
+        assert_eq!(mysql_catalog(html, &build("8.5.0"), "8.5", false).unwrap().unwrap().version, "8.5.1");
+    }
+
+    #[test]
+    fn mariadb_full_series_list_selects_the_newer_windows_zip_of_the_installed_series() {
+        let entry = |release: &str, files: serde_json::Value| serde_json::json!({"release_id": release, "files": files});
+        let archive = |release: &str| serde_json::json!({"file_name": format!("mariadb-{release}-winx64.zip"), "checksum": {"sha256sum": "a".repeat(64)}});
+        let json = serde_json::json!({"releases": {
+            "10.4.0": entry("10.4.0", serde_json::json!([])),
+            "10.4.34": entry("10.4.34", serde_json::json!([archive("10.4.33"), archive("10.4.34"),
+                {"file_name": "mariadb-10.4.34-winx64.zip.sha256sum"}])),
+            "10.4.33": entry("10.4.33", serde_json::json!([archive("10.4.33")])),
+            "10.6.28": entry("10.6.28", serde_json::json!([archive("10.6.28")])),
+            "10.4.35": entry("other", serde_json::json!([archive("10.4.35")])),
+        }});
+        let release = mariadb_release(&json, &build("10.4.33")).unwrap().unwrap();
+        assert_eq!(release.version, "10.4.34");
+        assert_eq!(release.checksum, "a".repeat(64));
+        assert_eq!(
+            release.url,
+            "https://mirror.mariadb.org/mariadb-10.4.34/winx64-packages/mariadb-10.4.34-winx64.zip"
+        );
+        assert!(mariadb_release(&json, &build("10.4.34")).unwrap().is_none());
+        assert!(mariadb_release(&json, &build("10.4.35")).unwrap().is_none());
+    }
+
+    #[test]
+    fn only_mirror_urls_of_mariadb_releases_move_to_the_archive() {
+        let mirror = "https://mirror.mariadb.org/mariadb-10.4.34/winx64-packages/mariadb-10.4.34-winx64.zip";
+        let archived = archive_url(Kind::Mariadb, &reqwest::Url::parse(mirror).unwrap()).unwrap();
+        assert_eq!(
+            archived.as_str(),
+            "https://archive.mariadb.org/mariadb-10.4.34/winx64-packages/mariadb-10.4.34-winx64.zip"
+        );
+        assert!(archive_url(Kind::Mariadb, &archived).is_none());
+        for kind in [Kind::Postgres, Kind::Mongo, Kind::Mysql, Kind::Php] {
+            assert!(archive_url(kind, &reqwest::Url::parse(mirror).unwrap()).is_none());
+        }
+    }
+
+    #[test]
+    #[ignore = "Requires HTTPS access and downloads a MariaDB ZIP that the mirrors no longer carry"]
+    fn archived_mariadb_release_downloads_with_its_rest_api_digest() {
+        let release = mariadb(&build("10.5.28"), true).unwrap().unwrap();
+        assert_eq!(release.version, "10.5.29");
+        assert!(archive_url(Kind::Mariadb, &reqwest::Url::parse(&release.url).unwrap()).is_some());
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let target =
+            std::env::temp_dir().join(format!("osp-mariadb-archive-{}-{nonce}.zip", std::process::id()));
+        download(Kind::Mariadb, &release, &target, |_, _| {}).unwrap();
+        assert!(fs::metadata(&target).unwrap().len() > 1_000_000);
+        fs::remove_file(target).unwrap();
+    }
+
+    #[test]
     fn edb_catalog_only_selects_newer_windows_x64_rows_in_the_same_major() {
         let html = r#"
           Binaries from installer<span>Version <!-- -->18.7</span>
@@ -472,6 +631,7 @@ mod tests {
     fn official_database_catalogs_resolve_compatible_windows_archives() {
         for (kind, source, old) in [
             (Kind::Mariadb, MARIADB, "11.4.9"),
+            (Kind::Mariadb, MARIADB, "10.4.33"),
             (Kind::Postgres, POSTGRES, "17.7"),
             (Kind::Mysql, MYSQL, "8.4.7"),
             (Kind::Mysql, MYSQL, "8.0.44"),

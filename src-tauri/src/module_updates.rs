@@ -565,7 +565,7 @@ pub async fn install_module_update(
             releases::extract_candidate(kind, &zip, &staging)?;
             let payload = releases::payload(kind, &staging)?;
             let fresh = releases::validate_candidate(kind, &payload, &b, &release)?;
-            if kind != Kind::Php && fresh.version != release.version {
+            if kind != Kind::Php && fresh.version != releases::binary_version(kind, &release.version) {
                 let _ = on_progress.send(Progress {
                     phase: "preparing",
                     actual_version: Some(fresh.version.clone()),

@@ -115,6 +115,10 @@ fn allowed_redirect(base: &reqwest::Url, target: &reqwest::Url) -> bool {
                 && base.path().contains("/winx64-packages/")
                 && target.path().ends_with(base.path())
                 && target.query().is_none())
+            || (base.host_str() == Some("archive.mariadb.org")
+                && target.host_str() == Some("hasky.mariadb.org")
+                && target.path() == base.path()
+                && target.query().is_none())
             || (matches!(base.host_str(), Some("github.com" | "api.github.com"))
                 && matches!(
                     target.host_str(),
@@ -158,14 +162,15 @@ struct Cached {
     checked: Instant,
 }
 static CACHE: OnceLock<Mutex<BTreeMap<String, Cached>>> = OnceLock::new();
-fn metadata(url: &str, force: bool) -> Result<Vec<u8>, CommandError> {
+// None means the server answered 404; nothing is cached for such responses.
+fn fetch(url: &str, force: bool) -> Result<Option<Vec<u8>>, CommandError> {
     let cache = CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
     let old = cache.lock().map_err(|_| catalog_error())?.get(url).cloned();
     if !force
         && let Some(old) = &old
         && old.checked.elapsed() < Duration::from_secs(6 * 3600)
     {
-        return Ok(old.body.clone());
+        return Ok(Some(old.body.clone()));
     }
     let url = reqwest::Url::parse(url).map_err(|_| catalog_error())?;
     if update_sources::source_url(url.as_str()).is_none() {
@@ -182,6 +187,9 @@ fn metadata(url: &str, force: bool) -> Result<Vec<u8>, CommandError> {
         entry.checked = Instant::now();
         entry
     } else {
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
         let response = status(response)?;
         let etag = response.headers().get("etag").and_then(|v| v.to_str().ok()).map(str::to_owned);
         let mut body = Vec::new();
@@ -193,7 +201,13 @@ fn metadata(url: &str, force: bool) -> Result<Vec<u8>, CommandError> {
     };
     let body = entry.body.clone();
     cache.lock().map_err(|_| catalog_error())?.insert(url.to_string(), entry);
-    Ok(body)
+    Ok(Some(body))
+}
+fn metadata(url: &str, force: bool) -> Result<Vec<u8>, CommandError> {
+    fetch(url, force)?.ok_or_else(|| {
+        CommandError::new("err.updateNetwork")
+            .with("detail", format!("HTTP status client error (404 Not Found) for url ({url})"))
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -246,6 +260,13 @@ pub(crate) fn installed_version(kind: Kind, dir: &Path, build: &Build) -> Result
             || receipt.version == build.version)
     {
         // PHP_VERSION does not include the Windows archive revision.
+        return Ok(receipt.version);
+    }
+    if kind == Kind::Mysql
+        && let Some(receipt) = receipt(dir)?
+        && database::security_update(&build.version, &receipt.version)
+    {
+        // mysqld --version hides the update component of a security update.
         return Ok(receipt.version);
     }
     Ok(build.version.clone())
@@ -401,6 +422,12 @@ impl Catalog {
         }
         sources::catalog(kind, &url, build, self.force, allow_current)
     }
+}
+pub(crate) fn binary_version(kind: Kind, declared: &str) -> &str {
+    database::binary_version(kind, declared)
+}
+pub(crate) fn security_update_release(version: &str) -> bool {
+    database::update_component(version).is_some()
 }
 fn copy_error(error: &CommandError) -> CommandError {
     CommandError { code: error.code.clone(), params: error.params.clone() }
@@ -645,9 +672,18 @@ pub(crate) fn download(
     if update_sources::source_url(url.as_str()).is_none() {
         return Err(catalog_error());
     }
-    let request = client(&url)?.get(url);
-    let request = if kind.is_database() { request.timeout(Duration::from_secs(900)) } else { request };
-    let response = status(request.send().map_err(network)?)?;
+    let send = |url: &reqwest::Url| {
+        let request = client(url)?.get(url.clone());
+        let request = if kind.is_database() { request.timeout(Duration::from_secs(900)) } else { request };
+        request.send().map_err(network)
+    };
+    let mut response = send(&url)?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND
+        && let Some(archive) = database::archive_url(kind, &url)
+    {
+        response = send(&archive)?;
+    }
+    let response = status(response)?;
     let limit = kind.download_limit();
     let total = release.size.or_else(|| response.content_length()).filter(|&size| size > 0 && size <= limit);
     let mut input = response.take(limit + 1);
@@ -856,7 +892,9 @@ pub(crate) fn requires_confirmation(kind: Kind, installed: &str, target: &str) -
 
 fn validate_version(kind: Kind, installed: &str, declared: &str, actual: &str) -> Result<(), CommandError> {
     if kind.is_database() {
-        if actual == declared && database::is_upgrade(kind, installed, actual) {
+        if actual == database::binary_version(kind, declared)
+            && database::is_upgrade(kind, installed, declared)
+        {
             return Ok(());
         }
         return Err(CommandError::new("err.updateVersionMismatch")
@@ -994,6 +1032,20 @@ mod tests {
         ] {
             assert!(!allowed_redirect(&base, &reqwest::Url::parse(target).unwrap()));
         }
+        let archive = reqwest::Url::parse(
+            "https://archive.mariadb.org/mariadb-10.4.34/winx64-packages/mariadb-10.4.34-winx64.zip",
+        )
+        .unwrap();
+        let stored = "https://hasky.mariadb.org/mariadb-10.4.34/winx64-packages/mariadb-10.4.34-winx64.zip";
+        assert!(allowed_redirect(&archive, &reqwest::Url::parse(stored).unwrap()));
+        for target in [
+            "https://hasky.mariadb.org/mariadb-10.4.33-winx64.zip",
+            "https://hasky.mariadb.org/mariadb-10.4.34/winx64-packages/mariadb-10.4.34-winx64.zip?x=1",
+            "https://archive.mariadb.org.evil.example/mariadb-10.4.34-winx64.zip",
+        ] {
+            assert!(!allowed_redirect(&archive, &reqwest::Url::parse(target).unwrap()));
+        }
+        assert!(!allowed_redirect(&base, &reqwest::Url::parse(stored).unwrap()));
         let github = reqwest::Url::parse("https://github.com/team/php/releases").unwrap();
         assert!(allowed_redirect(
             &github,
@@ -1021,6 +1073,42 @@ mod tests {
         )
         .unwrap();
         assert_eq!(installed_version(Kind::Php, &dir, &build("7.4.33-pl2")).unwrap(), "7.4.33-pl2");
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn mysql_security_updates_are_offered_once_and_accepted_with_their_reported_version() {
+        validate_version(Kind::Mysql, "8.4.13", "8.4.13.1", "8.4.13").unwrap();
+        for (installed, declared, actual) in [
+            ("8.4.13", "8.4.13.1", "8.4.12"),
+            ("8.4.13", "8.4.13.1", "8.4.13.1"),
+            ("8.4.13.1", "8.4.13.1", "8.4.13"),
+            ("8.4.13", "8.4.13.1", "8.4.14"),
+        ] {
+            assert!(validate_version(Kind::Mysql, installed, declared, actual).is_err());
+        }
+        assert_eq!(binary_version(Kind::Mysql, "8.4.13.1"), "8.4.13");
+        assert_eq!(binary_version(Kind::Mysql, "8.4.14"), "8.4.14");
+        assert_eq!(binary_version(Kind::Mariadb, "11.4.9"), "11.4.9");
+        let dir = temporary("mysql-security");
+        fs::create_dir_all(dir.join("ospanel_data")).unwrap();
+        assert_eq!(installed_version(Kind::Mysql, &dir, &build("8.4.13")).unwrap(), "8.4.13");
+        save_receipt(
+            &dir,
+            &release(
+                "8.4.13.1".into(),
+                String::new(),
+                String::new(),
+                "b".repeat(32),
+                String::new(),
+                String::new(),
+                None,
+            ),
+        )
+        .unwrap();
+        assert_eq!(installed_version(Kind::Mysql, &dir, &build("8.4.13")).unwrap(), "8.4.13.1");
+        assert!(!database::is_upgrade(Kind::Mysql, "8.4.13.1", "8.4.13.1"));
+        assert_eq!(installed_version(Kind::Mysql, &dir, &build("8.4.14")).unwrap(), "8.4.14");
+        assert_eq!(installed_version(Kind::Mariadb, &dir, &build("11.4.9")).unwrap(), "11.4.9");
         fs::remove_dir_all(dir).unwrap();
     }
     fn build(version: &str) -> Build {
