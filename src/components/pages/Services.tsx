@@ -2,6 +2,7 @@ import {
   Archive,
   ChevronDown,
   ChevronRight,
+  Download,
   Layers,
   Puzzle,
   RefreshCw,
@@ -33,7 +34,7 @@ import {
   statusLabel,
   stopStartAction,
 } from '../shared';
-import { Actions, Badge, Button, Notice, Panel, StatusBadge } from '../ui';
+import { Actions, Badge, Button, Notice, OperationProgress, Panel, StatusBadge } from '../ui';
 import { PageHeader } from '../widgets/PageHeader';
 import { RowMenu } from '../widgets/RowMenu';
 import { StatusDot } from '../widgets/StatusDot';
@@ -44,6 +45,7 @@ export function Services({
   services,
   searchFocus,
   removedModules = [],
+  installablePhpModules = [],
   onRemoveModule,
   onRestoreModule,
   changingModule = false,
@@ -64,6 +66,7 @@ export function Services({
   services: Service[];
   searchFocus?: { id: string };
   removedModules?: RemovedModule[];
+  installablePhpModules?: string[];
   onRemoveModule?: (name: string) => Promise<boolean>;
   onRestoreModule?: (name: string, backupId: string) => Promise<boolean>;
   changingModule?: boolean;
@@ -141,6 +144,10 @@ export function Services({
   // With the panel stopped, module start/stop is unavailable.
   const controlsDisabled = !panelOnline;
   const removalBlocked = changingModule || panelRestarting || updates.busy || Boolean(pendingServices?.size);
+  const archivedModules = removedModules.filter(({ name }) => !installablePhpModules.includes(name));
+  const restore = async (name: string, backupId: string) => {
+    if (await onRestoreModule?.(name, backupId)) updates.forgetModule(name);
+  };
   // Indices are positions in the overall services array: onToggle/onAction work with them.
   const items = services.map((service, index) => ({ service, index }));
   // Groups with at least one service: the declared sections plus the leftovers in "other".
@@ -266,11 +273,11 @@ export function Services({
           )}
         </Notice>
       )}
-      {removedModules.length > 0 && onRestoreModule && (
+      {archivedModules.length > 0 && onRestoreModule && (
         <section className="service-group">
           <h2 className="service-archive-heading">{t('services.removedTitle')}</h2>
           <div className="service-list">
-            {removedModules.map(({ name, backupId }) => (
+            {archivedModules.map(({ name, backupId }) => (
               <Panel className="service-row service-archive-row" key={name} aria-busy={isBusy(name)}>
                 <div className="service-row-icon">
                   <Archive size={17} />
@@ -284,11 +291,7 @@ export function Services({
                   type="button"
                   className="primary-button"
                   disabled={removalBlocked}
-                  onClick={() =>
-                    void onRestoreModule(name, backupId).then((changed) => {
-                      if (changed) updates.forgetModule(name);
-                    })
-                  }
+                  onClick={() => void restore(name, backupId)}
                 >
                   <RotateCcw size={14} className={pendingServices?.has(name) ? 'spin' : undefined} />
                   {t('settings.backupsRestore')}
@@ -324,6 +327,71 @@ export function Services({
             </Button>
           ))}
         </div>
+      )}
+      {(filter === 'all' || filter === 'runtime') && installablePhpModules.length > 0 && (
+        <section className="service-group" aria-labelledby="php-install-heading">
+          <h2 className="service-archive-heading" id="php-install-heading">
+            {t('services.phpInstallTitle')}
+          </h2>
+          <div className="service-list">
+            {installablePhpModules.map((name) => {
+              const progress = updates.active[name];
+              const result = updates.results[name];
+              const backup = removedModules.find((module) => module.name === name);
+              return (
+                <Panel className="service-row" key={name} aria-busy={isBusy(name)}>
+                  <div className="service-archive-row">
+                    <div className="service-row-icon">
+                      <Download size={17} />
+                    </div>
+                    <div className="service-archive-details">
+                      <h3>{name}</h3>
+                      <span>{t(backup ? 'services.backupAvailable' : 'services.phpInstallBuild')}</span>
+                    </div>
+                    <Actions>
+                      {backup && onRestoreModule && (
+                        <Button
+                          type="button"
+                          className="secondary-button"
+                          disabled={removalBlocked}
+                          onClick={() => void restore(name, backup.backupId)}
+                        >
+                          <RotateCcw size={14} className={pendingServices?.has(name) ? 'spin' : undefined} />
+                          {t('settings.backupsRestore')}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="primary"
+                        className="primary-button"
+                        disabled={removalBlocked || updates.checking}
+                        onClick={() => void updates.installMissing(name)}
+                      >
+                        {t('services.phpInstall')}
+                      </Button>
+                    </Actions>
+                  </div>
+                  {(progress || result) && (
+                    <div className="module-update-action">
+                      {progress ? (
+                        <OperationProgress
+                          label={t(
+                            progress.phase === 'install'
+                              ? 'services.phpInstalling'
+                              : `updates.phase.${progress.phase}`,
+                          )}
+                          {...progress}
+                        />
+                      ) : (
+                        <span role="status">{result}</span>
+                      )}
+                    </div>
+                  )}
+                </Panel>
+              );
+            })}
+          </div>
+        </section>
       )}
       {visibleGroups
         .filter((group) => filter === 'all' || filter === group.id)

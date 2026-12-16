@@ -30,6 +30,7 @@ pub(crate) struct Snapshot {
     source: String,
     services: Vec<Service>,
     removed_modules: Vec<RemovedModule>,
+    installable_php_modules: Vec<String>,
     projects: Vec<Project>,
 }
 
@@ -191,6 +192,7 @@ pub fn discover_ospanel(custom_path: Option<String>) -> Snapshot {
 
     let mut services = Vec::new();
     let mut removed_modules = Vec::new();
+    let mut installable_php_modules = Vec::new();
     let mut projects = Vec::new();
     let mut version = detected.then(|| "6.x".to_string());
     let mut panel_running = false;
@@ -227,6 +229,7 @@ pub fn discover_ospanel(custom_path: Option<String>) -> Snapshot {
         }
         if let Ok(root) = fs::canonicalize(path) {
             removed_modules = reconcile_module_archives(&root, &mut services, panel_running);
+            installable_php_modules = reconcile_php_modules(&root, &mut services, panel_running);
         }
     }
 
@@ -239,8 +242,33 @@ pub fn discover_ospanel(custom_path: Option<String>) -> Snapshot {
         source: "tauri".into(),
         services,
         removed_modules,
+        installable_php_modules,
         projects,
     }
+}
+
+fn reconcile_php_modules(root: &Path, services: &mut Vec<Service>, online: bool) -> Vec<String> {
+    let Ok(modules) = crate::update_files::child_dir(root, "modules") else { return Vec::new() };
+    let mut missing = Vec::new();
+    for name in crate::php_module_install::names() {
+        let path = modules.join(name);
+        if matches!(crate::module_removal::exists(&path), Ok(false)) {
+            missing.push(name.into());
+        } else if online
+            && !services.iter().any(|service| service.name.eq_ignore_ascii_case(name))
+            && path.join("php-cgi.exe").is_file()
+            && crate::offline::read_module_metadata(&path).is_some()
+            && let Some(scanned) = crate::offline::scan_module(root, name, &path)
+        {
+            // OSPanel discovers added modules when it reloads its catalogue.
+            let mut service = scanned.into_service();
+            service.status = "unknown".into();
+            service.module_actions = Default::default();
+            services.push(service);
+        }
+    }
+    services.sort_by_key(|service| service.name.to_ascii_lowercase());
+    missing
 }
 
 fn reconcile_module_archives(root: &Path, services: &mut Vec<Service>, online: bool) -> Vec<RemovedModule> {
@@ -515,6 +543,31 @@ mod tests {
         assert!(!snapshot.panel_running);
         assert!(snapshot.path.is_none());
         assert!(snapshot.projects.is_empty() && snapshot.services.is_empty());
+    }
+
+    #[test]
+    fn php_catalog_only_offers_absent_modules_and_keeps_newly_installed_modules_visible() {
+        let panel = PanelFixture::new();
+        let root = fs::canonicalize(&panel.0).unwrap();
+        let module = root.join("modules/PHP-8.6");
+        fs::create_dir_all(module.parent().unwrap()).unwrap();
+        let mut services = Vec::new();
+        assert_eq!(reconcile_php_modules(&root, &mut services, true)[0], "PHP-8.6");
+        fs::create_dir_all(module.join("ospanel_data")).unwrap();
+        fs::write(module.join("php-cgi.exe"), "fixture").unwrap();
+        fs::write(module.join("ospanel_data/module.ini"), "[main]\nversion = 8.6.1\n").unwrap();
+
+        let missing = reconcile_php_modules(&root, &mut services, true);
+        assert!(!missing.iter().any(|name| name == "PHP-8.6"));
+        assert_eq!(services.len(), 1);
+        assert_eq!(services[0].name, "PHP-8.6");
+        assert_eq!(services[0].version, "8.6.1");
+        assert_eq!(services[0].status, "unknown");
+
+        services[0].status = "stopped".into();
+        reconcile_php_modules(&root, &mut services, true);
+        assert_eq!(services.len(), 1);
+        assert_eq!(services[0].status, "stopped");
     }
 
     #[test]

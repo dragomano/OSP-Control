@@ -670,15 +670,16 @@ export async function getGlobalProjectEngines() {
 export async function getProjectModuleOptions() {
   const options = await getBrowserProjectModuleOptions();
   const moduleStatuses = { ...options.moduleStatuses };
-  const phpEngines = phpReleases.flatMap(({ name }) => {
-    const service = releaseServices.get(name);
-    if (!service || removedNames.has(name)) {
-      delete moduleStatuses[name];
-      return [];
-    }
-    moduleStatuses[name] = service.status;
-    return [name];
-  });
+  const phpEngines = [...releaseServices.values()]
+    .filter(({ kind }) => kind === 'runtime')
+    .flatMap(({ name, status }) => {
+      if (removedNames.has(name)) {
+        delete moduleStatuses[name];
+        return [];
+      }
+      moduleStatuses[name] = status;
+      return [name];
+    });
   const nodeEngines = Object.values(getDemoNodeVersions().installed)
     .filter((version) => version !== undefined)
     .map(nodeEngine)
@@ -768,6 +769,10 @@ const previewRemovedService: OsPanelService = {
   profile: 'default',
 };
 const previewArchiveId = 'demo-module-nginx';
+const installablePhpReleases = new Map([
+  ['PHP-8.6', '8.6.0'],
+  ['PHP-8.5', '8.5.13'],
+]);
 const removedNames = new Set([previewRemovedService.name]);
 const archivedServices = new Map([[previewArchiveId, previewRemovedService]]);
 const restoredServices = new Map([[previewRemovedService.name, previewRemovedService]]);
@@ -801,6 +806,9 @@ export async function discoverOsPanel() {
     projects,
     services: [...services.values()].filter(({ name }) => !removedNames.has(name)),
     removedModules: [...removedModules].map(([name, backupId]) => ({ name, backupId })),
+    installablePhpModules: [...installablePhpReleases.keys()].filter(
+      (name) => !services.has(name) || removedNames.has(name),
+    ),
   };
 }
 
@@ -994,6 +1002,33 @@ export async function refreshService(name: string, action: 'start' | 'stop' | 'r
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+export async function installPhpModule(
+  name: string,
+  _customPath: string | null,
+  onProgress: (progress: ModuleUpdateProgress) => void,
+) {
+  const version = installablePhpReleases.get(name);
+  if (!version) throw new Error('err.updateUnsupported');
+  const total = 39_660_643;
+  for (let step = 0; step <= 8; step++) {
+    onProgress({ phase: 'download', received: Math.floor((step * total) / 8), total });
+    await wait(300);
+  }
+  onProgress({ phase: 'install' });
+  await wait(700);
+  removedNames.delete(name);
+  releaseServices.set(name, {
+    name,
+    version,
+    port: ':9000',
+    status: 'stopped',
+    kind: 'runtime',
+    detail: 'svc.detail.runtime',
+    profile: 'default',
+  });
+  return version;
+}
 
 export async function installModuleUpdate(
   name: string,

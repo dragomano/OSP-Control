@@ -153,6 +153,7 @@ pub(super) fn catalog(
     url: &reqwest::Url,
     build: &Build,
     force: bool,
+    allow_current: bool,
 ) -> Result<Option<Release>, CommandError> {
     let base = directory(url);
     if kind == Kind::Php {
@@ -170,7 +171,7 @@ pub(super) fn catalog(
                 if json[&family].is_null() {
                     return Ok(None);
                 }
-                return php::select(&json, &family, build).map(|candidate| {
+                return php::select(&json, &family, build, allow_current).map(|candidate| {
                     candidate.map(|r| {
                         let download = base.join(&r.file).map(|url| url.to_string()).unwrap_or_default();
                         release(r.version.clone(), r.version, download, r.sha256, String::new(), r.file, None)

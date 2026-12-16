@@ -127,6 +127,7 @@ export type OsPanelSnapshot = {
   checkedAt: string;
   services: OsPanelService[];
   removedModules?: RemovedModule[];
+  installablePhpModules?: string[];
   projects?: OsPanelProject[];
   source: 'tauri' | 'mock';
 };
@@ -633,6 +634,18 @@ export async function installModuleUpdate(
 export async function recoverModuleUpdate(name: string, customPath: string | null): Promise<string> {
   if (!isTauri()) throw new Error('err.desktopOnly');
   return invoke('recover_module_update', { name, customPath });
+}
+
+export async function installPhpModule(
+  name: string,
+  customPath: string | null,
+  onProgress: (progress: ModuleUpdateProgress) => void,
+): Promise<string> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  const { Channel } = await import('@tauri-apps/api/core');
+  const channel = new Channel<ModuleUpdateProgress>();
+  channel.onmessage = onProgress;
+  return invoke('install_php_module', { name, customPath, onProgress: channel });
 }
 
 export async function fetchOverviewMetrics(): Promise<OverviewMetrics> {

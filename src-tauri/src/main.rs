@@ -36,6 +36,7 @@ mod offline;
 mod panel_api;
 mod paths;
 mod php_components;
+mod php_module_install;
 mod php_releases;
 mod project_activity;
 mod project_application;
@@ -357,6 +358,7 @@ fn main() {
             module_updates::check_module_updates,
             module_updates::install_module_update,
             module_updates::recover_module_update,
+            php_module_install::install_php_module,
             paths::validate_ospanel_path,
             services::discover_ospanel,
             services::panel_online,

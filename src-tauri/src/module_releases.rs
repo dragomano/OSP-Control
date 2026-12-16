@@ -323,7 +323,7 @@ impl Catalog {
         let receipt = installed.as_ref().filter(|r| r.version == build.version);
         let build = Build { version: installed_version(kind, dir, build)?, ..build.clone() };
         first_available(&urls, |source| {
-            self.from_source(kind, name, &build, source).map(|candidate| {
+            self.from_source(kind, name, &build, source, false).map(|candidate| {
                 candidate.filter(|r| {
                     if kind == Kind::Php {
                         php::package_version(&r.version) > php::package_version(&build.version)
@@ -336,12 +336,17 @@ impl Catalog {
             })
         })
     }
+    pub(crate) fn php_install(&mut self, name: &str, build: &Build) -> Result<Option<Release>, CommandError> {
+        let urls = self.sources.get("php").cloned().unwrap_or_default();
+        first_available(&urls, |source| self.from_source(Kind::Php, name, build, source, true))
+    }
     fn from_source(
         &mut self,
         kind: Kind,
         name: &str,
         build: &Build,
         source: &str,
+        allow_current: bool,
     ) -> Result<Option<Release>, CommandError> {
         let url = update_sources::source_url(source).ok_or_else(catalog_error)?;
         if let Some(official) = database::official(kind, &url, build, self.force) {
@@ -380,7 +385,7 @@ impl Catalog {
             if json[family].is_null() {
                 return Ok(None);
             }
-            return php::select(json, family, build).map(|r| {
+            return php::select(json, family, build, allow_current).map(|r| {
                 r.map(|r| {
                     release(
                         r.version.clone(),
@@ -394,7 +399,7 @@ impl Catalog {
                 })
             });
         }
-        sources::catalog(kind, &url, build, self.force)
+        sources::catalog(kind, &url, build, self.force, allow_current)
     }
 }
 fn copy_error(error: &CommandError) -> CommandError {

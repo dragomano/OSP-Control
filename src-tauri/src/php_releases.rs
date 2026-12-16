@@ -104,7 +104,9 @@ fn parse_build(output: &[u8]) -> Result<Build, CommandError> {
     if !extension_build.contains(",NTS,") {
         return Err(invalid());
     }
-    let compiler = if extension_build.ends_with(",VS17") {
+    let compiler = if extension_build.ends_with(",VS18") {
+        "vs18"
+    } else if extension_build.ends_with(",VS17") {
         "vs17"
     } else if extension_build.ends_with(",VS16") {
         "vs16"
@@ -210,6 +212,7 @@ pub(crate) fn select(
     json: &serde_json::Value,
     family: &str,
     build: &Build,
+    allow_current: bool,
 ) -> Result<Option<Release>, CommandError> {
     let old = package_version(&build.version).ok_or_else(invalid)?;
     if format!("{}.{}", old.0, old.1) != family || build.toolchain.is_empty() {
@@ -224,7 +227,7 @@ pub(crate) fn select(
     if (old.0, old.1) != (new.0, new.1) {
         return Err(invalid());
     }
-    if new <= old {
+    if new < old || (new == old && !allow_current) {
         return Ok(None);
     }
     let key = format!("nts-{}-{}", build.toolchain, build.arch);
@@ -241,6 +244,21 @@ pub(crate) fn select(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn vs18_installer_accepts_the_first_release_of_a_branch() {
+        let build = parse_build(br#"["8.6.0",false,8,"","API20261112,NTS,VS18"]"#).unwrap();
+        assert_eq!(build.toolchain, "vs18");
+        let json = serde_json::json!({"8.6": {"version": "8.6.0", "nts-vs18-x64": {"zip": {
+            "path": "php-8.6.0-nts-Win32-vs18-x64.zip", "sha256": "a".repeat(64)
+        }}}});
+        assert!(select(&json, "8.6", &build, false).unwrap().is_none());
+        assert_eq!(
+            select(&json, "8.6", &build, true).unwrap().unwrap().file,
+            "php-8.6.0-nts-Win32-vs18-x64.zip"
+        );
+    }
+
     #[test]
     fn stable_security_patch_levels_are_identified_without_accepting_prereleases() {
         assert!(package_version("7.4.33-pl2").unwrap() > package_version("7.4.33-pl1").unwrap());
@@ -286,17 +304,17 @@ mod tests {
                 "sha256": "2a36a2edcb7a5b9252f638fd5e4cf84d7f6e066092654220dc0b63e5cf4e9723"
             }}
         }});
-        let release = select(&json, "8.5", &b).unwrap().unwrap();
+        let release = select(&json, "8.5", &b, false).unwrap().unwrap();
         assert_eq!(release.version, "8.5.12-1");
         assert_eq!(release.file, "php-8.5.12-1-nts-Win32-vs17-x64.zip");
         for installed in ["8.5.12-1", "8.5.12-2", "8.5.13"] {
             b.version = installed.into();
-            assert!(select(&json, "8.5", &b).unwrap().is_none());
+            assert!(select(&json, "8.5", &b, false).unwrap().is_none());
         }
         b.version = "8.5.12".into();
-        assert!(select(&json, "8.4", &b).is_err());
+        assert!(select(&json, "8.4", &b, false).is_err());
         json["8.5"]["nts-vs17-x64"]["zip"]["path"] = "php-8.5.12-nts-Win32-vs17-x64.zip".into();
-        assert!(select(&json, "8.5", &b).is_err());
+        assert!(select(&json, "8.5", &b, false).is_err());
     }
 
     #[test]
@@ -415,7 +433,7 @@ mod tests {
             ("8.5", r#"["8.5.4",false,8,"","API20250925,NTS,VS17"]"#, "8.5.12"),
         ] {
             let build = parse_build(payload.as_bytes()).unwrap();
-            let release = select(&json, family, &build).unwrap().unwrap();
+            let release = select(&json, family, &build, false).unwrap().unwrap();
             assert_eq!(release.version, expected);
         }
     }
@@ -442,7 +460,7 @@ mod tests {
                 eprintln!("{name}: {} (not in the current catalog)", build.version);
                 continue;
             }
-            let release = select(json, family, &build).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            let release = select(json, family, &build, false).unwrap_or_else(|e| panic!("{name}: {e:?}"));
             eprintln!(
                 "{name}: {} -> {}",
                 build.version,
@@ -468,13 +486,13 @@ mod tests {
     fn only_stable_patch_releases_are_selected() {
         let b = Build { version: "8.4.9".into(), arch: "x64".into(), toolchain: "vs17".into() };
         let mut j = serde_json::json!({"8.4":{"version":"8.4.10","nts-vs17-x64":{"zip":{"path":"php-8.4.10-nts-Win32-vs17-x64.zip","sha256":"a".repeat(64)}}}});
-        assert_eq!(select(&j, "8.4", &b).unwrap().unwrap().version, "8.4.10");
+        assert_eq!(select(&j, "8.4", &b, false).unwrap().unwrap().version, "8.4.10");
         j["8.4"]["version"] = "8.5.0".into();
-        assert!(select(&j, "8.4", &b).is_err());
+        assert!(select(&j, "8.4", &b, false).is_err());
         j["8.4"]["version"] = "8.4.11RC1".into();
-        assert!(select(&j, "8.4", &b).is_err());
+        assert!(select(&j, "8.4", &b, false).is_err());
         j["8.4"]["version"] = "8.4.8".into();
-        assert!(select(&j, "8.4", &b).unwrap().is_none());
+        assert!(select(&j, "8.4", &b, false).unwrap().is_none());
         assert!(branch("PHP-8.4/../../config").is_none());
     }
 }

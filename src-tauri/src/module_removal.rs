@@ -30,7 +30,7 @@ pub(crate) struct RemovedModule {
     pub(crate) backup_id: String,
 }
 
-fn exists(path: &Path) -> io::Result<bool> {
+pub(crate) fn exists(path: &Path) -> io::Result<bool> {
     match fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -89,11 +89,25 @@ fn rename_absent(from: &Path, to: &Path) -> Result<(), CommandError> {
             CommandError::new("err.moduleRestoreConflict").with("path", external_path(to).to_string_lossy())
         );
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::{
+            Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW},
+            core::PCWSTR,
+        };
+        let source: Vec<u16> = from.as_os_str().encode_wide().chain(Some(0)).collect();
+        let target: Vec<u16> = to.as_os_str().encode_wide().chain(Some(0)).collect();
+        // Move without replacing a destination that appeared after the existence check.
+        unsafe { MoveFileExW(PCWSTR(source.as_ptr()), PCWSTR(target.as_ptr()), MOVEFILE_WRITE_THROUGH) }
+            .map_err(|error| CommandError::new("err.ioFailed").with("detail", error.to_string()))?;
+    }
+    #[cfg(not(windows))]
     fs::rename(from, to)?;
     Ok(())
 }
 
-fn move_parts(
+pub(crate) fn move_parts(
     moves: &[(PathBuf, PathBuf)],
     stage: &mut BackupStage,
     verify: impl FnOnce() -> Result<(), CommandError>,

@@ -6,6 +6,7 @@ import {
   askConfirm,
   checkModuleUpdates,
   installModuleUpdate,
+  installPhpModule,
   isDesktopApp,
   type ModuleUpdate,
   type ModuleUpdateProgress,
@@ -23,6 +24,7 @@ type UpdateContext = {
   message: string;
   check: (force?: boolean) => Promise<void>;
   install: (name: string, recover?: boolean) => Promise<void>;
+  installMissing: (name: string) => Promise<void>;
   reset: () => void;
   forgetModule: (name: string) => void;
 };
@@ -36,6 +38,7 @@ const Context = createContext<UpdateContext>({
   message: '',
   check: async () => {},
   install: async () => {},
+  installMissing: async () => {},
   reset: () => {},
   forgetModule: () => {},
 });
@@ -123,20 +126,25 @@ export function ModuleUpdatesProvider({
   }, [startupReady]);
   const blockedRef = useRef(blocked);
   blockedRef.current = blocked;
-  const install = async (name: string, recover = false) => {
+  const run = async (name: string, action: 'update' | 'recover' | 'install') => {
     if (locks.current.has(name) || confirming.current.has(name) || blockedRef.current || checkLock.current)
       return;
+    const fresh = action === 'install';
+    const recover = action === 'recover';
     const update = updates.find((item) => item.name === name);
     const web = ['Apache', 'Nginx', 'Caddy'];
     if (web.includes(name) && [...locks.current].some((name) => web.includes(name))) return;
     if (
-      !update ||
-      (recover ? !update.recovery : !update.available || !update.expected || update.error || update.recovery)
+      !fresh &&
+      (!update ||
+        (recover
+          ? !update.recovery
+          : !update.available || !update.expected || update.error || update.recovery))
     )
       return;
     const path = settingsStorage.getItem('ospanel.path');
-    const warn = !recover && update.requiresConfirmation;
-    if (warn) {
+    const warn = action === 'update' && update?.requiresConfirmation === true;
+    if (warn && update) {
       const request = generation.current;
       confirming.current.add(name);
       try {
@@ -176,15 +184,20 @@ export function ModuleUpdatesProvider({
       if (['backup', 'verify', 'rollback'].includes(phase)) void refresh().catch(() => {});
     };
     try {
-      const version = recover
-        ? await recoverModuleUpdate(name, path)
-        : await installModuleUpdate(
-            name,
-            update.expected ?? '',
-            path,
-            onProgress,
-            warn ? update.installed : undefined,
-          );
+      let version: string;
+      if (fresh) {
+        version = await installPhpModule(name, path, onProgress);
+      } else if (recover) {
+        version = await recoverModuleUpdate(name, path);
+      } else {
+        version = await installModuleUpdate(
+          name,
+          update?.expected ?? '',
+          path,
+          onProgress,
+          warn ? update?.installed : undefined,
+        );
+      }
       // Keep the verified build version, including revisions that the module metadata may omit.
       setVersions((current) => ({ ...current, [name]: version }));
       setUpdates((current) =>
@@ -205,14 +218,24 @@ export function ModuleUpdatesProvider({
       );
       setResults((current) => ({
         ...current,
-        [name]: t(recover ? 'updates.recovered' : name === 'Caddy' ? 'updates.doneVersion' : 'updates.done', {
-          name,
-          version,
-        }),
+        [name]: t(
+          fresh
+            ? 'services.phpInstalled'
+            : recover
+              ? 'updates.recovered'
+              : name === 'Caddy'
+                ? 'updates.doneVersion'
+                : 'updates.done',
+          {
+            name,
+            version,
+          },
+        ),
       }));
     } catch (error) {
       setResults((current) => ({ ...current, [name]: errorText(t, error, 'updates.failed') }));
       if (
+        !fresh &&
         error instanceof Error &&
         ['err.updateRollback', 'err.updateRecovery', 'err.updateDatabaseVerify'].includes(error.message)
       ) {
@@ -251,7 +274,8 @@ export function ModuleUpdatesProvider({
         results,
         message,
         check,
-        install,
+        install: (name, recover) => run(name, recover ? 'recover' : 'update'),
+        installMissing: (name) => run(name, 'install'),
         reset,
         forgetModule,
       }}
@@ -274,12 +298,12 @@ export function ModuleUpdateAction({ name, disabled = false }: { name: string; d
       : '';
   const web = ['Apache', 'Nginx', 'Caddy'];
   const webBusy = web.includes(name) && Object.keys(active).some((name) => web.includes(name));
-  if (!update || (!progress && !result && !update.recovery && !failure && !update.available)) return null;
+  if (!progress && !result && !update?.recovery && !failure && !update?.available) return null;
   return (
     <div className="module-update-action">
       {progress ? (
         <OperationProgress label={phaseText} detail={result} {...progress} />
-      ) : update.recovery ? (
+      ) : update?.recovery ? (
         <>
           <span role={result ? 'status' : undefined}>
             {result || t(update.resume ? 'updates.databaseRestartPending' : 'updates.interrupted')}
@@ -293,7 +317,7 @@ export function ModuleUpdateAction({ name, disabled = false }: { name: string; d
             {t(update.resume ? 'updates.databaseRestart' : 'updates.recover')}
           </Button>
         </>
-      ) : update.available && !update.error ? (
+      ) : update?.available && !update.error ? (
         <>
           <span role={result ? 'status' : undefined}>
             {result || t('updates.available', { version: update.available })}

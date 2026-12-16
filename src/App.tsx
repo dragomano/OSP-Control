@@ -1595,7 +1595,14 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
       <ModuleUpdatesProvider
         refresh={loadSnapshot}
         startupReady={!panelStarting}
-        blocked={panelStarting || appUpdating || panelRestarting || autostartBusy || pendingServices.size > 0}
+        blocked={
+          panelStarting ||
+          appUpdating ||
+          panelRestarting ||
+          autostartBusy ||
+          changingModule ||
+          pendingServices.size > 0
+        }
         onBusy={onUpdateBusy}
       >
         <div
@@ -1903,6 +1910,7 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
                     services={services}
                     searchFocus={searchFocus}
                     removedModules={snapshot?.removedModules}
+                    installablePhpModules={snapshot?.installablePhpModules}
                     onRemoveModule={
                       isDesktopApp() || import.meta.env.VITE_UI_WORKSHOP === '1' ? changeModule : undefined
                     }
