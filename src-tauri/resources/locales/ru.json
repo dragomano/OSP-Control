@@ -408,6 +408,7 @@
   "err.backupDamaged": "Резервная копия повреждена или не завершена.",
   "err.backupNoConfig": "В копии нет каталога config",
   "err.backupNotFound": "Резервная копия не найдена: {id}",
+  "err.backupRestoreRollback": "Часть файлов не удалось вернуть на место. Файлы для восстановления сохранены в {path}.",
   "err.composerUpdateBusy": "В этом проекте уже выполняется обновление Composer.",
   "err.composerUpdateFailed": "Не удалось обновить зависимости Composer.",
   "err.composerUpdateTimeout": "Composer не завершил обновление за 15 минут.",

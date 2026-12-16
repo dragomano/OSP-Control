@@ -86,7 +86,7 @@ export function Backups({
   const createLabel = (section: string) => `${t('settings.backupsCreate')} — ${t(section)}`;
   const [backups, setBackups] = useState<BackupEntry[]>([]);
   const [loadError, setLoadError] = useState(false);
-  const [importWarning, setImportWarning] = useState<Error | null>(null);
+  const [restoreWarning, setRestoreWarning] = useState<Error | null>(null);
   const historyRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   useWindowIdleBlock(busy);
@@ -131,8 +131,8 @@ export function Backups({
   }, [refreshBackups]);
 
   useEffect(() => {
-    if (importWarning) historyRef.current?.scrollIntoView?.({ block: 'start' });
-  }, [importWarning]);
+    if (restoreWarning) historyRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [restoreWarning]);
 
   const createNewBackup = async () => {
     setBusy(true);
@@ -285,7 +285,9 @@ export function Backups({
       );
       if (!confirmed) return;
       await plan.restore();
-      if (item.kind === 'db') setImportWarning(null);
+      if (item.kind === 'db' && restoreWarning?.message !== 'err.backupRestoreRollback') {
+        setRestoreWarning(null);
+      }
       if (item.kind === 'menu') {
         onMenuRestored?.();
         notify(
@@ -303,16 +305,26 @@ export function Backups({
       await refreshBackups();
     } catch (error) {
       const interrupted =
-        item.kind === 'db' &&
         error instanceof Error &&
-        (error.message === 'err.postgresImportPartial' || error.message === 'err.postgresImportInterrupted');
+        (error.message === 'err.backupRestoreRollback' ||
+          (item.kind === 'db' &&
+            (error.message === 'err.postgresImportPartial' ||
+              error.message === 'err.postgresImportInterrupted')));
       // Keep a partial restore visible even when routine notifications are disabled.
-      if (interrupted && historyRef.current) setImportWarning(error);
+      if (interrupted && historyRef.current) setRestoreWarning(error);
       else notify(errorText(t, error, 'settings.backupsFailed'));
       const damaged =
         error instanceof Error &&
         (error.message === 'err.backupDamaged' || error.message === 'err.dbProfileArchive');
-      if (item.kind === 'menu' || interrupted || damaged) await refreshBackups();
+      if (
+        item.kind === 'config' ||
+        item.kind === 'project' ||
+        item.kind === 'menu' ||
+        interrupted ||
+        damaged
+      ) {
+        await refreshBackups();
+      }
     } finally {
       restoringRef.current = false;
       setBusy(false);
@@ -535,16 +547,16 @@ export function Backups({
             {t('settings.backupsDeleteAll')}
           </Button>
         </div>
-        {importWarning && (
-          <div className="backup-load-error backup-import-warning" role="alert">
+        {restoreWarning && (
+          <div className="backup-load-error backup-restore-warning" role="alert">
             <TriangleAlert size={17} aria-hidden="true" />
-            <PathText text={errorText(t, importWarning, 'settings.backupsFailed')} />
+            <PathText text={errorText(t, restoreWarning, 'settings.backupsFailed')} />
             <Button
               variant="ghost"
               square
               type="button"
               aria-label={t('common.close')}
-              onClick={() => setImportWarning(null)}
+              onClick={() => setRestoreWarning(null)}
             >
               <X size={15} />
             </Button>

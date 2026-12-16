@@ -291,6 +291,9 @@ pub(crate) fn scan_projects(root: &Path) -> Vec<Project> {
             continue;
         }
         let domain = entry.file_name().to_string_lossy().into_owned();
+        if domain.starts_with(crate::backups::RESTORE_STAGE_PREFIX) {
+            continue;
+        }
         let domain = normalize_project_domain(&domain).unwrap_or(domain);
 
         let values = fs::read_to_string(entry.path().join(".osp").join("project.ini"))
@@ -377,6 +380,7 @@ mod tests {
         );
         f.file("home/static.test/index.html", "<html></html>");
         f.file("home/not-a-project.txt", "");
+        f.file("home/.backup-restore-example/original/site.test/index.html", "recovery file");
 
         let projects = scan_projects(&f.0);
         assert_eq!(projects.len(), 2);

@@ -1,6 +1,7 @@
 //! Backups: common listing and deletion, plus config and project archiving.
 
 use std::fs;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -8,9 +9,13 @@ use tempfile::{NamedTempFile, TempPath};
 
 use crate::error::CommandError;
 use crate::paths::{
-    copy_dir_recursive, dir_stats, explorer_open, is_valid_domain, is_valid_module_name, modified_secs,
-    resolve_installation, unix_now, within_installation,
+    dir_stats, explorer_open, is_valid_domain, is_valid_module_name, modified_secs, resolve_installation,
+    unix_now, within_installation,
 };
+
+mod restore;
+
+pub(crate) const RESTORE_STAGE_PREFIX: &str = ".backup-restore-";
 
 // Subject identifies the module or project covered by a backup.
 #[derive(Debug, Clone, Serialize)]
@@ -62,21 +67,21 @@ pub fn open_backups_folder(custom_path: Option<String>) -> Result<(), CommandErr
 // The -auto suffix marks an automatic copy made before a restore.
 // Legacy directory backups backup-<unix>/config/ are still supported (readable).
 
-// Profile and module restores may need to keep the original trees after a failed rollback.
+// Keep original files available for recovery if a rollback fails.
 pub(crate) struct BackupStage {
     pub(crate) path: PathBuf,
     directory: tempfile::TempDir,
 }
 
 impl BackupStage {
-    pub(crate) fn new(backups: &Path, prefix: &str) -> Result<Self, CommandError> {
-        let directory = tempfile::Builder::new().prefix(prefix).tempdir_in(backups)?;
+    pub(crate) fn new(parent: &Path, prefix: &str) -> Result<Self, CommandError> {
+        let directory = tempfile::Builder::new().prefix(prefix).tempdir_in(parent)?;
         let name = directory
             .path()
             .file_name()
             .and_then(|s| s.to_str())
             .ok_or_else(|| CommandError::new("err.accessDenied"))?;
-        let path = crate::update_files::child_dir(backups, name)?;
+        let path = crate::update_files::child_dir(parent, name)?;
         Ok(Self { path, directory })
     }
 
@@ -279,19 +284,37 @@ pub(crate) fn verify_zip(
     metadata: Option<&str>,
 ) -> Result<u64, CommandError> {
     let mut files = 0;
+    let mut buffer = vec![0; 64 * 1024];
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|_| damaged_backup())?;
         if metadata != Some(entry.name()) {
             zip_entry_path(&entry, top).map_err(|_| damaged_backup())?;
             files += u64::from(!entry.is_dir());
         }
-        // Reading to EOF checks the CRC. Also reject a decoded length different from the directory entry.
-        let size = std::io::copy(&mut entry, &mut std::io::sink()).map_err(|_| damaged_backup())?;
-        if size != entry.size() {
-            return Err(damaged_backup());
-        }
+        copy_zip_entry(&mut entry, io::sink(), &mut buffer)?;
     }
     Ok(files)
+}
+
+fn copy_zip_entry(
+    entry: &mut zip::read::ZipFile<'_, fs::File>,
+    mut output: impl Write,
+    buffer: &mut [u8],
+) -> Result<(), CommandError> {
+    let mut remaining = entry.size();
+    // Reading to EOF checks the CRC. Keep archive read errors distinct from destination write errors.
+    loop {
+        let read = entry.read(buffer).map_err(|_| damaged_backup())?;
+        if read == 0 {
+            break;
+        }
+        remaining = remaining.checked_sub(read as u64).ok_or_else(damaged_backup)?;
+        output.write_all(&buffer[..read])?;
+    }
+    if remaining != 0 {
+        return Err(damaged_backup());
+    }
+    Ok(())
 }
 
 // Packing a directory into a zip: all entries live under top/ (on restore the first
@@ -397,18 +420,25 @@ pub(crate) fn zip_add_dir(
 }
 
 fn unzip_to(archive: &mut zip::ZipArchive<fs::File>, dst: &Path, top: &str) -> Result<(), CommandError> {
+    let top_path = dst.join(top);
+    let mut buffer = vec![0; 64 * 1024];
     for index in 0..archive.len() {
-        let mut entry = archive.by_index(index).map_err(zip_error)?;
-        let target = dst.join(zip_entry_path(&entry, top)?);
+        let mut entry = archive.by_index(index).map_err(|_| damaged_backup())?;
+        let path = zip_entry_path(&entry, top).map_err(|_| damaged_backup())?;
+        let mut parts = path.components();
+        parts.next();
+        let target = top_path.join(parts.as_path());
         if entry.is_dir() {
             fs::create_dir_all(&target)?;
+            copy_zip_entry(&mut entry, io::sink(), &mut buffer)?;
             continue;
         }
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut output = fs::File::create(&target)?;
-        std::io::copy(&mut entry, &mut output)?;
+        let mut output = fs::OpenOptions::new().write(true).create_new(true).open(&target)?;
+        copy_zip_entry(&mut entry, &mut output, &mut buffer)?;
+        output.sync_all()?;
     }
     Ok(())
 }
@@ -556,16 +586,6 @@ pub fn create_backup(custom_path: Option<String>) -> Result<BackupEntry, Command
     archive_directory(&config, &backups, None, false, unix_now(), &[])
 }
 
-// Automatic copy of the current configs before a restore — now also an archive.
-fn safety_backup_config(root: &Path, backups: &Path) -> Result<(), CommandError> {
-    let config = root.join("config");
-    if !config.is_dir() {
-        return Ok(());
-    }
-    archive_directory(&config, backups, None, true, unix_now(), &[])?;
-    Ok(())
-}
-
 #[tauri::command]
 pub fn restore_backup(id: String, custom_path: Option<String>) -> Result<(), CommandError> {
     let Some((_, _, kind)) = parse_backup_id(&id) else {
@@ -575,37 +595,38 @@ pub fn restore_backup(id: String, custom_path: Option<String>) -> Result<(), Com
         return Err(CommandError::new("err.operationNotAllowed"));
     }
 
-    let root = resolve_installation(custom_path.as_deref())?;
-    let backups = backups_root(custom_path.as_deref())?;
-    let backups_canonical = fs::canonicalize(&backups)?;
-    let config = root.join("config");
+    let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+    let backups = backups_at(&root)?;
+    let save = |config: &Path| archive_directory(config, &backups, None, true, unix_now(), &[]).map(|_| ());
 
     // The new backup is a backup-<unix>.zip archive.
-    let archive_path = backups.join(format!("{}.zip", id));
+    let archive_path = backups.join(format!("{id}.zip"));
     if archive_path.is_file() {
-        let archive = fs::canonicalize(&archive_path)?;
-        if !archive.starts_with(&backups_canonical) {
-            return Err(CommandError::new("err.accessDenied"));
-        }
-        let mut archive = open_zip(&archive)?;
-        verify_zip(&mut archive, "config", None)?;
-        safety_backup_config(&root, &backups)?;
-        // Archive entries already start with config/ — unpack into the installation root.
-        unzip_to(&mut archive, &root, "config")?;
-        return Ok(());
+        let archive = backup_target(archive_path, &backups, &id)?;
+        return restore::directory(
+            &root,
+            "config",
+            |stage| unzip_to(&mut open_zip(&archive)?, stage, "config"),
+            save,
+        );
     }
 
     // Legacy backups are backup-<unix>/config/ directories.
-    let source = backup_target(backups.join(&id), &backups_canonical, &id)?;
-    let source = source.join("config");
-    if !source.is_dir() {
+    let source = backup_target(backups.join(&id), &backups, &id)?;
+    if !source.join("config").is_dir() {
         return Err(CommandError::new("err.backupNoConfig"));
     }
-
-    // Before overwriting, save the current configs into a separate backup.
-    safety_backup_config(&root, &backups)?;
-    copy_dir_recursive(&source, &config)?;
-    Ok(())
+    let source = crate::update_files::child_dir(&source, "config")?;
+    restore::directory(
+        &root,
+        "config",
+        |stage| {
+            let staged_config = stage.join("config");
+            fs::create_dir(&staged_config)?;
+            crate::update_files::overlay(&source, &staged_config)
+        },
+        save,
+    )
 }
 
 #[tauri::command]
@@ -701,29 +722,91 @@ fn restore_project_backup_at(
         return Err(CommandError::new("err.operationNotAllowed"));
     };
 
-    let root = resolve_installation(custom_path.as_deref())?;
+    let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
     let home = fs::canonicalize(root.join("home")).map_err(|_| CommandError::new("err.ospanelNotFound"))?;
-    let backups = backups_root(custom_path.as_deref())?;
-    let backups_canonical = fs::canonicalize(&backups)?;
-    let archive = backup_target(backups.join(format!("{}.zip", id)), &backups_canonical, &id)?;
-    let mut archive = open_zip(&archive)?;
-    verify_zip(&mut archive, &domain, None)?;
-
-    // The automatic safety copy uses the same saved exclusions as a manual archive.
-    let project = home.join(&domain);
-    if project.is_dir() {
-        archive_directory(&project, &backups, Some(&domain), true, unix_now(), skip)?;
-    }
-
-    // Extract <domain>/... into home/, replacing matching files regardless of Git state.
-    // The safety archive above preserves the previous files, except files in excluded folders.
-    unzip_to(&mut archive, &home, &domain)?;
-    Ok(())
+    let backups = backups_at(&root)?;
+    let archive = backup_target(backups.join(format!("{id}.zip")), &backups, &id)?;
+    restore::directory(
+        &home,
+        &domain,
+        |stage| unzip_to(&mut open_zip(&archive)?, stage, &domain),
+        |project| archive_directory(project, &backups, Some(&domain), true, unix_now(), skip).map(|_| ()),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn restore_rolls_back_when_the_second_live_file_is_locked() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        for (top, project, legacy) in
+            [("config", false, false), ("config", false, true), ("example.test", true, false)]
+        {
+            let root = tempfile::tempdir().unwrap();
+            crate::paths::write_test_cli(root.path());
+            let custom = Some(root.path().to_string_lossy().into_owned());
+            let parent = if project { root.path().join("home") } else { root.path().to_path_buf() };
+            let target = parent.join(top);
+            let first = target.join("a-existing/first.txt");
+            let second = target.join("z-second.txt");
+            let created = target.join("b-created");
+            let created_file = created.join("child.txt");
+            fs::create_dir_all(first.parent().unwrap()).unwrap();
+            fs::create_dir(&created).unwrap();
+            fs::write(&first, "archived first").unwrap();
+            fs::write(&second, "archived second").unwrap();
+            fs::write(&created_file, "archived new file").unwrap();
+
+            let id = if project {
+                create_project_backup_at(top.into(), custom.clone(), &[]).unwrap().id
+            } else if legacy {
+                let id = "backup-1700000000";
+                let saved = backups_root(custom.as_deref()).unwrap().join(id).join("config");
+                fs::create_dir_all(&saved).unwrap();
+                crate::update_files::overlay(&target, &saved).unwrap();
+                id.into()
+            } else {
+                create_backup(custom.clone()).unwrap().id
+            };
+            fs::write(&first, "live first").unwrap();
+            fs::write(&second, "live second").unwrap();
+            fs::remove_file(&created_file).unwrap();
+            fs::remove_dir(&created).unwrap();
+            fs::write(target.join("unrelated.txt"), "keep").unwrap();
+
+            // Allow the safety archive to read the second file, but deny moves of that file.
+            let lock = fs::OpenOptions::new().read(true).share_mode(3).open(&second).unwrap();
+            let restore = || {
+                if project {
+                    restore_project_backup_at(id.clone(), custom.clone(), &["a-existing"])
+                } else {
+                    restore_backup(id.clone(), custom.clone())
+                }
+            };
+            assert_eq!(restore().unwrap_err().code, "err.ioFailed");
+            assert_eq!(list_backups(custom.clone()).unwrap().len(), 2);
+            assert_eq!(fs::read_to_string(&first).unwrap(), "live first");
+            assert_eq!(fs::read_to_string(&second).unwrap(), "live second");
+            assert!(!created.exists());
+            assert!(
+                !fs::read_dir(&parent)
+                    .unwrap()
+                    .flatten()
+                    .any(|entry| { entry.file_name().to_string_lossy().starts_with(RESTORE_STAGE_PREFIX) })
+            );
+
+            drop(lock);
+            restore().unwrap();
+            assert_eq!(fs::read_to_string(&first).unwrap(), "archived first");
+            assert_eq!(fs::read_to_string(&second).unwrap(), "archived second");
+            assert_eq!(fs::read_to_string(&created_file).unwrap(), "archived new file");
+            assert_eq!(fs::read_to_string(target.join("unrelated.txt")).unwrap(), "keep");
+        }
+    }
 
     #[test]
     fn damaged_zips_stay_listed_and_never_reach_the_live_directory() {
@@ -945,7 +1028,7 @@ mod tests {
         }
         let denied =
             unzip_to(&mut open_zip(&root.join("evil.zip")).unwrap(), &restored, "example.test").unwrap_err();
-        assert_eq!(denied.code, "err.accessDenied");
+        assert_eq!(denied.code, "err.backupDamaged");
 
         fs::remove_dir_all(&root).unwrap();
     }

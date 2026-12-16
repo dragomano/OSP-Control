@@ -410,6 +410,7 @@
   "err.backupDamaged": "النسخة الاحتياطية تالفة أو غير مكتملة.",
   "err.backupNoConfig": "لا تحتوي النسخة الاحتياطية على مجلد config",
   "err.backupNotFound": "لم يُعثر على النسخة الاحتياطية: {id}",
+  "err.backupRestoreRollback": "تعذّرت إعادة بعض الملفات إلى مواقعها السابقة. حُفظت ملفات الاسترداد في {path}.",
   "err.composerUpdateBusy": "يوجد تحديث Composer آخر جارٍ لهذا المشروع.",
   "err.composerUpdateFailed": "تعذّر تحديث اعتماديات Composer.",
   "err.composerUpdateTimeout": "لم ينتهِ Composer خلال 15 دقيقة.",

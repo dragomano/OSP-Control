@@ -411,6 +411,24 @@ describe('Backups restore', () => {
     expect(screen.getByRole('button', { name: 'Restore' })).toBeDisabled();
   });
 
+  it('keeps the recovery directory visible when some files cannot be moved back', async () => {
+    const safety = { ...configBackup, id: 'backup-1700001000-auto', createdAt: 1700001000 };
+    const path = 'C:\\OSPanel\\.backup-restore-example';
+    mocks.listBackups.mockResolvedValueOnce([configBackup]).mockResolvedValue([safety, configBackup]);
+    mocks.askConfirm.mockResolvedValue(true);
+    mocks.restoreBackup.mockRejectedValue(
+      Object.assign(new Error('err.backupRestoreRollback'), { params: { path } }),
+    );
+    renderBackups(vi.fn());
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(path);
+    expect(screen.getAllByRole('button', { name: 'Restore' })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('restores a database dump, naming the module in the confirmation', async () => {
     mocks.listBackups.mockResolvedValue([dbBackup]);
     mocks.askConfirm.mockResolvedValue(true);

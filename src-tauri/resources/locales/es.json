@@ -407,6 +407,7 @@
   "err.backupDamaged": "La copia de seguridad está dañada o incompleta.",
   "err.backupNoConfig": "La copia no contiene la carpeta config",
   "err.backupNotFound": "No se encontró la copia de seguridad: {id}",
+  "err.backupRestoreRollback": "No se pudieron devolver algunos archivos a su ubicación anterior. Los archivos de recuperación se conservan en {path}.",
   "err.composerUpdateBusy": "Ya se está ejecutando una actualización de Composer en este proyecto.",
   "err.composerUpdateFailed": "No se pudieron actualizar las dependencias de Composer.",
   "err.composerUpdateTimeout": "Composer no terminó la actualización en 15 minutos.",
