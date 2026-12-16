@@ -1335,7 +1335,7 @@
   "settings.backupsConfirmMenu": "Аднавіць меню з копіі ад {date}? Перад заменай system/menu.dat бягучы файл захоўваецца аўтаматычна.",
   "settings.backupsConfirmMenuDirty": "Аднавіць меню з копіі ад {date}? Незахаваныя праўкі ў рэдактары меню будуць страчаныя. Перад заменай system/menu.dat бягучы файл захоўваецца аўтаматычна.",
   "settings.backupsConfirmModule": "Аднавіць {name} з рэзервовай копіі ад {date}?",
-  "settings.backupsConfirmProject": "Аднавіць праект {domain} з копіі ад {date}? Файлы праекта будуць перазапісаны — перад гэтым бягучая папка захоўваецца аўтаматычна.",
+  "settings.backupsConfirmProject": "Аднавіць праект {domain} з копіі ад {date}? Праграма створыць страхавую копію і заменіць файлы па-за папкамі з бягучага спіса выключэнняў.",
   "settings.backupsCreate": "Стварыць копію",
   "settings.backupsDbCreated": "Рэзервовая копія базы даных захавана для {module}",
   "settings.backupsDbCreatedCount": {
@@ -1384,7 +1384,7 @@
     "other": "Створана {count} архіва"
   },
   "settings.backupsProjectNone": "Праектаў няма",
-  "settings.backupsProjectText": "ZIP-архіў праекта ўлічвае спіс выключаных папак. Перад аднаўленнем аўтаматычна ствараецца копія бягучага праекта.",
+  "settings.backupsProjectText": "Спіс выключэнняў дзейнічае пры стварэнні і аднаўленні копій праекта. Перад аднаўленнем аўтаматычна ствараецца страхавая копія.",
   "settings.backupsProjectTitle": "Рэзервовыя копіі праектаў",
   "settings.backupsRestore": "Аднавіць",
   "settings.backupsRetry": "Паўтарыць",

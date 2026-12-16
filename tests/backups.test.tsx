@@ -481,6 +481,10 @@ describe('Backups restore', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
 
     await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Project restored'));
+    expect(mocks.askConfirm).toHaveBeenCalledWith(
+      expect.stringContaining('outside the currently excluded folders'),
+      'Confirmation',
+    );
     expect(mocks.restoreProjectBackup).toHaveBeenCalledWith('proj-shop');
     expect(onBackupRestored).toHaveBeenCalledOnce();
   });

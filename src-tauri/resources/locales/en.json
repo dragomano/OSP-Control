@@ -1333,7 +1333,7 @@
   "settings.backupsConfirmMenu": "Restore the menu from the backup dated {date}? The current system/menu.dat is saved automatically before replacement.",
   "settings.backupsConfirmMenuDirty": "Restore the menu from the backup dated {date}? Unsaved edits in the menu editor will be lost. The current system/menu.dat is saved automatically before replacement.",
   "settings.backupsConfirmModule": "Restore {name} from the backup created on {date}?",
-  "settings.backupsConfirmProject": "Restore project {domain} from the backup dated {date}? Project files will be overwritten — the current folder is saved automatically first.",
+  "settings.backupsConfirmProject": "Restore project {domain} from the backup dated {date}? The app will create a safety backup and replace files outside the currently excluded folders.",
   "settings.backupsCreate": "Create copy",
   "settings.backupsDbCreated": "Database backup saved for {module}",
   "settings.backupsDbCreatedCount": {
@@ -1376,7 +1376,7 @@
     "other": "Created {count} archives"
   },
   "settings.backupsProjectNone": "No projects",
-  "settings.backupsProjectText": "Project ZIP archives use the excluded folders list. The current project is backed up automatically before restore.",
+  "settings.backupsProjectText": "The excluded folders list applies when creating and restoring project backups. A safety backup is created automatically before restore.",
   "settings.backupsProjectTitle": "Project backups",
   "settings.backupsRestore": "Restore",
   "settings.backupsRetry": "Try again",

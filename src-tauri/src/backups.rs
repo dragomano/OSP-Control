@@ -248,6 +248,13 @@ pub(crate) fn saved_exclusions(store: &crate::settings::SettingsStore) -> Result
     }
 }
 
+// A rule can match a complete folder path at any depth within the project.
+fn matches_excluded_folder(path: &str, exclusions: &[String]) -> bool {
+    exclusions.iter().any(|excluded| {
+        path.strip_suffix(excluded.as_str()).is_some_and(|parent| parent.is_empty() || parent.ends_with('/'))
+    })
+}
+
 // Directory walk depth while archiving — protection against symlink/junction loops.
 const ZIP_MAX_DEPTH: usize = 64;
 
@@ -382,15 +389,9 @@ pub(crate) fn zip_add_dir(
         let path = entry.path();
         if path.is_dir() {
             let child = format!("{}/{}", prefix, name);
-            // Match complete directory components below the archive's top-level folder.
             if !excluded_folders.is_empty()
                 && child.split_once('/').is_some_and(|(_, relative)| {
-                    let relative = relative.to_lowercase();
-                    excluded_folders.iter().any(|excluded| {
-                        relative
-                            .strip_suffix(excluded.as_str())
-                            .is_some_and(|parent| parent.is_empty() || parent.ends_with('/'))
-                    })
+                    matches_excluded_folder(&relative.to_lowercase(), excluded_folders)
                 })
             {
                 continue;
@@ -419,12 +420,40 @@ pub(crate) fn zip_add_dir(
     Ok(files)
 }
 
-fn unzip_to(archive: &mut zip::ZipArchive<fs::File>, dst: &Path, top: &str) -> Result<(), CommandError> {
+fn excluded_entry(name: &str, directory: bool, exclusions: &[String]) -> bool {
+    if exclusions.is_empty() {
+        return false;
+    }
+    let Some((_, relative)) = name.trim_end_matches('/').split_once('/') else {
+        return false;
+    };
+    let folder =
+        if directory { relative } else { relative.rsplit_once('/').map_or("", |(parent, _)| parent) };
+    let folder = folder.to_lowercase();
+    // ZIPs can omit parent directory entries, so check every ancestor of the entry.
+    folder
+        .match_indices('/')
+        .map(|(end, _)| &folder[..end])
+        .chain(std::iter::once(folder.as_str()))
+        .any(|path| matches_excluded_folder(path, exclusions))
+}
+
+fn unzip_to(
+    archive: &mut zip::ZipArchive<fs::File>,
+    dst: &Path,
+    top: &str,
+    skip: &[&str],
+) -> Result<(), CommandError> {
     let top_path = dst.join(top);
+    let excluded_folders: Vec<String> = skip.iter().map(|path| path.to_lowercase()).collect();
     let mut buffer = vec![0; 64 * 1024];
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|_| damaged_backup())?;
         let path = zip_entry_path(&entry, top).map_err(|_| damaged_backup())?;
+        if excluded_entry(entry.name(), entry.is_dir(), &excluded_folders) {
+            copy_zip_entry(&mut entry, io::sink(), &mut buffer)?;
+            continue;
+        }
         let mut parts = path.components();
         parts.next();
         let target = top_path.join(parts.as_path());
@@ -606,7 +635,7 @@ pub fn restore_backup(id: String, custom_path: Option<String>) -> Result<(), Com
         return restore::directory(
             &root,
             "config",
-            |stage| unzip_to(&mut open_zip(&archive)?, stage, "config"),
+            |stage| unzip_to(&mut open_zip(&archive)?, stage, "config", &[]),
             save,
         );
     }
@@ -729,7 +758,7 @@ fn restore_project_backup_at(
     restore::directory(
         &home,
         &domain,
-        |stage| unzip_to(&mut open_zip(&archive)?, stage, &domain),
+        |stage| unzip_to(&mut open_zip(&archive)?, stage, &domain, skip),
         |project| archive_directory(project, &backups, Some(&domain), true, unix_now(), skip).map(|_| ()),
     )
 }
@@ -782,7 +811,7 @@ mod tests {
             let lock = fs::OpenOptions::new().read(true).share_mode(3).open(&second).unwrap();
             let restore = || {
                 if project {
-                    restore_project_backup_at(id.clone(), custom.clone(), &["a-existing"])
+                    restore_project_backup_at(id.clone(), custom.clone(), &[])
                 } else {
                     restore_backup(id.clone(), custom.clone())
                 }
@@ -821,14 +850,15 @@ mod tests {
             ("backup-1700000001-proj-example.test", "example.test", root.path().join("home")),
         ] {
             let target = parent.join(top);
-            fs::create_dir_all(&target).unwrap();
+            let second = if top == "config" { "second.txt" } else { "cache/second.txt" };
+            fs::create_dir_all(target.join(second).parent().unwrap()).unwrap();
             fs::write(target.join("first.txt"), b"current first").unwrap();
-            fs::write(target.join("second.txt"), b"current second").unwrap();
+            fs::write(target.join(second), b"current second").unwrap();
             let path = backups.join(format!("{id}.zip"));
             let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
             let options =
                 zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-            for (name, data) in [("first.txt", b"original one"), ("second.txt", b"original two")] {
+            for (name, data) in [("first.txt", b"original one"), (second, b"original two")] {
                 zip.start_file(format!("{top}/{name}"), options).unwrap();
                 zip.write_all(data).unwrap();
             }
@@ -852,11 +882,11 @@ mod tests {
                 let error = if top == "config" {
                     restore_backup(id.into(), custom.clone()).unwrap_err()
                 } else {
-                    restore_project_backup_at(id.into(), custom.clone(), &[]).unwrap_err()
+                    restore_project_backup_at(id.into(), custom.clone(), &["cache"]).unwrap_err()
                 };
                 assert_eq!(error.code, "err.backupDamaged");
                 assert_eq!(fs::read(target.join("first.txt")).unwrap(), b"current first");
-                assert_eq!(fs::read(target.join("second.txt")).unwrap(), b"current second");
+                assert_eq!(fs::read(target.join(second)).unwrap(), b"current second");
                 assert_eq!(fs::read_dir(&backups).unwrap().count(), 1);
             }
             delete_backup(id.into(), custom.clone()).unwrap();
@@ -1008,7 +1038,7 @@ mod tests {
         assert!(size_bytes > 0);
 
         let restored = root.join("restored");
-        unzip_to(&mut open_zip(&archive).unwrap(), &restored, "example.test").unwrap();
+        unzip_to(&mut open_zip(&archive).unwrap(), &restored, "example.test", &[]).unwrap();
         assert_eq!(
             fs::read_to_string(restored.join("example.test").join("app").join("index.php")).unwrap(),
             "<?php v1"
@@ -1026,8 +1056,8 @@ mod tests {
             evil.write_all(b"x").unwrap();
             evil.finish().unwrap();
         }
-        let denied =
-            unzip_to(&mut open_zip(&root.join("evil.zip")).unwrap(), &restored, "example.test").unwrap_err();
+        let denied = unzip_to(&mut open_zip(&root.join("evil.zip")).unwrap(), &restored, "example.test", &[])
+            .unwrap_err();
         assert_eq!(denied.code, "err.backupDamaged");
 
         fs::remove_dir_all(&root).unwrap();
@@ -1047,7 +1077,7 @@ mod tests {
             zip_dir(&project, "example.test", fs::File::create(&archive).unwrap(), &["cache"]).unwrap();
         assert_eq!(files, 3);
         let restored = root.join("restored");
-        unzip_to(&mut open_zip(&archive).unwrap(), &restored, "example.test").unwrap();
+        unzip_to(&mut open_zip(&archive).unwrap(), &restored, "example.test", &[]).unwrap();
         assert!(!restored.join("example.test/nested/CACHE").exists());
         assert!(restored.join("example.test/cache").is_file());
         assert!(restored.join("example.test/node_modules/data.txt").is_file());
@@ -1081,7 +1111,7 @@ mod tests {
         assert_eq!(files, kept.len() as u64 + 1);
 
         let restored = root.join("restored");
-        unzip_to(&mut open_zip(&archive).unwrap(), &restored, "example.test").unwrap();
+        unzip_to(&mut open_zip(&archive).unwrap(), &restored, "example.test", &[]).unwrap();
         let restored_project = restored.join("example.test");
         for dir in skipped {
             assert!(!restored_project.join(dir).exists(), "{dir} should be excluded");
@@ -1188,5 +1218,55 @@ mod tests {
         assert_eq!(bad.code, "err.invalidDomain");
 
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn restoring_an_older_project_archive_respects_new_folder_exclusions() {
+        let root = tempfile::tempdir().unwrap();
+        crate::paths::write_test_cli(root.path());
+        let custom = Some(root.path().to_string_lossy().into_owned());
+        let domain = "example.test";
+        let project = root.path().join("home").join(domain);
+        let skipped = ["cache/data.txt", "nested/CACHE/deep/data.txt", "nested/STORAGE/LOGS/data.txt"];
+        let restored = ["index.php", "app/cache", "cache-old/data.txt", "other/logs/data.txt"];
+        let missing = project.join("cache/empty");
+        for name in skipped.iter().chain(&restored) {
+            let file = project.join(name);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "archived").unwrap();
+        }
+        fs::create_dir(&missing).unwrap();
+        let original = create_project_backup_at(domain.into(), custom.clone(), &[]).unwrap();
+        fs::remove_dir(&missing).unwrap();
+        for name in skipped.iter().chain(&restored) {
+            fs::write(project.join(name), "current").unwrap();
+        }
+
+        let exclusions = ["cache", "storage/logs"];
+        restore_project_backup_at(original.id.clone(), custom.clone(), &exclusions).unwrap();
+        for name in skipped {
+            assert_eq!(fs::read_to_string(project.join(name)).unwrap(), "current", "{name}");
+        }
+        assert!(!missing.exists());
+        for name in restored {
+            assert_eq!(fs::read_to_string(project.join(name)).unwrap(), "archived", "{name}");
+        }
+
+        let safety = list_backups(custom.clone())
+            .unwrap()
+            .into_iter()
+            .find(|entry| parse_backup_id(&entry.id).is_some_and(|(_, automatic, _)| automatic))
+            .unwrap();
+        assert_eq!(safety.files, restored.len() as u64);
+        restore_project_backup_at(safety.id, custom.clone(), &exclusions).unwrap();
+        for name in restored {
+            assert_eq!(fs::read_to_string(project.join(name)).unwrap(), "current", "{name}");
+        }
+
+        restore_project_backup_at(original.id, custom, &[]).unwrap();
+        for name in skipped {
+            assert_eq!(fs::read_to_string(project.join(name)).unwrap(), "archived", "{name}");
+        }
+        assert!(missing.is_dir());
     }
 }

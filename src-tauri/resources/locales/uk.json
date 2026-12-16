@@ -1335,7 +1335,7 @@
   "settings.backupsConfirmMenu": "Відновити меню з копії від {date}? Перед заміною system/menu.dat поточний файл зберігається автоматично.",
   "settings.backupsConfirmMenuDirty": "Відновити меню з копії від {date}? Незбережені правки в редакторі меню буде втрачено. Перед заміною system/menu.dat поточний файл зберігається автоматично.",
   "settings.backupsConfirmModule": "Відновити {name} з резервної копії від {date}?",
-  "settings.backupsConfirmProject": "Відновити проєкт {domain} з копії від {date}? Файли проєкту буде перезаписано — перед цим поточна тека зберігається автоматично.",
+  "settings.backupsConfirmProject": "Відновити проєкт {domain} з копії від {date}? Програма створить страхову копію й замінить файли поза папками з поточного списку виключень.",
   "settings.backupsCreate": "Створити копію",
   "settings.backupsDbCreated": "Резервну копію бази даних збережено для {module}",
   "settings.backupsDbCreatedCount": {
@@ -1384,7 +1384,7 @@
     "other": "Створено {count} архіва"
   },
   "settings.backupsProjectNone": "Проєктів немає",
-  "settings.backupsProjectText": "ZIP-архів проєкту враховує список виключених папок. Перед відновленням автоматично створюється копія поточного проєкту.",
+  "settings.backupsProjectText": "Список виключень діє під час створення та відновлення копій проєкту. Перед відновленням автоматично створюється страхова копія.",
   "settings.backupsProjectTitle": "Резервні копії проєктів",
   "settings.backupsRestore": "Відновити",
   "settings.backupsRetry": "Повторити",

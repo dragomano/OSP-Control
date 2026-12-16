@@ -1337,7 +1337,7 @@
   "settings.backupsConfirmMenu": "هل تريد استعادة القائمة من النسخة الاحتياطية بتاريخ {date}؟ سيُحفظ ملف system/menu.dat الحالي تلقائيًا قبل الاستبدال.",
   "settings.backupsConfirmMenuDirty": "هل تريد استعادة القائمة من النسخة الاحتياطية بتاريخ {date}؟ ستُفقد التعديلات غير المحفوظة في محرّر القائمة. سيُحفظ ملف system/menu.dat الحالي تلقائيًا قبل الاستبدال.",
   "settings.backupsConfirmModule": "هل تريد استعادة {name} من النسخة الاحتياطية التي أُنشئت في {date}؟",
-  "settings.backupsConfirmProject": "هل تريد استعادة المشروع {domain} من النسخة الاحتياطية بتاريخ {date}؟ ستُستبدل ملفات المشروع بعد حفظ المجلد الحالي تلقائيًا.",
+  "settings.backupsConfirmProject": "هل تريد استعادة المشروع {domain} من النسخة الاحتياطية بتاريخ {date}؟ سينشئ التطبيق نسخة احتياطية ثم يستبدل الملفات الموجودة خارج المجلدات المستثناة حاليًا.",
   "settings.backupsCreate": "إنشاء نسخة",
   "settings.backupsDbCreated": "حُفظت النسخة الاحتياطية لقاعدة بيانات {module}",
   "settings.backupsDbCreatedCount": {
@@ -1392,7 +1392,7 @@
     "zero": "لم تُنشأ أرشيفات ({count})"
   },
   "settings.backupsProjectNone": "لا توجد مشاريع لنسخها احتياطيًا",
-  "settings.backupsProjectText": "تُطبّق قائمة المجلدات المستثناة عند إنشاء أرشيف ZIP للمشروع. تُنشأ نسخة من المشروع الحالي تلقائيًا قبل الاستعادة.",
+  "settings.backupsProjectText": "تُطبّق قائمة المجلدات المستثناة عند إنشاء نسخ المشاريع الاحتياطية واستعادتها. تُنشأ نسخة احتياطية تلقائيًا قبل الاستعادة.",
   "settings.backupsProjectTitle": "نسخ المشاريع",
   "settings.backupsRestore": "استعادة",
   "settings.backupsRetry": "إعادة المحاولة",

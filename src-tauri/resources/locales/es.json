@@ -1334,7 +1334,7 @@
   "settings.backupsConfirmMenu": "¿Restaurar el menú desde la copia del {date}? El archivo system/menu.dat actual se guarda automáticamente antes de reemplazarlo.",
   "settings.backupsConfirmMenuDirty": "¿Restaurar el menú desde la copia del {date}? Los cambios sin guardar del editor del menú se perderán. El archivo system/menu.dat actual se guarda automáticamente antes de reemplazarlo.",
   "settings.backupsConfirmModule": "¿Restaurar {name} desde la copia del {date}?",
-  "settings.backupsConfirmProject": "¿Restaurar el proyecto {domain} desde la copia del {date}? Los archivos del proyecto se sobrescribirán: antes se guarda automáticamente la carpeta actual.",
+  "settings.backupsConfirmProject": "¿Restaurar el proyecto {domain} desde la copia del {date}? La aplicación creará una copia de seguridad y reemplazará los archivos que estén fuera de las carpetas excluidas actualmente.",
   "settings.backupsCreate": "Crear copia",
   "settings.backupsDbCreated": "Copia de base de datos guardada para {module}",
   "settings.backupsDbCreatedCount": {
@@ -1380,7 +1380,7 @@
     "other": "Se crearon {count} archivos"
   },
   "settings.backupsProjectNone": "No hay proyectos",
-  "settings.backupsProjectText": "Los archivos ZIP de proyectos respetan la lista de carpetas excluidas. Se crea automáticamente una copia del proyecto actual antes de restaurar.",
+  "settings.backupsProjectText": "La lista de carpetas excluidas se aplica al crear y restaurar copias de proyectos. Antes de restaurar se crea automáticamente una copia de seguridad.",
   "settings.backupsProjectTitle": "Copias de seguridad de los proyectos",
   "settings.backupsRestore": "Restaurar",
   "settings.backupsRetry": "Reintentar",
