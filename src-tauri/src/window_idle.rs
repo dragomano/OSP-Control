@@ -77,15 +77,33 @@ pub(crate) fn with_windows(app: &AppHandle, opening_main: bool, work: impl FnOnc
     work();
 }
 
-pub(crate) fn cancel(window: &WebviewWindow) {
+fn cancel(window: &WebviewWindow) {
     let state = window.state::<WindowIdle>();
     *state.idle.lock().unwrap().slot(window.label()) = None;
+}
+
+pub(crate) fn resume(window: &WebviewWindow) {
+    cancel(window);
+    set_memory_saving(window, false);
+    set_controller_visible(window, true);
+}
+
+// Hiding the host HWND alone leaves WebView2 and document.visibilityState visible.
+// Keep scripts running so the frontend can still acknowledge the idle check.
+fn set_controller_visible(window: &WebviewWindow, visible: bool) {
+    #[cfg(windows)]
+    let _ = window.with_webview(move |webview| unsafe {
+        let _ = webview.controller().SetIsVisible(visible);
+    });
+    #[cfg(not(windows))]
+    let _ = (window, visible);
 }
 
 pub(crate) fn hide(window: &WebviewWindow) {
     if window.hide().is_err() {
         return;
     }
+    set_controller_visible(window, false);
     set_memory_saving(window, true);
     let state = window.state::<WindowIdle>();
     let Some(ticket) = state.idle.lock().unwrap().start(window.label()) else { return };
@@ -154,7 +172,38 @@ pub(crate) fn window_destroyed(app: &AppHandle, label: &str) {
 }
 
 pub(crate) fn set_navigation(app: &AppHandle, navigation: Value) {
-    *app.state::<WindowIdle>().navigation.lock().unwrap() = Some(navigation);
+    let state = app.state::<WindowIdle>();
+    // An explicit tray shortcut takes priority over the previous project's editor.
+    if let Some(Value::Object(view)) = state.saved_view.lock().unwrap().as_mut() {
+        view.remove("projectWorkspace");
+    }
+    *state.navigation.lock().unwrap() = Some(navigation);
+}
+
+#[cfg(windows)]
+pub(crate) fn prepare_backdrop(window: &WebviewWindow, backdrop: &str) {
+    // The replacement HWND has no prior material to clear. Use the last resolved theme
+    // for Mica until the frontend can check for a system theme change.
+    let state = window.state::<WindowIdle>();
+    let applied = match backdrop {
+        "acrylic" => window_vibrancy::apply_acrylic(window, None),
+        "mica" => {
+            let dark = state
+                .saved_view
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|view| view.get("darkMica"))
+                .and_then(Value::as_bool);
+            window_vibrancy::apply_mica(window, dark)
+        }
+        _ => return,
+    };
+    if applied.is_ok()
+        && let Some(Value::Object(view)) = state.saved_view.lock().unwrap().as_mut()
+    {
+        view.insert("preparedBackdrop".into(), Value::String(backdrop.into()));
+    }
 }
 
 #[tauri::command]

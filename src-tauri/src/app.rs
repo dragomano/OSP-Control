@@ -120,7 +120,7 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle, navigation: Option<Value>
                     }
                 },
             };
-            window_idle::cancel(&window);
+            window_idle::resume(&window);
             crate::tray_panel::hide(&app);
             let _ = window.unminimize();
             let _ = window.show();

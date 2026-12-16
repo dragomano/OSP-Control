@@ -78,7 +78,7 @@ fn toggle_window(app: &AppHandle, click: PhysicalPosition<f64>) -> tauri::Result
     }
     // The close-to-tray setting might have changed while WebView2 was being created.
     if app.tray_by_id(app::TRAY_ID).is_some() {
-        window_idle::cancel(&window);
+        window_idle::resume(&window);
         window.show()?;
         window.set_focus()?;
     } else {

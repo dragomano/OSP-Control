@@ -41,6 +41,7 @@ import { type NamedSearchAction, QuickSearch, type SearchAction } from './compon
 import { Addons, type AddonsView } from './components/pages/Addons';
 import { Overview } from './components/pages/Overview';
 import { type ProjectShortcut, Projects } from './components/pages/Projects';
+import type { ProjectWorkspaceState } from './components/pages/ProjectWorkspace';
 import { Services, serviceRowId } from './components/pages/Services';
 import { Settings } from './components/pages/Settings';
 import {
@@ -212,7 +213,14 @@ export type AppView = {
   changeLang: (lang: string) => void;
 };
 
-export type SavedMainView = { page: Page; settingsTab: SettingsTab; projectEdits: SavedProjectEdits };
+export type SavedMainView = {
+  page: Page;
+  settingsTab: SettingsTab;
+  projectEdits: SavedProjectEdits;
+  projectWorkspace?: ProjectWorkspaceState['view'];
+  darkMica?: boolean;
+  preparedBackdrop?: WindowBackdrop;
+};
 export type AppProps = {
   initialPage?: Page;
   initialLocale?: {
@@ -261,12 +269,20 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
   const [menuVisited, setMenuVisited] = useState(false);
   const [backupFilter, setBackupFilter] = useState<BackupFilter>('all');
   const [menuState, setMenuState] = useState({ dirty: false, busy: false });
-  const [projectState, setProjectState] = useState({ dirty: false, busy: false });
+  const [projectState, setProjectState] = useState<ProjectWorkspaceState>({
+    dirty: false,
+    busy: false,
+    view: restoredView?.projectWorkspace,
+  });
   const [projectsVisited, setProjectsVisited] = useState(false);
   useEffect(() => {
     if (page === 'projects') setProjectsVisited(true);
   }, [page]);
-  const [projectShortcut, setProjectShortcut] = useState<ProjectShortcut>();
+  const [projectShortcut, setProjectShortcut] = useState<ProjectShortcut | undefined>(() =>
+    restoredView?.projectWorkspace
+      ? { kind: 'settings', domain: restoredView.projectWorkspace.project }
+      : undefined,
+  );
   const openProjectShortcut = useCallback((shortcut: ProjectShortcut) => {
     setPage('projects');
     setProjectShortcut(shortcut);
@@ -297,11 +313,15 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
     const stored = settingsStorage.getItem(WINDOW_BACKDROP_KEY);
     return stored === 'mica' || stored === 'acrylic' ? stored : 'solid';
   });
-  const [backdropState, setBackdropState] = useState<{ value: WindowBackdrop; failed: boolean }>({
-    value: 'solid',
+  const [backdropState, setBackdropState] = useState<{
+    value: WindowBackdrop;
+    dark: boolean;
+    failed: boolean;
+  }>({
+    value: restoredView?.preparedBackdrop ?? 'solid',
+    dark: restoredView?.preparedBackdrop === 'mica' && restoredView.darkMica === true,
     failed: false,
   });
-  const requestedNativeBackdrop = useRef<WindowBackdrop>('solid');
   const systemLight = useSystemPrefersLight();
   const [colorTheme, setColorTheme] = useState(() =>
     colorThemeId(settingsStorage.getItem('ospanel.colorTheme')),
@@ -309,16 +329,15 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
   const isLight = colorThemeIsLight(colorTheme, themeMode, systemLight);
   const darkMica = windowBackdrop === 'mica' && !isLight;
   useEffect(() => {
-    if (windowBackdrop === 'solid' && requestedNativeBackdrop.current === 'solid') return;
-    requestedNativeBackdrop.current = windowBackdrop;
+    if (backdropState.value === windowBackdrop && backdropState.dark === darkMica) return;
     let cancelled = false;
     void setWindowBackdrop(windowBackdrop, darkMica).then((applied) => {
-      if (!cancelled) setBackdropState({ value: windowBackdrop, failed: !applied });
+      if (!cancelled) setBackdropState({ value: windowBackdrop, dark: darkMica, failed: !applied });
     });
     return () => {
       cancelled = true;
     };
-  }, [windowBackdrop, darkMica]);
+  }, [windowBackdrop, darkMica, backdropState.value, backdropState.dark]);
   const { name: themeName, Overlay: ThemeOverlay } = COLOR_THEMES[colorTheme];
   const [accent, setAccent] = useState(() => settingsStorage.getItem('ospanel.accent') ?? 'blue');
   const [font, setFont] = useState(() => settingsStorage.getItem('ospanel.font') ?? 'dm-sans');
@@ -1389,6 +1408,8 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
     return {
       page,
       settingsTab,
+      darkMica: windowBackdrop === 'mica' ? darkMica : undefined,
+      projectWorkspace: projectState.view,
       projectEdits: {
         added: [...localAddedRef.current],
         deleted: [...localDeletedRef.current],

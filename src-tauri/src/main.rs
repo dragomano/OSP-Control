@@ -236,11 +236,15 @@ pub(crate) fn recreate_main_window(app: &tauri::AppHandle) -> tauri::Result<Webv
         .iter()
         .find(|config| config.label == window_idle::MAIN)
         .expect("main window config");
+    let settings =
+        app.state::<SettingsStore>().load().ok().map(|snapshot| snapshot.values).unwrap_or_default();
     // Suppress resize events emitted while Tauri builds the replacement frame.
     app.state::<WindowGeometry>().suppress_resize.store(true, Ordering::SeqCst);
     let window = tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
-    let settings =
-        app.state::<SettingsStore>().load().ok().map(|snapshot| snapshot.values).unwrap_or_default();
+    #[cfg(windows)]
+    if let Some(backdrop) = settings.get("ospanel.windowBackdrop") {
+        window_idle::prepare_backdrop(&window, backdrop);
+    }
     configure_main_window(&window, &settings);
     Ok(window)
 }
@@ -306,7 +310,10 @@ fn main() {
         .on_window_event(|window, event| {
             let app = window.app_handle();
             if let WindowEvent::Focused(focused) = event {
-                if let Some(webview) = app.get_webview_window(window.label()) {
+                // A transparent main window can still be on screen while another app has focus.
+                if (*focused || window.label() != window_idle::MAIN || window.is_minimized().unwrap_or(false))
+                    && let Some(webview) = app.get_webview_window(window.label())
+                {
                     window_idle::set_memory_saving(&webview, !focused);
                 }
             }

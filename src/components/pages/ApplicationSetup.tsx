@@ -15,6 +15,7 @@ import { modulesNeedingStart } from '../../projectModuleStatus';
 import type { StarterInstall } from '../../projectTemplates';
 import { composerProjectSelection, starterText } from '../../projectTemplates';
 import type { WorkspaceDatabase } from '../../projectWorkspace';
+import { useWindowIdleBlock } from '../../windowIdle';
 import { stripTerminalColors } from '../shared';
 import { Button, ErrorNotice, Field, Input, OperationProgress, PathText, SectionPanel, Select } from '../ui';
 import { NodePackageManagerSelect } from '../widgets/NodePackageManagerSelect';
@@ -60,6 +61,7 @@ export function ApplicationSetup({
   const [result, setResult] = useState<StarterInstalled | null>(null);
   const [moduleStatuses, setModuleStatuses] = useState<ProjectModuleStatuses | null>(null);
   const [selection, selectVariant] = useState('');
+  const [hasInputs, setHasInputs] = useState(false);
   const pending = useRef(false);
   const { domain, path } = project;
   useEffect(() => {
@@ -99,6 +101,10 @@ export function ApplicationSetup({
     : t(scaffold ? 'nodeManager.choose' : 'nodeManager.skipBuild');
   const selected = variants?.items.find((item) => composerProjectSelection(item) === selection);
   const variant = scaffoldTemplate?.id ?? (selected ? composerProjectSelection(selected) : undefined);
+  // Setup fields are uncontrolled and may include passwords. Keep their values in the live form.
+  useWindowIdleBlock(
+    status === 'pending' && !result && (hasInputs || variant !== scaffold?.templates[0]?.id),
+  );
   const hint = selected?.hint;
   const variantHint =
     (typeof hint === 'object' ? (hint[lang] ?? hint[lang.split(/[-_]/)[0]]) : undefined) ??
@@ -249,6 +255,11 @@ export function ApplicationSetup({
         <form
           id={formId}
           className="application-setup-fields"
+          onInput={(event) =>
+            setHasInputs(
+              Array.from(event.currentTarget.querySelectorAll('input')).some((field) => field.value),
+            )
+          }
           onSubmit={(event) => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);

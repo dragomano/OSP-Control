@@ -73,6 +73,7 @@ import { ProjectTagSelect } from '../widgets/ProjectTagSelect';
 import { ProjectSelection, ProjectTagEditor, ProjectTagFilter, ProjectTagList } from '../widgets/ProjectTags';
 import { RowMenu } from '../widgets/RowMenu';
 import { SearchField } from '../widgets/SearchField';
+import type { ProjectWorkspaceState } from './ProjectWorkspace';
 import { activityDate, groupProjectActivity, useProjectActivity } from './projectActivity';
 
 const ProjectWorkspace = lazy(() =>
@@ -104,8 +105,8 @@ type ProjectsProps = {
   onOpenLog?: (project: OsPanelProject, target: ProjectLogTarget) => Promise<void>;
   onStarterCreated?: () => void;
   blocked?: boolean;
-  workspaceState?: EditorState;
-  onWorkspaceStateChange?: (state: EditorState) => void;
+  workspaceState?: ProjectWorkspaceState;
+  onWorkspaceStateChange?: (state: ProjectWorkspaceState) => void;
 };
 
 export function Projects(props: ProjectsProps) {
@@ -152,12 +153,7 @@ function ProjectsContent({
   const [starterShortcut, setStarterShortcut] = useState<Extract<ProjectShortcut, { kind: 'starter' }>>();
   const [startersState, setStartersState] = useState<EditorState>({ dirty: false, busy: false });
   useWindowIdleBlock(
-    startersState.dirty ||
-      startersState.busy ||
-      dialog !== null ||
-      modulesFor !== null ||
-      renameFor !== null ||
-      dockerFor !== null,
+    startersState.dirty || startersState.busy || dialog !== null || renameFor !== null || dockerFor !== null,
   );
   const startersScroll = useRef<number | null>(null);
   const openTemplates = useCallback(() => {
@@ -190,6 +186,8 @@ function ProjectsContent({
   const lastShortcut = useRef<ProjectShortcut>(undefined);
   useEffect(() => {
     if (!shortcut || lastShortcut.current === shortcut) return;
+    // A restored workspace can mount before the first panel snapshot arrives.
+    if (shortcut.kind === 'settings' && !allProjects.length) return;
     lastShortcut.current = shortcut;
     const kind = shortcut.kind;
     if (kind === 'settings') {
@@ -899,6 +897,9 @@ function ProjectsContent({
             <ProjectWorkspace
               key={modulesFor.domain}
               project={modulesFor}
+              initialView={
+                workspaceState?.view?.project === modulesFor.domain ? workspaceState.view : undefined
+              }
               notify={notify}
               onOpenTerminal={() => void openConsole(modulesFor)}
               onRestartPanel={onRestartPanel}

@@ -73,5 +73,49 @@ it('keeps a background config read out of the reported workspace busy state', as
     'memory_limit=256M\n',
   );
   expect(states.slice(reported).some((state) => state.busy)).toBe(false);
-  expect(states[states.length - 1]).toEqual({ dirty: false, busy: false });
+  expect(states[states.length - 1]).toMatchObject({
+    dirty: false,
+    busy: false,
+    view: { project: project.domain, tab: 'configs', engine: 'php', advanced: false, restartNeeded: false },
+  });
 });
+
+it.each([true, false])(
+  'restores the selected PHP file if the subdomain still exists (%s)',
+  async (exists) => {
+    mocks.readProjectWorkspace.mockResolvedValue({
+      baseDir: project.path,
+      content: exists ? '[shop.test]\n[admin.shop.test]\n' : '[shop.test]\n',
+      files: ['.user.ini', 'admin/.user.ini', 'admin/public/.user.ini'],
+      phpFiles: {
+        'shop.test': ['.user.ini'],
+        ...(exists ? { 'admin.shop.test': ['admin/.user.ini', 'admin/public/.user.ini'] } : {}),
+      },
+    });
+    mocks.readProjectFile.mockResolvedValue('memory_limit=128M\n');
+    render(
+      <I18nContext.Provider value={{ lang: 'en', t, plural: (key) => key }}>
+        <ProjectWorkspace
+          project={project}
+          initialView={{
+            project: project.domain,
+            tab: 'configs',
+            advanced: false,
+            restartNeeded: false,
+            domain: 'admin.shop.test',
+            engine: 'php',
+            phpFile: 'admin/public/.user.ini',
+            apacheFile: '',
+            applicationFile: '.env',
+          }}
+          notify={vi.fn()}
+          onClose={vi.fn()}
+          onOpenTerminal={vi.fn()}
+          onRestartPanel={vi.fn()}
+        />
+      </I18nContext.Provider>,
+    );
+    const name = exists ? 'Contents of admin/public/.user.ini' : 'Contents of .user.ini';
+    expect(await screen.findByRole('textbox', { name })).toHaveValue('memory_limit=128M\n');
+  },
+);

@@ -59,6 +59,7 @@ import {
   projectOpeningUrl,
   type ProjectWorkspace as WorkspaceDocument,
 } from '../../projectWorkspace';
+import { useWindowIdleBlock } from '../../windowIdle';
 import type { Notify } from '../shared';
 import {
   Actions,
@@ -120,6 +121,21 @@ const TABS = [
   ['diagnostics', Stethoscope],
 ] as const;
 type Tab = (typeof TABS)[number][0];
+export type ProjectWorkspaceState = {
+  dirty: boolean;
+  busy: boolean;
+  view?: {
+    project: string;
+    tab: Tab;
+    advanced: boolean;
+    restartNeeded: boolean;
+    domain: string;
+    engine: string;
+    apacheFile: string;
+    phpFile: string;
+    applicationFile: string;
+  };
+};
 type FileDraft = { original: string | null; draft: string; create?: true };
 const emptyIni = (domain: string) => `\uFEFF[${domain}]\r\n`;
 const isPhpFile = (path: string) => /(?:^|\/)\.user\.ini$/.test(path);
@@ -128,6 +144,7 @@ const fileDirty = (file: FileDraft) => file.create || file.draft !== (file.origi
 
 export function ProjectWorkspace({
   project,
+  initialView,
   notify,
   blocked = false,
   onClose,
@@ -137,20 +154,21 @@ export function ProjectWorkspace({
   onStateChange,
 }: {
   project: OsPanelProject;
+  initialView?: ProjectWorkspaceState['view'];
   notify: Notify;
   blocked?: boolean;
   onClose: () => void;
   onOpenTerminal: () => void;
   onRestartPanel: () => void;
   onOpenLog?: (project: OsPanelProject, target: ProjectLogTarget) => Promise<void>;
-  onStateChange?: (state: { dirty: boolean; busy: boolean }) => void;
+  onStateChange?: (state: ProjectWorkspaceState) => void;
 }) {
   const { t, lang, dir } = useI18n();
   const id = useId();
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = useState<Tab>(initialView?.tab ?? 'overview');
   const [doc, setDoc] = useState<WorkspaceDocument | null>(null);
   const [ini, setIni] = useState('');
-  const [domain, setDomain] = useState(project.domain);
+  const [domain, setDomain] = useState(initialView?.domain ?? project.domain);
   const [options, setOptions] = useState<ProjectModuleOptions | null>(null);
   const [globals, setGlobals] = useState<GlobalProjectEngines | null>(null);
   useProjectEngineUpdates(setOptions, setGlobals);
@@ -164,10 +182,10 @@ export function ProjectWorkspace({
     output: string;
     error?: unknown;
   } | null>(null);
-  const [engine, setEngine] = useState('nginx');
-  const [apacheFile, setApacheFile] = useState('');
-  const [applicationFile, setApplicationFile] = useState('.env');
-  const [phpFile, setPhpFile] = useState('');
+  const [engine, setEngine] = useState(initialView?.engine ?? 'nginx');
+  const [apacheFile, setApacheFile] = useState(initialView?.apacheFile ?? '');
+  const [applicationFile, setApplicationFile] = useState(initialView?.applicationFile ?? '.env');
+  const [phpFile, setPhpFile] = useState(initialView?.phpFile ?? '');
   const [openingLog, setOpeningLog] = useState(false);
   const [loadingFiles, setLoadingFiles] = useState<ReadonlySet<string>>(() => new Set());
   const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
@@ -178,9 +196,10 @@ export function ProjectWorkspace({
   const [exampleInstallOutput, setExampleInstallOutput] = useState('');
   const [exampleInstallError, setExampleInstallError] = useState<unknown>(null);
   const [error, setError] = useState('');
-  const [restartNeeded, setRestartNeeded] = useState(false);
+  const [restartNeeded, setRestartNeeded] = useState(initialView?.restartNeeded ?? false);
   const [newDomain, setNewDomain] = useState('');
-  const [advanced, setAdvanced] = useState(false);
+  useWindowIdleBlock(Boolean(newDomain.trim()));
+  const [advanced, setAdvanced] = useState(initialView?.advanced ?? false);
   const [menuVisited, setMenuVisited] = useState(false);
   const [diagnosticsVisited, setDiagnosticsVisited] = useState(false);
   const [diagnosticsRevision, setDiagnosticsRevision] = useState(0);
@@ -317,6 +336,12 @@ export function ProjectWorkspace({
       ]);
       if (current !== request.current) return;
       setDoc(next);
+      // A subdomain can be removed while the WebView is unloaded.
+      const availableDomains = projectDomains(next.content, project.domain);
+      setDomain((selected) =>
+        availableDomains.some((item) => item.domain === selected) ? selected : project.domain,
+      );
+      if (!next.applicationFiles?.length) setTab((tab) => (tab === 'application' ? 'overview' : tab));
       setIni(next.content ?? emptyIni(project.domain));
       setOptions(available);
       setGlobals(global);
@@ -384,8 +409,28 @@ export function ProjectWorkspace({
     onStateChange?.({
       dirty,
       busy: busy || installingApplication || menuState.busy || application.pending || taskRunning,
+      view: {
+        project: project.domain,
+        tab,
+        advanced,
+        restartNeeded,
+        domain,
+        engine,
+        apacheFile,
+        phpFile,
+        applicationFile,
+      },
     });
   }, [
+    project.domain,
+    tab,
+    advanced,
+    restartNeeded,
+    domain,
+    engine,
+    apacheFile,
+    phpFile,
+    applicationFile,
     dirty,
     busy,
     installingApplication,
