@@ -9,6 +9,7 @@ import type { BackupEntry, OsPanelProject } from '../src/ospanel';
 
 const mocks = vi.hoisted(() => ({
   listBackups: vi.fn(),
+  createAllProjectBackups: vi.fn(),
   createBackup: vi.fn(),
   createDbBackup: vi.fn(),
   createMenuBackup: vi.fn(),
@@ -289,12 +290,25 @@ describe('Backups creation', () => {
     mocks.createProjectBackup.mockResolvedValue(projectBackup);
     const notify = vi.fn();
     renderBackups(notify, { projects: [project] });
-    await screen.findByRole('combobox', { name: 'Project backups' });
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Project backups' }), {
+      target: { value: project.domain },
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Create copy — Project backups' }));
 
     await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Project archive saved: my-shop.test'));
-    expect(mocks.createProjectBackup).toHaveBeenCalledWith('my-shop.test');
+    expect(mocks.createProjectBackup).toHaveBeenCalledWith('my-shop.test', project.path);
+  });
+
+  it('reports the number of archives created by the bulk project command', async () => {
+    mocks.createAllProjectBackups.mockResolvedValue([projectBackup]);
+    const notify = vi.fn();
+    renderBackups(notify, { projects: [project, { ...project, domain: 'api.my-shop.test' }] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Create copy — Project backups' }));
+
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Created 1 archive'));
+    expect(mocks.createAllProjectBackups).toHaveBeenCalledOnce();
+    expect(mocks.createProjectBackup).not.toHaveBeenCalled();
   });
 
   it('displays readable project names but backs up the canonical domain', async () => {
@@ -310,7 +324,7 @@ describe('Backups creation', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Create copy — Project backups' }));
     await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Project archive saved: café.test'));
-    expect(mocks.createProjectBackup).toHaveBeenCalledWith(domain);
+    expect(mocks.createProjectBackup).toHaveBeenCalledWith(domain, project.path);
   });
 
   it('disables dumping and archiving without targets', async () => {
@@ -482,7 +496,7 @@ describe('Backups restore', () => {
 
     await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Project restored'));
     expect(mocks.askConfirm).toHaveBeenCalledWith(
-      expect.stringContaining('outside the currently excluded folders'),
+      expect.stringMatching(/outside the currently excluded folders.*affects the whole folder/),
       'Confirmation',
     );
     expect(mocks.restoreProjectBackup).toHaveBeenCalledWith('proj-shop');

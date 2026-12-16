@@ -13,20 +13,18 @@ pub(super) fn directory(
     parent: &Path,
     name: &str,
     extract: impl FnOnce(&Path) -> Result<(), CommandError>,
-    save: impl FnOnce(&Path) -> Result<(), CommandError>,
+    prepare: impl FnOnce(&Path, Option<&Path>) -> Result<(), CommandError>,
 ) -> Result<(), CommandError> {
     let _lock = RESTORE_LOCK.lock().map_err(|_| CommandError::new("err.operationNotAllowed"))?;
     // Keep the staged files on the destination volume, including when home resolves to another drive.
     let mut stage = BackupStage::new(parent, RESTORE_STAGE_PREFIX)?;
     let incoming = stage.path.join("incoming");
     fs::create_dir(&incoming)?;
+    let incoming = incoming.join(name);
     extract(&incoming)?;
 
     let target = parent.join(name);
-    if let Some(target) = existing_target(&target, true)? {
-        save(&target)?;
-    }
-    let incoming = incoming.join(name);
+    prepare(&incoming, existing_target(&target, true)?.as_deref())?;
     if !incoming.is_dir() {
         return Ok(());
     }

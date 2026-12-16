@@ -6,6 +6,7 @@ import {
   askConfirm,
   type BackupEntry,
   type BackupKind,
+  createAllProjectBackups,
   createBackup,
   createDbBackup,
   createMenuBackup,
@@ -158,61 +159,49 @@ export function Backups({
       setBusy(false);
     }
   };
-  // Bulk creation over the chosen targets: the loop, the notifications and the busy handling
-  // are shared by database and project backups.
-  const createBackupsFor = async (
-    targets: string[],
-    runOne: (target: string) => Promise<unknown>,
-    keys: { one: string; many: string },
-    subjectVar: 'module' | 'domain',
-    after?: () => Promise<unknown>,
-  ) => {
+  const createNewDbBackup = async () => {
+    const targets = selectedDbModule === ALL_TARGETS ? dbModules : [selectedDbModule];
     if (targets.length === 0) return;
 
     setBusy(true);
-
-    let created = 0;
     let failure: unknown = null;
-
     try {
-      for (const target of targets) {
-        await runOne(target);
-        created += 1;
-      }
+      for (const target of targets) await createDbBackup(target);
       notify(
         targets.length > 1
-          ? plural(keys.many, created)
-          : t(keys.one, {
-              [subjectVar]: subjectVar === 'domain' ? displayProjectDomain(targets[0]) : targets[0],
-            }),
+          ? plural('settings.backupsDbCreatedCount', targets.length)
+          : t('settings.backupsDbCreated', { module: targets[0] }),
       );
     } catch (error) {
       failure = error;
     } finally {
       await refreshBackups();
-      await after?.().catch(() => {});
+      if (targets.some(usesProfileBackup)) await onDbBackupFinished?.().catch(() => {});
       setBusy(false);
     }
 
     if (failure !== null) notify(errorText(t, failure, 'configs.toastBackupFailed'));
   };
-  const createNewDbBackup = () => {
-    const targets = selectedDbModule === ALL_TARGETS ? dbModules : [selectedDbModule];
-    return createBackupsFor(
-      targets,
-      createDbBackup,
-      { one: 'settings.backupsDbCreated', many: 'settings.backupsDbCreatedCount' },
-      'module',
-      targets.some(usesProfileBackup) ? onDbBackupFinished : undefined,
-    );
+  const createNewProjectBackup = async () => {
+    const project = projects.find(({ domain }) => domain === selectedProjectDomain);
+    if (selectedProjectDomain !== ALL_TARGETS && !project) return;
+
+    setBusy(true);
+    try {
+      if (project) {
+        await createProjectBackup(project.domain, project.path);
+        notify(t('settings.backupsProjectCreated', { domain: displayProjectDomain(project.domain) }));
+      } else {
+        const entries = await createAllProjectBackups();
+        notify(plural('settings.backupsProjectCreatedCount', entries.length));
+      }
+    } catch (error) {
+      notify(errorText(t, error, 'configs.toastBackupFailed'));
+    } finally {
+      await refreshBackups();
+      setBusy(false);
+    }
   };
-  const createNewProjectBackup = () =>
-    createBackupsFor(
-      selectedProjectDomain === ALL_TARGETS ? projectDomains : [selectedProjectDomain],
-      createProjectBackup,
-      { one: 'settings.backupsProjectCreated', many: 'settings.backupsProjectCreatedCount' },
-      'domain',
-    );
   // Backup kind label for the list row, including the subject when applicable.
   const backupKindLabel = (item: BackupEntry) => {
     if (item.kind === 'module') return t('settings.backupsKindModule', { name: item.subject ?? '' });

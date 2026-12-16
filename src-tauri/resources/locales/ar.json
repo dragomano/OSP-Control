@@ -410,6 +410,7 @@
   "err.backupDamaged": "النسخة الاحتياطية تالفة أو غير مكتملة.",
   "err.backupNoConfig": "لا تحتوي النسخة الاحتياطية على مجلد config",
   "err.backupNotFound": "لم يُعثر على النسخة الاحتياطية: {id}",
+  "err.backupProjectFolder": "تعذّر التحقق من أن مجلد النسخة الاحتياطية يخص المشروع {domain}.",
   "err.backupRestoreRollback": "تعذّرت إعادة بعض الملفات إلى مواقعها السابقة. حُفظت ملفات الاسترداد في {path}.",
   "err.composerUpdateBusy": "يوجد تحديث Composer آخر جارٍ لهذا المشروع.",
   "err.composerUpdateFailed": "تعذّر تحديث اعتماديات Composer.",
@@ -1348,7 +1349,7 @@
   "settings.backupsConfirmMenu": "هل تريد استعادة القائمة من النسخة الاحتياطية بتاريخ {date}؟ سيُحفظ ملف system/menu.dat الحالي تلقائيًا قبل الاستبدال.",
   "settings.backupsConfirmMenuDirty": "هل تريد استعادة القائمة من النسخة الاحتياطية بتاريخ {date}؟ ستُفقد التعديلات غير المحفوظة في محرّر القائمة. سيُحفظ ملف system/menu.dat الحالي تلقائيًا قبل الاستبدال.",
   "settings.backupsConfirmModule": "هل تريد استعادة {name} من النسخة الاحتياطية التي أُنشئت في {date}؟",
-  "settings.backupsConfirmProject": "هل تريد استعادة المشروع {domain} من النسخة الاحتياطية بتاريخ {date}؟ سينشئ التطبيق نسخة احتياطية ثم يستبدل الملفات الموجودة خارج المجلدات المستثناة حاليًا.",
+  "settings.backupsConfirmProject": "هل تريد استعادة المشروع {domain} من النسخة الاحتياطية بتاريخ {date}؟ سينشئ التطبيق نسخة احتياطية ثم يستبدل الملفات الموجودة خارج المجلدات المستثناة حاليًا. إذا كانت عدة نطاقات تشترك في مجلد المشروع، فستشمل الاستعادة المجلد بأكمله.",
   "settings.backupsCreate": "إنشاء نسخة",
   "settings.backupsDbCreated": "حُفظت النسخة الاحتياطية لقاعدة بيانات {module}",
   "settings.backupsDbCreatedCount": {

@@ -487,6 +487,7 @@ fn main() {
             db::create_db_backup,
             db::restore_db_backup,
             backups::create_project_backup,
+            backups::create_all_project_backups,
             backups::restore_project_backup,
             app::set_autostart,
             app::autostart_enabled,

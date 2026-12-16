@@ -1,18 +1,19 @@
 //! Backups: common listing and deletion, plus config and project archiving.
 
-use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::{collections::BTreeSet, fs};
 
 use serde::Serialize;
 use tempfile::{NamedTempFile, TempPath};
 
 use crate::error::CommandError;
 use crate::paths::{
-    dir_stats, explorer_open, is_valid_domain, is_valid_module_name, modified_secs, resolve_installation,
-    unix_now, within_installation,
+    dir_stats, explorer_open, is_valid_domain, is_valid_module_name, modified_secs, normalize_project_domain,
+    resolve_installation, unix_now, within_installation,
 };
 
+mod project;
 mod restore;
 
 pub(crate) const RESTORE_STAGE_PREFIX: &str = ".backup-restore-";
@@ -326,8 +327,17 @@ fn copy_zip_entry(
 
 // Packing a directory into a zip: all entries live under top/ (on restore the first
 // path component is checked against that name). Returns (size, files).
-fn zip_dir(src: &Path, top: &str, file: fs::File, skip: &[&str]) -> Result<(u64, u64), CommandError> {
+fn zip_dir(
+    src: &Path,
+    top: &str,
+    file: fs::File,
+    skip: &[&str],
+    comment: Option<String>,
+) -> Result<(u64, u64), CommandError> {
     let mut writer = zip::ZipWriter::new(file);
+    if let Some(comment) = comment {
+        writer.set_comment(comment);
+    }
     let excluded_folders: Vec<String> = skip.iter().map(|path| path.to_lowercase()).collect();
     let files = zip_add_dir(&mut writer, src, top, &excluded_folders, 0)?;
     let file = writer.finish().map_err(zip_error)?;
@@ -346,7 +356,8 @@ fn archive_directory(
 ) -> Result<BackupEntry, CommandError> {
     let (file, temporary) = NamedTempFile::new_in(backups)?.into_parts();
     let top = project.unwrap_or("config");
-    let (size_bytes, files) = zip_dir(src, top, file, skip)?;
+    let comment = project.map(|_| project::folder_comment(src)).transpose()?;
+    let (size_bytes, files) = zip_dir(src, top, file, skip, comment)?;
     if verify_zip(&mut open_zip(&temporary)?, top, None)? != files {
         return Err(damaged_backup());
     }
@@ -440,11 +451,10 @@ fn excluded_entry(name: &str, directory: bool, exclusions: &[String]) -> bool {
 
 fn unzip_to(
     archive: &mut zip::ZipArchive<fs::File>,
-    dst: &Path,
+    destination: &Path,
     top: &str,
     skip: &[&str],
 ) -> Result<(), CommandError> {
-    let top_path = dst.join(top);
     let excluded_folders: Vec<String> = skip.iter().map(|path| path.to_lowercase()).collect();
     let mut buffer = vec![0; 64 * 1024];
     for index in 0..archive.len() {
@@ -456,7 +466,7 @@ fn unzip_to(
         }
         let mut parts = path.components();
         parts.next();
-        let target = top_path.join(parts.as_path());
+        let target = destination.join(parts.as_path());
         if entry.is_dir() {
             fs::create_dir_all(&target)?;
             copy_zip_entry(&mut entry, io::sink(), &mut buffer)?;
@@ -499,7 +509,12 @@ fn backup_file_details(
 ) -> Result<(u64, Option<String>), CommandError> {
     let count = match kind {
         BackupKind::Config => verify_zip(&mut open_zip(path)?, "config", None)?,
-        BackupKind::Project(name) | BackupKind::Module(name) => verify_zip(&mut open_zip(path)?, name, None)?,
+        BackupKind::Project(name) => {
+            let mut archive = open_zip(path)?;
+            project::archived_folder(archive.comment())?;
+            verify_zip(&mut archive, name, None)?
+        }
+        BackupKind::Module(name) => verify_zip(&mut open_zip(path)?, name, None)?,
         BackupKind::Db(module) if extension == "zip" => {
             let (count, profile) = crate::db_profile_backup::verify_archive(path, module)?;
             return Ok((count, Some(profile)));
@@ -626,7 +641,12 @@ pub fn restore_backup(id: String, custom_path: Option<String>) -> Result<(), Com
 
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
     let backups = backups_at(&root)?;
-    let save = |config: &Path| archive_directory(config, &backups, None, true, unix_now(), &[]).map(|_| ());
+    let save = |_: &Path, config: Option<&Path>| {
+        if let Some(config) = config {
+            archive_directory(config, &backups, None, true, unix_now(), &[])?;
+        }
+        Ok(())
+    };
 
     // The new backup is a backup-<unix>.zip archive.
     let archive_path = backups.join(format!("{id}.zip"));
@@ -650,9 +670,8 @@ pub fn restore_backup(id: String, custom_path: Option<String>) -> Result<(), Com
         &root,
         "config",
         |stage| {
-            let staged_config = stage.join("config");
-            fs::create_dir(&staged_config)?;
-            crate::update_files::overlay(&source, &staged_config)
+            fs::create_dir(stage)?;
+            crate::update_files::overlay(&source, stage)
         },
         save,
     )
@@ -698,34 +717,77 @@ pub fn delete_backup(id: String, custom_path: Option<String>) -> Result<(), Comm
 pub fn create_project_backup(
     store: tauri::State<'_, crate::settings::SettingsStore>,
     domain: String,
+    base_dir: Option<String>,
     custom_path: Option<String>,
 ) -> Result<BackupEntry, CommandError> {
     let folders = saved_exclusions(&store)?;
     let skip: Vec<&str> = folders.iter().map(String::as_str).collect();
-    create_project_backup_at(domain, custom_path, &skip)
+    archive_project(&domain, base_dir.as_deref(), custom_path.as_deref(), &skip)
 }
 
+#[cfg(test)]
 pub(crate) fn create_project_backup_at(
     domain: String,
     custom_path: Option<String>,
     skip: &[&str],
 ) -> Result<BackupEntry, CommandError> {
-    if !is_valid_domain(&domain) {
-        return Err(CommandError::new("err.invalidDomain"));
-    }
-    let root = resolve_installation(custom_path.as_deref())?;
-    let home = fs::canonicalize(root.join("home")).map_err(|_| CommandError::new("err.ospanelNotFound"))?;
-    let project = fs::canonicalize(home.join(&domain))
-        .map_err(|_| CommandError::new("err.projectNotFound").with("domain", domain.clone()))?;
-    if project == home || !project.starts_with(&home) {
-        return Err(CommandError::new("err.accessDenied"));
-    }
-    if !project.is_dir() {
-        return Err(CommandError::new("err.notADirectory"));
-    }
+    archive_project(&domain, None, custom_path.as_deref(), skip)
+}
 
-    let backups = backups_root(custom_path.as_deref())?;
-    archive_directory(&project, &backups, Some(&domain), false, unix_now(), skip)
+fn archive_project(
+    domain: &str,
+    base_dir: Option<&str>,
+    custom_path: Option<&str>,
+    skip: &[&str],
+) -> Result<BackupEntry, CommandError> {
+    let domain = normalize_project_domain(domain)?;
+    let root = fs::canonicalize(resolve_installation(custom_path)?)?;
+    let home = crate::update_files::child_dir(&root, "home")?;
+    let owners = project::owners(&home)?;
+    let directory = project::owner(&owners, &domain)?
+        .ok_or_else(|| CommandError::new("err.projectNotFound").with("domain", &domain))?;
+    if let Some(base_dir) = base_dir
+        && (!Path::new(base_dir).is_absolute()
+            || fs::canonicalize(base_dir).ok().as_deref() != Some(directory))
+    {
+        return Err(project::target_changed(&domain));
+    }
+    let backups = backups_at(&root)?;
+    archive_directory(directory, &backups, Some(&domain), false, unix_now(), skip)
+}
+
+#[tauri::command]
+pub async fn create_all_project_backups(
+    store: tauri::State<'_, crate::settings::SettingsStore>,
+    custom_path: Option<String>,
+) -> Result<Vec<BackupEntry>, CommandError> {
+    let folders = saved_exclusions(&store)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let skip: Vec<&str> = folders.iter().map(String::as_str).collect();
+        let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+        archive_all_projects(&root, &skip)
+    })
+    .await
+    .map_err(|error| CommandError::new("err.ioFailed").with("detail", error.to_string()))?
+}
+
+fn archive_all_projects(root: &Path, skip: &[&str]) -> Result<Vec<BackupEntry>, CommandError> {
+    let home = crate::update_files::child_dir(root, "home")?;
+    let owners = project::owners(&home)?;
+    let mut seen = BTreeSet::new();
+    let mut targets = Vec::new();
+    for domain in owners.keys() {
+        if let Some(dir) = project::owner(&owners, domain)?
+            && seen.insert(dir)
+        {
+            targets.push((domain, dir));
+        }
+    }
+    let backups = backups_at(root)?;
+    targets
+        .into_iter()
+        .map(|(domain, dir)| archive_directory(dir, &backups, Some(domain), false, unix_now(), skip))
+        .collect()
 }
 
 #[tauri::command]
@@ -752,14 +814,25 @@ fn restore_project_backup_at(
     };
 
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
-    let home = fs::canonicalize(root.join("home")).map_err(|_| CommandError::new("err.ospanelNotFound"))?;
+    let home = crate::update_files::child_dir(&root, "home")?;
     let backups = backups_at(&root)?;
     let archive = backup_target(backups.join(format!("{id}.zip")), &backups, &id)?;
+    let mut zip = open_zip(&archive)?;
+    // Older ZIPs stored only the domain and were created from home/<domain>.
+    let folder = project::archived_folder(zip.comment())?.unwrap_or(&domain).to_owned();
+    let owner = normalize_project_domain(&domain)?;
     restore::directory(
         &home,
-        &domain,
-        |stage| unzip_to(&mut open_zip(&archive)?, stage, &domain, skip),
-        |project| archive_directory(project, &backups, Some(&domain), true, unix_now(), skip).map(|_| ()),
+        &folder,
+        |stage| unzip_to(&mut zip, stage, &domain, skip),
+        |staged, existing| {
+            project::check_restore_target(&home, &folder, &owner, staged, existing)?;
+            if let Some(directory) = existing {
+                archive_directory(directory, &backups, Some(&domain), true, unix_now(), skip)?;
+                project::check_restore_target(&home, &folder, &owner, staged, existing)?;
+            }
+            Ok(())
+        },
     )
 }
 
@@ -1031,22 +1104,24 @@ mod tests {
         fs::write(project.join("vendor").join("lib.php"), "2").unwrap();
 
         let archive = root.join("out.zip");
-        let (size_bytes, files) =
-            zip_dir(&project, "example.test", fs::File::create(&archive).unwrap(), PROJECT_BACKUP_EXCLUDES)
-                .unwrap();
+        let (size_bytes, files) = zip_dir(
+            &project,
+            "example.test",
+            fs::File::create(&archive).unwrap(),
+            PROJECT_BACKUP_EXCLUDES,
+            None,
+        )
+        .unwrap();
         assert_eq!(files, 1, "node_modules/vendor must not be archived");
         assert!(size_bytes > 0);
 
-        let restored = root.join("restored");
+        let restored = root.join("restored/example.test");
         unzip_to(&mut open_zip(&archive).unwrap(), &restored, "example.test", &[]).unwrap();
-        assert_eq!(
-            fs::read_to_string(restored.join("example.test").join("app").join("index.php")).unwrap(),
-            "<?php v1"
-        );
-        assert!(!restored.join("example.test").join("vendor").exists());
-        assert!(!restored.join("example.test").join("app").join("node_modules").exists());
+        assert_eq!(fs::read_to_string(restored.join("app/index.php")).unwrap(), "<?php v1");
+        assert!(!restored.join("vendor").exists());
+        assert!(!restored.join("app/node_modules").exists());
         // An empty folder is preserved — a directory entry stays in the archive.
-        assert!(restored.join("example.test").join("empty").is_dir());
+        assert!(restored.join("empty").is_dir());
 
         // Entries outside the source directory (first component mismatch) are rejected.
         let mut evil = zip::ZipWriter::new(fs::File::create(root.join("evil.zip")).unwrap());
@@ -1074,15 +1149,16 @@ mod tests {
         fs::write(project.join("cache"), "a file with the same name is kept").unwrap();
         let archive = root.join("custom.zip");
         let (_, files) =
-            zip_dir(&project, "example.test", fs::File::create(&archive).unwrap(), &["cache"]).unwrap();
+            zip_dir(&project, "example.test", fs::File::create(&archive).unwrap(), &["cache"], None).unwrap();
         assert_eq!(files, 3);
-        let restored = root.join("restored");
+        let restored = root.join("restored/example.test");
         unzip_to(&mut open_zip(&archive).unwrap(), &restored, "example.test", &[]).unwrap();
-        assert!(!restored.join("example.test/nested/CACHE").exists());
-        assert!(restored.join("example.test/cache").is_file());
-        assert!(restored.join("example.test/node_modules/data.txt").is_file());
+        assert!(!restored.join("nested/CACHE").exists());
+        assert!(restored.join("cache").is_file());
+        assert!(restored.join("node_modules/data.txt").is_file());
         let (_, files) =
-            zip_dir(&project, "example.test", fs::File::create(root.join("all.zip")).unwrap(), &[]).unwrap();
+            zip_dir(&project, "example.test", fs::File::create(root.join("all.zip")).unwrap(), &[], None)
+                .unwrap();
         assert_eq!(files, 4);
         fs::remove_dir_all(root).unwrap();
     }
@@ -1106,13 +1182,13 @@ mod tests {
             "example.test",
             fs::File::create(&archive).unwrap(),
             &["storage/logs", "packages/test/xxx", "example.test/logs"],
+            None,
         )
         .unwrap();
         assert_eq!(files, kept.len() as u64 + 1);
 
-        let restored = root.join("restored");
-        unzip_to(&mut open_zip(&archive).unwrap(), &restored, "example.test", &[]).unwrap();
-        let restored_project = restored.join("example.test");
+        let restored_project = root.join("restored/example.test");
+        unzip_to(&mut open_zip(&archive).unwrap(), &restored_project, "example.test", &[]).unwrap();
         for dir in skipped {
             assert!(!restored_project.join(dir).exists(), "{dir} should be excluded");
         }
@@ -1218,6 +1294,108 @@ mod tests {
         assert_eq!(bad.code, "err.invalidDomain");
 
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn shared_project_backups_use_the_owned_directory_for_manual_and_safety_copies() {
+        let root = tempfile::tempdir().unwrap();
+        crate::paths::write_test_cli(root.path());
+        let canonical = fs::canonicalize(root.path()).unwrap();
+        let custom = canonical.to_str().unwrap();
+        let shared = canonical.join("home/shared site");
+        let decoy = canonical.join("home/shop.test");
+        fs::create_dir_all(shared.join(".osp")).unwrap();
+        fs::write(shared.join(".osp/project.ini"), "[shop.test]\n[api.shop.test]\n").unwrap();
+        fs::write(shared.join("index.html"), "shared version").unwrap();
+
+        archive_project("shop.test", shared.to_str(), Some(custom), &[]).unwrap();
+        fs::create_dir(&decoy).unwrap();
+        fs::write(decoy.join("index.html"), "unrelated").unwrap();
+        let error = archive_project("shop.test", decoy.to_str(), Some(custom), &[]).unwrap_err();
+        assert_eq!(error.code, "err.backupProjectFolder");
+
+        let saved = archive_project("shop.test", shared.to_str(), Some(custom), &[]).unwrap();
+        fs::write(shared.join("index.html"), "edited version").unwrap();
+        restore_project_backup_at(saved.id, Some(custom.into()), &[]).unwrap();
+        assert_eq!(fs::read_to_string(shared.join("index.html")).unwrap(), "shared version");
+        assert_eq!(fs::read_to_string(decoy.join("index.html")).unwrap(), "unrelated");
+
+        let safety = list_backups(Some(custom.into()))
+            .unwrap()
+            .into_iter()
+            .find(|entry| parse_backup_id(&entry.id).is_some_and(|(_, automatic, _)| automatic))
+            .unwrap();
+        restore_project_backup_at(safety.id, Some(custom.into()), &[]).unwrap();
+        assert_eq!(fs::read_to_string(shared.join("index.html")).unwrap(), "edited version");
+
+        let standalone = canonical.join("home/standalone.test");
+        fs::create_dir(&standalone).unwrap();
+        fs::write(standalone.join("index.html"), "standalone").unwrap();
+        let all = archive_all_projects(&canonical, &[]).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].subject.as_deref(), Some("api.shop.test"));
+        assert_eq!(all[1].subject.as_deref(), Some("standalone.test"));
+
+        fs::rename(&shared, canonical.join("parked")).unwrap();
+        fs::rename(&decoy, canonical.join("unrelated")).unwrap();
+        restore_project_backup_at(all[0].id.clone(), Some(custom.into()), &[]).unwrap();
+        assert_eq!(fs::read_to_string(shared.join("index.html")).unwrap(), "edited version");
+        assert!(!canonical.join("home/api.shop.test").exists());
+    }
+
+    #[test]
+    fn moved_or_ambiguous_domain_blocks_restore_before_writing_project_files() {
+        let root = tempfile::tempdir().unwrap();
+        crate::paths::write_test_cli(root.path());
+        let custom = Some(root.path().to_string_lossy().into_owned());
+        let original = root.path().join("home/shared");
+        let new = root.path().join("home/new-shared");
+        for dir in [&original, &new] {
+            fs::create_dir_all(dir.join(".osp")).unwrap();
+            fs::write(dir.join("index.html"), "initial").unwrap();
+        }
+        let ini = "[shop.test]\n";
+        fs::write(original.join(".osp/project.ini"), ini).unwrap();
+        let saved = create_project_backup_at("shop.test".into(), custom.clone(), &[]).unwrap();
+        fs::write(original.join("index.html"), "edited").unwrap();
+        fs::write(new.join(".osp/project.ini"), ini).unwrap();
+
+        for old_ini in [ini, "[other.test]\n"] {
+            fs::write(original.join(".osp/project.ini"), old_ini).unwrap();
+            let error = restore_project_backup_at(saved.id.clone(), custom.clone(), &[]).unwrap_err();
+            assert_eq!(error.code, "err.backupProjectFolder");
+            assert_eq!(fs::read_to_string(original.join("index.html")).unwrap(), "edited");
+            assert_eq!(fs::read_to_string(new.join("index.html")).unwrap(), "initial");
+            assert_eq!(list_backups(custom.clone()).unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn legacy_project_zip_can_recreate_its_original_folder_but_cannot_target_a_shared_directory() {
+        let root = tempfile::tempdir().unwrap();
+        crate::paths::write_test_cli(root.path());
+        let custom = Some(root.path().to_string_lossy().into_owned());
+        let backups = backups_root(custom.as_deref()).unwrap();
+        let shared = root.path().join("home/shared");
+        fs::create_dir_all(shared.join(".osp")).unwrap();
+        fs::write(shared.join("index.html"), "shared").unwrap();
+
+        let id = "backup-1700000000-proj-shop.test";
+        let mut writer = zip::ZipWriter::new(fs::File::create(backups.join(format!("{id}.zip"))).unwrap());
+        writer.start_file("shop.test/index.html", zip::write::SimpleFileOptions::default()).unwrap();
+        writer.write_all(b"legacy").unwrap();
+        writer.finish().unwrap();
+
+        let ini = shared.join(".osp/project.ini");
+        fs::write(&ini, "[shop.test]\n").unwrap();
+        let error = restore_project_backup_at(id.into(), custom.clone(), &[]).unwrap_err();
+        assert_eq!(error.code, "err.backupProjectFolder");
+        assert!(!root.path().join("home/shop.test").exists());
+        assert_eq!(fs::read_to_string(shared.join("index.html")).unwrap(), "shared");
+
+        fs::write(ini, "[other.test]\n").unwrap();
+        restore_project_backup_at(id.into(), custom, &[]).unwrap();
+        assert_eq!(fs::read_to_string(root.path().join("home/shop.test/index.html")).unwrap(), "legacy");
     }
 
     #[test]

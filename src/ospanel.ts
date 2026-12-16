@@ -920,10 +920,10 @@ export async function restoreDbBackup(id: string): Promise<void> {
   throw new Error('err.desktopOnly');
 }
 
-export async function createProjectBackup(domain: string): Promise<BackupEntry> {
+export async function createProjectBackup(domain: string, baseDir?: string): Promise<BackupEntry> {
   if (isTauri()) {
     if (!(await flushSettings())) throw settingsFailure() ?? new Error('err.settingsInvalid');
-    return invoke<BackupEntry>('create_project_backup', { domain, ...customPathArgs() });
+    return invoke<BackupEntry>('create_project_backup', { domain, baseDir, ...customPathArgs() });
   }
 
   return {
@@ -934,6 +934,17 @@ export async function createProjectBackup(domain: string): Promise<BackupEntry> 
     kind: 'project',
     subject: domain,
   };
+}
+
+export async function createAllProjectBackups(): Promise<BackupEntry[]> {
+  if (isTauri()) {
+    if (!(await flushSettings())) throw settingsFailure() ?? new Error('err.settingsInvalid');
+    return invoke<BackupEntry[]>('create_all_project_backups', customPathArgs());
+  }
+
+  const { projects = [] } = await discoverOsPanel();
+  const folders = new Map(projects.map(({ path, domain }) => [path, domain]));
+  return Promise.all(Array.from(folders.values(), (domain) => createProjectBackup(domain)));
 }
 
 export async function restoreProjectBackup(id: string): Promise<void> {

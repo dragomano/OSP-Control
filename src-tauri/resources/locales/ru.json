@@ -408,6 +408,7 @@
   "err.backupDamaged": "Резервная копия повреждена или не завершена.",
   "err.backupNoConfig": "В копии нет каталога config",
   "err.backupNotFound": "Резервная копия не найдена: {id}",
+  "err.backupProjectFolder": "Не удалось подтвердить, что папка резервной копии принадлежит проекту {domain}.",
   "err.backupRestoreRollback": "Часть файлов не удалось вернуть на место. Файлы для восстановления сохранены в {path}.",
   "err.composerUpdateBusy": "В этом проекте уже выполняется обновление Composer.",
   "err.composerUpdateFailed": "Не удалось обновить зависимости Composer.",
@@ -1346,7 +1347,7 @@
   "settings.backupsConfirmMenu": "Восстановить меню из копии от {date}? Перед заменой system/menu.dat текущий файл сохраняется автоматически.",
   "settings.backupsConfirmMenuDirty": "Восстановить меню из копии от {date}? Несохранённые правки в редакторе меню будут потеряны. Перед заменой system/menu.dat текущий файл сохраняется автоматически.",
   "settings.backupsConfirmModule": "Восстановить {name} из резервной копии от {date}?",
-  "settings.backupsConfirmProject": "Восстановить проект {domain} из копии от {date}? Приложение создаст страховую копию и заменит файлы вне папок из текущего списка исключений.",
+  "settings.backupsConfirmProject": "Восстановить проект {domain} из копии от {date}? Приложение создаст страховую копию и заменит файлы вне папок из текущего списка исключений. Если папку проекта используют несколько доменов, восстановление затронет всю папку.",
   "settings.backupsCreate": "Создать копию",
   "settings.backupsDbCreated": "Резервная копия базы данных сохранена для {module}",
   "settings.backupsDbCreatedCount": {

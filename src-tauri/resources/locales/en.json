@@ -406,6 +406,7 @@
   "err.backupDamaged": "The backup is damaged or incomplete.",
   "err.backupNoConfig": "The backup has no config folder",
   "err.backupNotFound": "Backup not found: {id}",
+  "err.backupProjectFolder": "Could not verify that the backup folder belongs to project {domain}.",
   "err.backupRestoreRollback": "Some files could not be moved back. The recovery files remain at {path}.",
   "err.composerUpdateBusy": "Another Composer update is already running for this project.",
   "err.composerUpdateFailed": "Failed to update Composer dependencies.",
@@ -1344,7 +1345,7 @@
   "settings.backupsConfirmMenu": "Restore the menu from the backup dated {date}? The current system/menu.dat is saved automatically before replacement.",
   "settings.backupsConfirmMenuDirty": "Restore the menu from the backup dated {date}? Unsaved edits in the menu editor will be lost. The current system/menu.dat is saved automatically before replacement.",
   "settings.backupsConfirmModule": "Restore {name} from the backup created on {date}?",
-  "settings.backupsConfirmProject": "Restore project {domain} from the backup dated {date}? The app will create a safety backup and replace files outside the currently excluded folders.",
+  "settings.backupsConfirmProject": "Restore project {domain} from the backup dated {date}? The app will create a safety backup and replace files outside the currently excluded folders. If the project shares its folder with other domains, restoring it affects the whole folder.",
   "settings.backupsCreate": "Create copy",
   "settings.backupsDbCreated": "Database backup saved for {module}",
   "settings.backupsDbCreatedCount": {

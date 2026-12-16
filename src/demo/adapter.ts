@@ -1133,6 +1133,10 @@ export const createDbBackup = (module: string) =>
       : undefined,
   );
 export const createProjectBackup = (domain: string) => addBackup('project', domain);
+export async function createAllProjectBackups(): Promise<BackupEntry[]> {
+  const folders = new Map((await listDemoProjects()).map(({ path, domain }) => [path, domain]));
+  return Promise.all(Array.from(folders.values(), createProjectBackup));
+}
 export const deleteProject: typeof deleteBrowserProject = async (domain) => {
   const canonical = normalizeProjectDomain(domain);
   if (!canonical) throw new Error('err.invalidDomain');

@@ -407,6 +407,7 @@
   "err.backupDamaged": "La copia de seguridad está dañada o incompleta.",
   "err.backupNoConfig": "La copia no contiene la carpeta config",
   "err.backupNotFound": "No se encontró la copia de seguridad: {id}",
+  "err.backupProjectFolder": "No se pudo verificar que la carpeta de la copia pertenezca al proyecto {domain}.",
   "err.backupRestoreRollback": "No se pudieron devolver algunos archivos a su ubicación anterior. Los archivos de recuperación se conservan en {path}.",
   "err.composerUpdateBusy": "Ya se está ejecutando una actualización de Composer en este proyecto.",
   "err.composerUpdateFailed": "No se pudieron actualizar las dependencias de Composer.",
@@ -1345,7 +1346,7 @@
   "settings.backupsConfirmMenu": "¿Restaurar el menú desde la copia del {date}? El archivo system/menu.dat actual se guarda automáticamente antes de reemplazarlo.",
   "settings.backupsConfirmMenuDirty": "¿Restaurar el menú desde la copia del {date}? Los cambios sin guardar del editor del menú se perderán. El archivo system/menu.dat actual se guarda automáticamente antes de reemplazarlo.",
   "settings.backupsConfirmModule": "¿Restaurar {name} desde la copia del {date}?",
-  "settings.backupsConfirmProject": "¿Restaurar el proyecto {domain} desde la copia del {date}? La aplicación creará una copia de seguridad y reemplazará los archivos que estén fuera de las carpetas excluidas actualmente.",
+  "settings.backupsConfirmProject": "¿Restaurar el proyecto {domain} desde la copia del {date}? La aplicación creará una copia de seguridad y reemplazará los archivos que estén fuera de las carpetas excluidas actualmente. Si varios dominios comparten la carpeta del proyecto, la restauración afecta a toda la carpeta.",
   "settings.backupsCreate": "Crear copia",
   "settings.backupsDbCreated": "Copia de base de datos guardada para {module}",
   "settings.backupsDbCreatedCount": {

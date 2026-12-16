@@ -408,6 +408,7 @@
   "err.backupDamaged": "Рэзервовая копія пашкоджаная або няпоўная.",
   "err.backupNoConfig": "У копіі няма каталога config",
   "err.backupNotFound": "Рэзервовая копія не знойдзена: {id}",
+  "err.backupProjectFolder": "Не ўдалося пацвердзіць, што папка рэзервовай копіі належыць праекту {domain}.",
   "err.backupRestoreRollback": "Не ўдалося вярнуць некаторыя файлы на месца. Файлы для аднаўлення захаваны ў {path}.",
   "err.composerUpdateBusy": "У гэтым праекце ўжо выконваецца абнаўленне Composer.",
   "err.composerUpdateFailed": "Не ўдалося абнавіць залежнасці Composer.",
@@ -1346,7 +1347,7 @@
   "settings.backupsConfirmMenu": "Аднавіць меню з копіі ад {date}? Перад заменай system/menu.dat бягучы файл захоўваецца аўтаматычна.",
   "settings.backupsConfirmMenuDirty": "Аднавіць меню з копіі ад {date}? Незахаваныя праўкі ў рэдактары меню будуць страчаныя. Перад заменай system/menu.dat бягучы файл захоўваецца аўтаматычна.",
   "settings.backupsConfirmModule": "Аднавіць {name} з рэзервовай копіі ад {date}?",
-  "settings.backupsConfirmProject": "Аднавіць праект {domain} з копіі ад {date}? Праграма створыць страхавую копію і заменіць файлы па-за папкамі з бягучага спіса выключэнняў.",
+  "settings.backupsConfirmProject": "Аднавіць праект {domain} з копіі ад {date}? Праграма створыць страхавую копію і заменіць файлы па-за папкамі з бягучага спіса выключэнняў. Калі папку праекта выкарыстоўваюць некалькі даменаў, аднаўленне закране ўсю папку.",
   "settings.backupsCreate": "Стварыць копію",
   "settings.backupsDbCreated": "Рэзервовая копія базы даных захавана для {module}",
   "settings.backupsDbCreatedCount": {

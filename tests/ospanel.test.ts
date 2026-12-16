@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   activateModuleProfile,
   clearLogs,
+  createAllProjectBackups,
   createDbBackup,
   createMenuBackup,
   createModuleProfile,
@@ -431,6 +432,20 @@ describe('adapter in Tauri mode (invoke mocked)', () => {
     await createDbBackup('MySQL-8.0');
     expect(invokeMock).toHaveBeenLastCalledWith('create_db_backup', {
       module: 'MySQL-8.0',
+      customPath: 'X:\\TestPanel',
+    });
+
+    invokeMock.mockResolvedValueOnce({ id: 'backup-1-proj-old.test' });
+    await createProjectBackup(project.domain, project.path);
+    expect(invokeMock).toHaveBeenLastCalledWith('create_project_backup', {
+      domain: project.domain,
+      baseDir: project.path,
+      customPath: 'X:\\TestPanel',
+    });
+
+    invokeMock.mockResolvedValueOnce([]);
+    await createAllProjectBackups();
+    expect(invokeMock).toHaveBeenLastCalledWith('create_all_project_backups', {
       customPath: 'X:\\TestPanel',
     });
 

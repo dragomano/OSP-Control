@@ -171,10 +171,8 @@ pub(crate) fn base(root: &Path, domain: &str, base_dir: &str) -> Result<PathBuf,
     if dir != expected || !dir.is_dir() {
         return Err(CommandError::new("err.accessDenied"));
     }
-    let osp = child(&dir, ".osp")?;
-    let ini = if osp.exists() { child(&osp, "project.ini")? } else { osp.join("project.ini") };
-    if let Some(content) = read(&ini)? {
-        if !parse(&content)?.contains_key(&domain) {
+    if let Some(sections) = sections_if_present(&dir)? {
+        if !sections.contains_key(&domain) {
             return Err(invalid());
         }
     } else if name(folder)? != domain {
@@ -184,9 +182,13 @@ pub(crate) fn base(root: &Path, domain: &str, base_dir: &str) -> Result<PathBuf,
 }
 
 pub(crate) fn sections_at(dir: &Path) -> Result<Sections, CommandError> {
+    Ok(sections_if_present(dir)?.unwrap_or_default())
+}
+
+pub(crate) fn sections_if_present(dir: &Path) -> Result<Option<Sections>, CommandError> {
     let osp = child(dir, ".osp")?;
     let ini = if osp.exists() { child(&osp, "project.ini")? } else { osp.join("project.ini") };
-    read(&ini)?.map(|c| parse(&c)).unwrap_or_else(|| Ok(Sections::new()))
+    read(&ini)?.map(|c| parse(&c)).transpose()
 }
 
 fn configuration_directories(dir: &Path) -> Result<BTreeSet<String>, CommandError> {
