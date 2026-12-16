@@ -331,16 +331,17 @@ export async function listPhpComponents(name: string): Promise<PhpComponents> {
   const service = services.find((item) => item.name === name);
   if (!service) throw new Error('err.phpComponentLayout');
   const profile = service.profile ?? 'default';
+  const freshRuntime = installablePhpReleases.has(name);
   return {
     profile,
     running: service.status === 'running',
-    items: (Object.keys(phpComponentVersions) as PhpComponent[]).map((id) => ({
-      id,
-      version:
+    items: (Object.keys(phpComponentVersions) as PhpComponent[]).map((id) => {
+      const missing = (freshRuntime && id !== 'composer') || (name === 'PHP-8.3' && id === 'pcov');
+      const version =
         demoPhpComponents.get(`${name}/${id === 'composer' ? profile : ''}/${id}`) ??
-        phpComponentVersions[id][0],
-      present: true,
-    })),
+        (missing ? null : phpComponentVersions[id][0]);
+      return { id, version, present: version !== null };
+    }),
   };
 }
 
@@ -358,11 +359,14 @@ export async function updatePhpComponent(
   component: PhpComponent,
   profile: string,
   onProgress: (progress: PhpComponentUpdateProgress) => void,
+  install = false,
 ): Promise<string | null> {
   const key = `${name}/${component === 'composer' ? profile : ''}/${component}`;
   if (demoPhpComponents.has(key)) return null;
   onProgress({ phase: 'preparing' });
-  const { running } = await listPhpComponents(name);
+  const { running, items } = await listPhpComponents(name);
+  if (install === items.find((item) => item.id === component)?.present)
+    throw new Error('err.phpComponentChanged');
   if (component === 'composer') {
     onProgress({ phase: 'download' });
     await waitForDemoOperation(1000);
@@ -371,7 +375,7 @@ export async function updatePhpComponent(
       onProgress({ phase: 'download', ...progress, total: progress?.total ?? undefined }),
     );
   }
-  const restart = component !== 'composer' && running;
+  const restart = !install && component !== 'composer' && running;
   if (restart) {
     onProgress({ phase: 'stopping' });
     await wait(250);

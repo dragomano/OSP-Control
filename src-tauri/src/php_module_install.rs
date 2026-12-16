@@ -16,6 +16,7 @@ use std::{
 use tauri::{Manager, ipc::Channel};
 
 const INI: &str = include_str!("../resources/php-module/php.ini");
+const EXTENSIONS: &str = include_str!("../resources/php-module/extensions.ini");
 const SETTINGS: &str = include_str!("../resources/php-module/settings.ini");
 const BRANCHES: &[(&str, &str)] = &[
     ("PHP-8.6", "vs18"),
@@ -43,20 +44,17 @@ fn target_build(name: &str) -> Result<Build, CommandError> {
 
 fn template(payload: &Path) -> String {
     let extensions = payload.join("ext");
-    let mut output = String::new();
-    for line in INI.lines() {
-        if let Some((key, value)) = line.split_once('=')
-            && matches!(key.trim(), "extension" | "zend_extension")
-        {
-            let name = value.split(';').next().unwrap_or_default().trim();
-            if !extensions.join(format!("php_{name}.dll")).is_file() {
-                continue;
-            }
-        }
-        output.push_str(line);
-        output.push('\n');
-    }
-    output
+    let installed = EXTENSIONS
+        .lines()
+        .filter(|line| {
+            line.split_once('=').is_some_and(|(_, value)| {
+                let name = value.split(';').next().unwrap_or_default().trim();
+                extensions.join(format!("php_{name}.dll")).is_file()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    INI.replace("; @extensions@", &installed)
 }
 
 fn seed_composer(root: &Path, module: &Path, data: &Path) -> Result<(), CommandError> {
@@ -69,21 +67,12 @@ fn seed_composer(root: &Path, module: &Path, data: &Path) -> Result<(), CommandE
         let metadata = files::child_dir(&module, "ospanel_data").ok()?;
         let profile = files::child_dir(&metadata, "default_data").ok()?;
         let composer = files::child_dir(&profile, "composer").ok()?;
-        let phar = files::child(&composer, "composer.phar").ok()?.is_file();
-        phar.then_some(composer)
+        let phar = files::child(&composer, "composer.phar").ok()?;
+        phar.is_file().then_some(phar)
     });
     if let Some(source) = source {
-        for name in ["composer.phar", "keys.dev.pub", "keys.tags.pub"] {
-            if let Ok(file) = files::child(&source, name)
-                && file.is_file()
-            {
-                fs::copy(file, composer.join(name))?;
-            }
-        }
-        fs::write(
-            module.join("composer.bat"),
-            "@php.exe -d output_buffering=0 \"%COMPOSER_HOME%\\composer.phar\" %*\r\n",
-        )?;
+        fs::copy(source, composer.join("composer.phar"))?;
+        fs::write(module.join("composer.bat"), crate::php_components::COMPOSER_LAUNCHER)?;
     }
     Ok(())
 }
@@ -239,6 +228,7 @@ mod tests {
         let payload = stage.path.join("unpacked");
         fs::create_dir_all(payload.join("ext")).unwrap();
         fs::write(payload.join("ext/php_mbstring.dll"), "fixture").unwrap();
+        fs::write(payload.join("ext/php_shmop.dll"), "fixture").unwrap();
         fs::write(payload.join("php-cgi.exe"), "fixture").unwrap();
         stage_package(&root, &stage.path, &payload, &release()).unwrap();
         publish(&root, "PHP-8.6", &mut stage, payload).unwrap();
@@ -249,6 +239,10 @@ mod tests {
         let ini = fs::read_to_string(root.join("config/PHP-8.6/default/templates/php.ini")).unwrap();
         assert_eq!(ini, fs::read_to_string(module.join("ospanel_data/default/templates/php.ini")).unwrap());
         assert!(ini.lines().any(|line| line.starts_with("extension ") && line.contains("= mbstring")));
+        assert!(ini.contains(
+            "; extension                            = shmop                  ; Shared memory operations"
+        ));
+        assert!(!ini.lines().any(|line| line.contains("= pcov ")));
         assert!(!ini.lines().any(|line| line.starts_with("zend_extension ")));
         assert!(ini.contains("session.cookie_samesite                = \"Lax\""));
         assert!(

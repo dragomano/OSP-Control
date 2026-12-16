@@ -1,7 +1,8 @@
 //! Profile-local Composer and module-wide PHP extensions.
 use crate::{
+    backups::BackupStage,
     error::CommandError,
-    module_releases, module_updates,
+    module_releases, module_removal, module_updates,
     paths::{external_path, hidden_command, is_valid_module_name},
     php_releases::{self, Build, version},
     project_workspace::parse,
@@ -9,20 +10,23 @@ use crate::{
 };
 use reqwest::blocking::{Client, Response};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
     process::Command,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use tauri::ipc::Channel;
 
 const PECL: &str = "https://downloads.php.net/~windows/pecl/releases";
 const COMPOSER_VERSIONS: &str = "https://getcomposer.org/versions";
+pub(crate) const COMPOSER_LAUNCHER: &str =
+    "@\"%~dp0php.exe\" -d output_buffering=0 \"%COMPOSER_HOME%\\composer.phar\" %*\r\n";
 const ARCHIVE_LIMIT: u64 = 80_000_000;
 
-#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Component {
     Composer,
@@ -111,20 +115,26 @@ impl Runtime {
         Ok(Self { root, name, module, php, profile: profile.to_owned(), config })
     }
 
-    fn target(&self, component: Component) -> Result<Option<PathBuf>, CommandError> {
-        let parent = match component {
-            Component::Composer => {
-                self.root.join("data").join(&self.name).join(&self.profile).join("composer")
-            }
-            _ => self.module.join("ext"),
+    fn component_dir(&self, component: Component, create: bool) -> Result<PathBuf, CommandError> {
+        let (mut dir, parts): (_, &[&str]) = if component == Component::Composer {
+            (self.root.clone(), &["data", &self.name, &self.profile, "composer"])
+        } else {
+            (self.module.clone(), &["ext"])
         };
-        if !parent.join(component.file()).try_exists()? {
-            return Ok(None);
+        for &part in parts {
+            let path = dir.join(part);
+            if create && !module_removal::exists(&path)? {
+                fs::create_dir(&path)?;
+            }
+            dir = if module_removal::exists(&path)? { child_dir(&dir, part)? } else { path };
         }
-        let parent = parent.strip_prefix(&self.root).map_err(|_| layout_error())?;
-        let mut dir = self.root.clone();
-        for part in parent {
-            dir = child_dir(&dir, part.to_str().ok_or_else(layout_error)?)?;
+        Ok(dir)
+    }
+
+    fn target(&self, component: Component) -> Result<Option<PathBuf>, CommandError> {
+        let dir = self.component_dir(component, false)?;
+        if !module_removal::exists(&dir.join(component.file()))? {
+            return Ok(None);
         }
         let file = child(&dir, component.file())?;
         if !file.is_file() {
@@ -153,8 +163,13 @@ impl Runtime {
     }
 
     fn composer(&self, phar: &Path, home: &Path) -> Result<Command, CommandError> {
-        let ini = child(&self.module, "php.ini")?;
-        let mut command = self.php_command(phar.parent().ok_or_else(layout_error)?);
+        let dir = phar.parent().ok_or_else(layout_error)?;
+        let mut command = self.php_command(dir);
+        if module_removal::exists(&self.module.join("php.ini"))? {
+            command.arg("-c").arg(external_path(&child(&self.module, "php.ini")?));
+        } else {
+            command.arg("-n");
+        }
         for (key, _) in std::env::vars_os() {
             let name = key.to_string_lossy().to_ascii_uppercase();
             if name == "COMPOSER" || name.starts_with("COMPOSER_") {
@@ -162,8 +177,6 @@ impl Runtime {
             }
         }
         command
-            .arg("-c")
-            .arg(external_path(&ini))
             .arg(external_path(phar))
             .args(["--no-ansi", "--no-plugins", "--no-scripts", "--no-interaction"])
             .env("COMPOSER_HOME", external_path(home))
@@ -187,8 +200,8 @@ impl Runtime {
         let extension = component.extension().ok_or_else(layout_error)?;
         let mut command = self.php_command(dll.parent().ok_or_else(layout_error)?);
         if component == Component::Imagick {
-            // Use the add-on selected by the profile; do not stage the ZIP's optional runtime DLLs.
-            let mut paths = self.imagick_addon().map(|p| vec![external_path(&p)]).unwrap_or_default();
+            let mut paths = vec![external_path(dll.parent().ok_or_else(layout_error)?)];
+            paths.extend(self.imagick_addon().as_deref().map(external_path));
             if let Some(path) = std::env::var_os("PATH") {
                 paths.extend(std::env::split_paths(&path));
             }
@@ -363,12 +376,15 @@ fn extension_release(
     component: Component,
     branch: &str,
     build: &Build,
-    installed: &str,
+    installed: Option<&str>,
 ) -> Result<Option<(String, String)>, CommandError> {
     let extension = component.extension().ok_or_else(layout_error)?;
     let index = text(client, &format!("{PECL}/{extension}/"))?;
     let deadline = Instant::now() + Duration::from_secs(30);
-    for release in stable_versions(&index)?.into_iter().filter(|release| newer_version(release, installed)) {
+    for release in stable_versions(&index)?
+        .into_iter()
+        .filter(|release| installed.is_none_or(|installed| newer_version(release, installed)))
+    {
         let url = extension_archive(extension, release, branch, build);
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
@@ -394,12 +410,12 @@ fn available_release(
     runtime: &Runtime,
     client: &Client,
     component: Component,
-    installed: &str,
+    installed: Option<&str>,
 ) -> Result<Option<ComponentRelease>, CommandError> {
     let build = runtime.build()?;
     if component == Component::Composer {
         return Ok(composer_release(&text(client, COMPOSER_VERSIONS)?, &build.version)?
-            .filter(|release| newer_version(release, installed))
+            .filter(|release| installed.is_none_or(|installed| newer_version(release, installed)))
             .map(|version| ComponentRelease { version, archive_url: None }));
     }
     let branch = php_releases::branch(&runtime.name).ok_or_else(layout_error)?;
@@ -415,27 +431,10 @@ fn check_update(
     if runtime.profile != expected_profile {
         return Err(CommandError::new("err.phpComponentChanged"));
     }
-    let target = runtime.target(component)?.ok_or_else(layout_error)?;
-    let installed = runtime.installed(component, &target)?;
-    let release = available_release(runtime, &php_releases::client()?, component, &installed)?;
+    let installed =
+        runtime.target(component)?.as_deref().map(|file| runtime.installed(component, file)).transpose()?;
+    let release = available_release(runtime, &php_releases::client()?, component, installed.as_deref())?;
     Ok(release.map(|release| release.version))
-}
-
-struct Stage(PathBuf);
-
-impl Stage {
-    fn new(parent: &Path) -> Result<Self, CommandError> {
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-        let path = parent.join(format!(".osp-control-component-{}-{stamp}", std::process::id()));
-        fs::create_dir(&path)?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for Stage {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
 }
 
 fn publish(stage: &Path, candidate: &Path, target: &Path) -> Result<PathBuf, CommandError> {
@@ -503,10 +502,117 @@ fn publish_with_restart(
     Ok(())
 }
 
+fn download(
+    client: &Client,
+    url: &str,
+    path: &Path,
+    channel: &Channel<module_updates::Progress>,
+) -> Result<(), CommandError> {
+    let response = get(client, url)?;
+    let total = response.content_length().filter(|size| *size <= ARCHIVE_LIMIT);
+    let mut file = fs::File::create_new(path)?;
+    let size = crate::download_progress::copy(
+        response.take(ARCHIVE_LIMIT + 1),
+        &mut file,
+        total,
+        |received, total| {
+            module_updates::download_progress(channel, received, total);
+        },
+    )
+    .map_err(network)?;
+    if size == 0 || size > ARCHIVE_LIMIT || total.is_some_and(|expected| size != expected) {
+        return Err(CommandError::new("err.updateArchive"));
+    }
+    Ok(())
+}
+
+fn composer_checksum(body: &str) -> Result<&str, CommandError> {
+    let mut fields = body.split_ascii_whitespace();
+    let digest = fields.next().unwrap_or_default();
+    if digest.len() != 64
+        || !digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !matches!(fields.next(), None | Some("composer.phar" | "*composer.phar"))
+        || fields.next().is_some()
+    {
+        return Err(CommandError::new("err.updateChecksumMissing"));
+    }
+    Ok(digest)
+}
+
+fn composer_candidate(
+    client: &Client,
+    candidate: &Path,
+    release: &str,
+    channel: &Channel<module_updates::Progress>,
+) -> Result<(), CommandError> {
+    let url = format!("https://getcomposer.org/download/{release}/composer.phar");
+    let checksum = text(client, &format!("{url}.sha256sum"))?;
+    let expected = composer_checksum(&checksum)?;
+    download(client, &url, candidate, channel)?;
+    let mut digest = Sha256::new();
+    io::copy(&mut fs::File::open(candidate)?, &mut digest)?;
+    if !expected.eq_ignore_ascii_case(&format!("{:x}", digest.finalize())) {
+        return Err(CommandError::new("err.updateChecksum"));
+    }
+    Ok(())
+}
+
+fn imagick_library(path: &Path) -> bool {
+    let Some(name) = path.to_str() else { return false };
+    path.components().count() == 1
+        && name.ends_with(".dll")
+        && ["CORE_RL_", "IM_MOD_RL_", "FILTER_"].iter().any(|prefix| name.starts_with(prefix))
+}
+
+fn publish_install(
+    runtime: &Runtime,
+    component: Component,
+    stage: &mut BackupStage,
+    candidate: PathBuf,
+    release: &str,
+) -> Result<(), CommandError> {
+    let dir = runtime.component_dir(component, true)?;
+    let target = dir.join(component.file());
+    let mut moves = Vec::new();
+    if component == Component::Imagick {
+        for entry in fs::read_dir(candidate.parent().ok_or_else(layout_error)?)? {
+            let entry = entry?;
+            if imagick_library(Path::new(&entry.file_name())) {
+                let destination = runtime.module.join(entry.file_name());
+                if !module_removal::exists(&destination)? {
+                    moves.push((entry.path(), destination));
+                } else if !child(&runtime.module, &entry.file_name().to_string_lossy())?.is_file() {
+                    return Err(layout_error());
+                }
+            }
+        }
+    } else if component == Component::Composer {
+        let launcher = runtime.module.join("composer.bat");
+        if !module_removal::exists(&launcher)? {
+            let staged = stage.path.join("composer.bat");
+            fs::write(&staged, COMPOSER_LAUNCHER)?;
+            moves.push((staged, launcher));
+        }
+    }
+    moves.push((candidate, target.clone()));
+    module_removal::move_parts(&moves, stage, || {
+        let actual = if component == Component::Composer {
+            runtime.installed(component, &target)?
+        } else {
+            runtime.extension_version(component, &target, true)?
+        };
+        if actual != release {
+            return Err(probe_error(component));
+        }
+        Ok(())
+    })
+}
+
 fn update(
     runtime: &Runtime,
     component: Component,
     expected_profile: &str,
+    install: bool,
     channel: &Channel<module_updates::Progress>,
 ) -> Result<Option<String>, CommandError> {
     let progress = |phase| module_updates::progress(channel, phase);
@@ -515,36 +621,27 @@ fn update(
     }
     module_updates::ensure_no_recovery(&runtime.root, &runtime.name)?;
     progress("preparing");
-    let target = runtime.target(component)?.ok_or_else(layout_error)?;
-    let installed = runtime.installed(component, &target)?;
+    let target = runtime.target(component)?;
+    if install != target.is_none() {
+        return Err(CommandError::new("err.phpComponentChanged"));
+    }
+    let installed = target.as_deref().map(|file| runtime.installed(component, file)).transpose()?;
     let client = php_releases::client()?;
     let Some(ComponentRelease { version: release, archive_url }) =
-        available_release(runtime, &client, component, &installed)?
+        available_release(runtime, &client, component, installed.as_deref())?
     else {
         return Ok(None);
     };
     progress("download");
-    let stage = Stage::new(target.parent().ok_or_else(layout_error)?)?;
+    let mut stage = BackupStage::new(&runtime.module, ".osp-control-component-")?;
     let candidate = if let Some(url) = archive_url {
-        let archive = stage.0.join("download.zip");
-        let mut file = fs::File::create_new(&archive)?;
-        let response = get(&client, &url)?;
-        let total = response.content_length().filter(|size| *size <= ARCHIVE_LIMIT);
-        let size = crate::download_progress::copy(
-            response.take(ARCHIVE_LIMIT + 1),
-            &mut file,
-            total,
-            |received, total| module_updates::download_progress(channel, received, total),
-        )
-        .map_err(network)?;
-        drop(file);
-        if size == 0 || size > ARCHIVE_LIMIT {
-            return Err(CommandError::new("err.updateArchive"));
-        }
+        let archive = stage.path.join("download.zip");
+        download(&client, &url, &archive, channel)?;
         progress("preparing");
-        let extracted = stage.0.join("extracted");
-        extract_selected(&archive, &extracted, 1_000, 20_000_000, |file| {
-            file == Path::new(component.file())
+        let extracted = stage.path.join("extracted");
+        let bundled_imagick = install && component == Component::Imagick;
+        extract_selected(&archive, &extracted, 1_000, ARCHIVE_LIMIT, |file| {
+            file == Path::new(component.file()) || (bundled_imagick && imagick_library(file))
         })?;
         let candidate = child(&extracted, component.file())?;
         if runtime.extension_version(component, &candidate, true)? != release {
@@ -552,22 +649,10 @@ fn update(
         }
         candidate
     } else {
-        let candidate = stage.0.join(component.file());
-        let home = stage.0.join("home");
+        let candidate = stage.path.join(component.file());
+        let home = stage.path.join("home");
         fs::create_dir(&home)?;
-        fs::copy(&target, &candidate)?;
-        let openssl = module_releases::run(
-            runtime
-                .php_command(&stage.0)
-                .arg("-c")
-                .arg(external_path(&child(&runtime.module, "php.ini")?))
-                .args(["-r", "exit(extension_loaded('openssl') ? 0 : 1);"]),
-        );
-        if openssl.is_err() {
-            return Err(CommandError::new("err.phpComponentOpenSsl"));
-        }
-        let mut composer = runtime.composer(&candidate, &home)?;
-        module_releases::run(composer.args(["self-update", "--stable", "--no-progress", &release]))?;
+        composer_candidate(&client, &candidate, &release, channel)?;
         let output = module_releases::run(runtime.composer(&candidate, &home)?.arg("--version"))?;
         if composer_version(&String::from_utf8_lossy(&output.stdout)).as_deref() != Some(&release) {
             return Err(probe_error(component));
@@ -575,10 +660,15 @@ fn update(
         candidate
     };
     let current = Runtime::resolve(runtime.root.clone(), runtime.name.clone())?;
-    if current.profile != runtime.profile
-        || current.target(component)?.as_deref() != Some(target.as_path())
-        || current.installed(component, &target)? != installed
-    {
+    if current.profile != runtime.profile || current.target(component)? != target {
+        return Err(CommandError::new("err.phpComponentChanged"));
+    }
+    let Some(target) = target else {
+        progress("install");
+        publish_install(&current, component, &mut stage, candidate, &release)?;
+        return Ok(Some(release));
+    };
+    if Some(current.installed(component, &target)?) != installed {
         return Err(CommandError::new("err.phpComponentChanged"));
     }
     if component != Component::Composer && current.restart_needed()? {
@@ -588,7 +678,7 @@ fn update(
             return Err(layout_error());
         }
         publish_with_restart(
-            &stage.0,
+            &stage.path,
             &candidate,
             &target,
             |on| module_updates::command(&current.root, &current.name, on),
@@ -596,7 +686,7 @@ fn update(
         )?;
     } else {
         progress("install");
-        publish(&stage.0, &candidate, &target)?;
+        publish(&stage.path, &candidate, &target)?;
     }
     Ok(Some(release))
 }
@@ -645,6 +735,7 @@ pub async fn update_php_component(
     name: String,
     component: Component,
     profile: String,
+    install: Option<bool>,
     custom_path: Option<String>,
     on_progress: Channel<module_updates::Progress>,
 ) -> Result<Option<String>, CommandError> {
@@ -654,6 +745,7 @@ pub async fn update_php_component(
             &Runtime::resolve(module_updates::root(custom_path.as_deref())?, name)?,
             component,
             &profile,
+            install.unwrap_or(false),
             &on_progress,
         )
     })
@@ -692,9 +784,20 @@ mod tests {
     }
 
     #[test]
+    fn parses_only_sha256_checksums_for_the_composer_phar() {
+        let digest = "aB".repeat(32);
+        for suffix in ["\n", "  composer.phar\r\n", " *composer.phar\n"] {
+            assert_eq!(composer_checksum(&format!("{digest}{suffix}")).unwrap(), digest);
+        }
+        for invalid in [format!("{digest}  another.phar"), format!("{digest}\n{digest}"), "f".repeat(63)] {
+            assert_eq!(composer_checksum(&invalid).unwrap_err().code, "err.updateChecksumMissing");
+        }
+    }
+
+    #[test]
     fn composer_targets_the_active_profile_while_extensions_target_the_module() {
-        let fixture = Stage::new(&std::env::temp_dir()).unwrap();
-        let root = fs::canonicalize(&fixture.0).unwrap();
+        let fixture = BackupStage::new(&std::env::temp_dir(), ".php-component-test-").unwrap();
+        let root = fs::canonicalize(&fixture.path).unwrap();
         for file in [
             "modules/PHP-8.5/php.exe",
             "modules/PHP-8.5/ext/php_xdebug.dll",
@@ -709,9 +812,15 @@ mod tests {
         }
         let runtime = Runtime::resolve(root.clone(), "PHP-8.5".into()).unwrap();
         assert_eq!(runtime.profile, "custom");
-        assert_eq!(
-            runtime.target(Component::Composer).unwrap(),
-            Some(root.join("data/PHP-8.5/custom/composer/composer.phar"))
+        let target = runtime.target(Component::Composer).unwrap().unwrap();
+        assert_eq!(target, root.join("data/PHP-8.5/custom/composer/composer.phar"));
+        let home = target.parent().unwrap();
+        let command = runtime.composer(&target, home).unwrap();
+        assert_eq!(command.get_program(), external_path(&runtime.php).as_os_str());
+        assert!(
+            command
+                .get_envs()
+                .any(|(key, value)| key == "COMPOSER_HOME" && value == Some(external_path(home).as_os_str()))
         );
         assert_eq!(
             runtime.target(Component::Xdebug).unwrap(),
@@ -723,18 +832,18 @@ mod tests {
 
     #[test]
     fn replacing_a_component_keeps_the_previous_file_and_is_retryable() {
-        let fixture = Stage::new(&std::env::temp_dir()).unwrap();
-        let target = fixture.0.join("php_xdebug.dll");
-        let backup = fixture.0.join("php_xdebug.dll.osp-control.bak");
-        let stage = Stage::new(&fixture.0).unwrap();
-        let candidate = stage.0.join("candidate");
+        let fixture = BackupStage::new(&std::env::temp_dir(), ".php-component-test-").unwrap();
+        let target = fixture.path.join("php_xdebug.dll");
+        let backup = fixture.path.join("php_xdebug.dll.osp-control.bak");
+        let stage = BackupStage::new(&fixture.path, ".php-component-test-").unwrap();
+        let candidate = stage.path.join("candidate");
         fs::write(&target, b"old").unwrap();
-        assert!(publish(&stage.0, &candidate, &target).is_err());
+        assert!(publish(&stage.path, &candidate, &target).is_err());
         assert_eq!(fs::read(&target).unwrap(), b"old");
         let releases: [(&[u8], &[u8]); 2] = [(b"new", b"old"), (b"next", b"new")];
         for (next, previous) in releases {
             fs::write(&candidate, next).unwrap();
-            publish(&stage.0, &candidate, &target).unwrap();
+            publish(&stage.path, &candidate, &target).unwrap();
             assert_eq!(fs::read(&target).unwrap(), next);
             assert_eq!(fs::read(&backup).unwrap(), previous);
         }
@@ -743,14 +852,14 @@ mod tests {
     #[test]
     fn replaces_the_dll_between_stop_and_start_and_recovers_from_a_failed_start() {
         for fail_start in [false, true] {
-            let fixture = Stage::new(&std::env::temp_dir()).unwrap();
-            let target = fixture.0.join("php_xdebug.dll");
-            let candidate = fixture.0.join("candidate");
+            let fixture = BackupStage::new(&std::env::temp_dir(), ".php-component-test-").unwrap();
+            let target = fixture.path.join("php_xdebug.dll");
+            let candidate = fixture.path.join("candidate");
             fs::write(&target, b"old").unwrap();
             fs::write(&candidate, b"new").unwrap();
             let mut calls = Vec::new();
             let result = publish_with_restart(
-                &fixture.0,
+                &fixture.path,
                 &candidate,
                 &target,
                 |running| {
@@ -771,20 +880,20 @@ mod tests {
                 assert_eq!(fs::read(&target).unwrap(), b"new");
             }
             assert_eq!(calls, expected);
-            assert_eq!(fs::read(fixture.0.join("php_xdebug.dll.osp-control.bak")).unwrap(), b"old");
+            assert_eq!(fs::read(fixture.path.join("php_xdebug.dll.osp-control.bak")).unwrap(), b"old");
         }
     }
 
     #[test]
     fn tries_to_restore_running_state_when_the_module_cannot_be_stopped() {
-        let fixture = Stage::new(&std::env::temp_dir()).unwrap();
-        let target = fixture.0.join("php_xdebug.dll");
-        let candidate = fixture.0.join("candidate");
+        let fixture = BackupStage::new(&std::env::temp_dir(), ".php-component-test-").unwrap();
+        let target = fixture.path.join("php_xdebug.dll");
+        let candidate = fixture.path.join("candidate");
         fs::write(&target, b"old").unwrap();
         fs::write(&candidate, b"new").unwrap();
         let mut calls = Vec::new();
         let error = publish_with_restart(
-            &fixture.0,
+            &fixture.path,
             &candidate,
             &target,
             |running| {
@@ -799,7 +908,78 @@ mod tests {
         assert_eq!(error.params["cause"], "err.updateProbe");
         assert_eq!(error.params["rollbackCause"], "err.updateState");
         assert_eq!(fs::read(&target).unwrap(), b"old");
-        assert!(!fixture.0.join("php_xdebug.dll.osp-control.bak").exists());
+        assert!(!fixture.path.join("php_xdebug.dll.osp-control.bak").exists());
+    }
+
+    #[test]
+    #[ignore = "Requires a path list of official Windows PHP NTS ZIPs and network access"]
+    fn installs_all_components_into_fresh_php_modules() {
+        let archives = std::env::var_os("OSP_COMPONENT_PHP_ARCHIVES").unwrap();
+        for archive in std::env::split_paths(&archives) {
+            verify_component_installation(&archive);
+        }
+    }
+
+    fn verify_component_installation(archive: &Path) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        let unpacked = root.join("unpacked");
+        crate::update_files::extract(archive, &unpacked).unwrap();
+        let build = php_releases::identify(&unpacked).unwrap();
+        let (major, minor, ..) = php_releases::package_version(&build.version).unwrap();
+        let name = format!("PHP-{major}.{minor}");
+        let module = root.join("modules").join(&name);
+        let profile = root.join("config").join(&name);
+        fs::create_dir(root.join("modules")).unwrap();
+        fs::rename(unpacked, &module).unwrap();
+        fs::create_dir_all(profile.join("custom/templates")).unwrap();
+        fs::write(profile.join("module.ini"), "[main]\nprofile=custom\n").unwrap();
+        let template = profile.join("custom/templates/php.ini");
+        fs::write(&template, "[PHP]\n; extension=imagick\n").unwrap();
+        let data = root.join("data").join(&name);
+        let default_phar = data.join("default/composer/composer.phar");
+        fs::create_dir_all(default_phar.parent().unwrap()).unwrap();
+        fs::write(&default_phar, "another profile's Composer").unwrap();
+        let runtime = Runtime::resolve(root.clone(), name.clone()).unwrap();
+
+        for component in Component::ALL {
+            assert!(runtime.target(component).unwrap().is_none());
+            let available = check_update(&runtime, component, &runtime.profile)
+                .unwrap_or_else(|error| panic!("{name} {component:?}: {error:?}"))
+                .unwrap_or_else(|| panic!("{name} {component:?}: no compatible build"));
+            let installed = update(&runtime, component, &runtime.profile, true, &Channel::new(|_| Ok(())))
+                .unwrap_or_else(|error| panic!("{name} {component:?}: {error:?}"))
+                .unwrap();
+            assert_eq!(available, installed);
+            let target = runtime.target(component).unwrap().unwrap();
+            assert_eq!(runtime.installed(component, &target).unwrap(), installed);
+            assert!(check_update(&runtime, component, &runtime.profile).unwrap().is_none());
+            assert_eq!(
+                update(&runtime, component, &runtime.profile, true, &Channel::new(|_| Ok(())))
+                    .unwrap_err()
+                    .code,
+                "err.phpComponentChanged"
+            );
+            eprintln!("{name} {component:?} {installed}");
+        }
+        let home = data.join("custom/composer");
+        let target = runtime.target(Component::Composer).unwrap().unwrap();
+        assert_eq!(target, home.join("composer.phar"));
+        assert_eq!(fs::read_to_string(default_phar).unwrap(), "another profile's Composer");
+        let output = module_releases::run(
+            hidden_command(external_path(&module.join("composer.bat")))
+                .current_dir(external_path(&root))
+                .env("COMPOSER_HOME", external_path(&home))
+                .env("PATH", external_path(&root))
+                .arg("--version"),
+        )
+        .unwrap();
+        assert_eq!(
+            composer_version(&String::from_utf8_lossy(&output.stdout)).unwrap(),
+            runtime.installed(Component::Composer, &target).unwrap()
+        );
+        assert!(module.join("CORE_RL_MagickCore_.dll").is_file());
+        assert_eq!(fs::read_to_string(template).unwrap(), "[PHP]\n; extension=imagick\n");
     }
 
     #[test]
@@ -820,7 +1000,7 @@ mod tests {
             let before = runtime.installed(component, &target).unwrap();
             let original = fs::read(&target).unwrap();
             let available = check_update(runtime, component, &runtime.profile).unwrap();
-            let after = update(runtime, component, &runtime.profile, &Channel::new(|_| Ok(())))
+            let after = update(runtime, component, &runtime.profile, false, &Channel::new(|_| Ok(())))
                 .unwrap()
                 .expect("Fixture must start with an older release");
             assert!(newer_version(&after, &before));

@@ -551,6 +551,7 @@ export async function updatePhpComponent(
   component: PhpComponent,
   profile: string,
   onProgress: (progress: PhpComponentUpdateProgress) => void,
+  install = false,
 ): Promise<string | null> {
   const { Channel } = await import('@tauri-apps/api/core');
   const channel = new Channel<PhpComponentUpdateProgress>();
@@ -559,6 +560,7 @@ export async function updatePhpComponent(
     name,
     component,
     profile,
+    install,
     ...customPathArgs(),
     onProgress: channel,
   });

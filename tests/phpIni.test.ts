@@ -78,7 +78,10 @@ describe('PHP profile templates', () => {
         .replace('extension = php_curl', '; extension = php_curl')
         .replace("extension = 'C:", "; extension = 'C:")
         .replace('; zend_extension', 'zend_extension')
-        .replace('extension = gone', '; extension = gone\nextension = redis'),
+        .replace(
+          'extension = gone',
+          '; extension = gone\nextension = redis  ; Redis in-memory data structure store',
+        ),
     );
     expect(readPhpIni(result, 'PHP-8.3').values).toMatchObject({
       'ext.curl': 'Off',
@@ -94,7 +97,61 @@ describe('PHP profile templates', () => {
     expect(ini.scanned).toBe(true);
     expect(ini.extensions.map((ext) => ext.name)).toEqual(['xdebug']);
     expect(writePhpIni(ini, { 'ext.xdebug': 'On', memory_limit: '-1' })).toBe(
-      source.replace('[PATH', 'zend_extension = xdebug\r\nmemory_limit = -1\r\n[PATH'),
+      source.replace(
+        '[PATH',
+        'zend_extension = xdebug  ; Debugging and profiling extension\r\nmemory_limit = -1\r\n[PATH',
+      ),
+    );
+  });
+
+  it('describes known PHP 8.6 extensions while preserving profile comments', () => {
+    const source = 'extension = pcov\n; extension = snmp\n; extension = tidy ; Profile description\n';
+    const ini = readPhpIni(source, 'PHP-8.6', [
+      'pcov',
+      'shmop',
+      'snmp',
+      'sysvshm',
+      'tidy',
+      'zend_test',
+      'custom_dll',
+    ]);
+    expect(Object.fromEntries(ini.extensions.map(({ name, description }) => [name, description]))).toEqual({
+      custom_dll: '',
+      pcov: 'Code coverage collection driver',
+      shmop: 'Shared memory operations',
+      snmp: 'Simple Network Management Protocol',
+      sysvshm: 'System V shared memory functions',
+      tidy: 'Profile description',
+      zend_test: 'Zend Engine testing extension',
+    });
+    expect(writePhpIni(ini, {})).toBe(source);
+  });
+
+  it('keeps the equals column on toggled directives and uses it for newly enabled DLLs', () => {
+    const aligned = (key: string, value: string) => `${key.padEnd(39)}= ${value}`;
+    const source = [
+      '[PHP]',
+      aligned('extension', 'mbstring ; existing comment'),
+      aligned('; zend_extension', 'xdebug ; debugger'),
+      'extension = pcov',
+      '[HOST=site.example.test]',
+      'extension = custom',
+      '',
+    ].join('\r\n');
+    const ini = readPhpIni(source, 'PHP-8.6', ['imagick', 'mbstring', 'pcov', 'xdebug']);
+    expect(
+      writePhpIni(ini, { 'ext.mbstring': 'Off', 'ext.xdebug': 'On', 'ext.pcov': 'Off', 'ext.imagick': 'On' }),
+    ).toBe(
+      [
+        '[PHP]',
+        aligned('; extension', 'mbstring ; existing comment'),
+        aligned('zend_extension', 'xdebug ; debugger'),
+        aligned('; extension', 'pcov'),
+        aligned('extension', 'imagick  ; ImageMagick image processing library'),
+        '[HOST=site.example.test]',
+        'extension = custom',
+        '',
+      ].join('\r\n'),
     );
   });
 

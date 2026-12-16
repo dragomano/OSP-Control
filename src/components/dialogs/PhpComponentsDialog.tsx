@@ -38,7 +38,9 @@ export function PhpComponentsDialog({
   const [checks, setChecks] = useState<Partial<Record<PhpComponent, UpdateCheck>>>({});
   const [updating, setUpdating] = useState<PhpComponent | null>(null);
   const [progress, setProgress] = useState<PhpComponentUpdateProgress>({ phase: 'preparing' });
-  const [result, setResult] = useState<{ id: PhpComponent; version: string | null } | null>(null);
+  const [result, setResult] = useState<{ id: PhpComponent; version: string | null; install: boolean } | null>(
+    null,
+  );
   const [updateError, setUpdateError] = useState<unknown>(null);
 
   useEffect(() => {
@@ -63,8 +65,8 @@ export function PhpComponentsDialog({
     try {
       const components = await listPhpComponents(name);
       setData(components);
-      for (const { id, version } of components.items) {
-        if (version) void check(id, components.profile);
+      for (const { id, version, present } of components.items) {
+        if (version || !present) void check(id, components.profile);
       }
     } catch (error) {
       setLoadError(error);
@@ -75,7 +77,7 @@ export function PhpComponentsDialog({
     void load();
   }, [load]);
 
-  const update = async (id: PhpComponent) => {
+  const update = async (id: PhpComponent, install: boolean) => {
     const checked = checks[id];
     if (updating || !data || checked?.status !== 'done' || !checked.available) return;
     setUpdating(id);
@@ -83,11 +85,14 @@ export function PhpComponentsDialog({
     setResult(null);
     setUpdateError(null);
     try {
-      const version = await updatePhpComponent(name, id, data.profile, setProgress);
-      setResult({ id, version });
+      const version = await updatePhpComponent(name, id, data.profile, setProgress, install);
+      setResult({ id, version, install });
       setChecks((previous) => ({ ...previous, [id]: { status: 'done', available: null } }));
       if (version) {
-        setData({ ...data, items: data.items.map((item) => (item.id === id ? { ...item, version } : item)) });
+        setData({
+          ...data,
+          items: data.items.map((item) => (item.id === id ? { ...item, version, present: true } : item)),
+        });
       } else {
         await load();
       }
@@ -143,8 +148,9 @@ export function PhpComponentsDialog({
               const failed = checked?.status === 'failed';
               let status = t('updates.checking');
               if (failed) status = t('phpComponents.checkFailed');
-              else if (available) status = t('updates.available', { version: available });
-              else if (checked) status = t('updates.current');
+              else if (available)
+                status = t(present ? 'updates.available' : 'phpComponents.available', { version: available });
+              else if (checked) status = t(present ? 'updates.current' : 'phpComponents.noBuild');
               return (
                 <li key={id} className="php-components-row">
                   <div>
@@ -157,7 +163,7 @@ export function PhpComponentsDialog({
                   </div>
                   <div className="php-components-version">
                     <span>{version ?? t(present ? 'common.unknown' : 'phpComponents.missing')}</span>
-                    {version && (
+                    {(version || !present) && (
                       <span
                         className="php-components-detail"
                         title={failed ? errorText(t, checked.error, 'phpComponents.checkFailed') : undefined}
@@ -180,12 +186,20 @@ export function PhpComponentsDialog({
                       type="button"
                       className="primary-button"
                       variant="primary"
-                      aria-label={t('phpComponents.updateAria', { name: names[id] })}
+                      aria-label={t(present ? 'phpComponents.updateAria' : 'phpComponents.installAria', {
+                        name: names[id],
+                      })}
                       disabled={Boolean(updating) || !available}
-                      onClick={() => void update(id)}
+                      onClick={() => void update(id, !present)}
                     >
                       {updating === id && <LoaderCircle size={14} className="spin" aria-hidden="true" />}
-                      {t(updating === id ? 'phpComponents.updating' : 'updates.install')}
+                      {t(
+                        present
+                          ? updating === id
+                            ? 'phpComponents.updating'
+                            : 'updates.install'
+                          : 'services.phpInstall',
+                      )}
                     </Button>
                   )}
                 </li>
@@ -197,7 +211,11 @@ export function PhpComponentsDialog({
         {updating && (
           <OperationProgress
             label={t(
-              progress.phase === 'starting' ? 'phpComponents.starting' : `updates.phase.${progress.phase}`,
+              progress.phase === 'starting'
+                ? 'phpComponents.starting'
+                : progress.phase === 'install' && !data?.items.find(({ id }) => id === updating)?.present
+                  ? 'phpComponents.installing'
+                  : `updates.phase.${progress.phase}`,
             )}
             received={progress.received}
             total={progress.total}
@@ -207,12 +225,26 @@ export function PhpComponentsDialog({
           <ErrorNotice>{errorText(t, updateError, 'err.phpComponentProbe')}</ErrorNotice>
         )}
         {result && (
-          <Notice role="status" className={result.version ? 'php-components-updated' : undefined}>
-            {t(result.version ? 'phpComponents.updated' : 'phpComponents.noUpdate', {
-              name: names[result.id],
-              version: result.version ?? '',
-            })}
-          </Notice>
+          <div className="php-components-feedback">
+            <Notice role="status" className={result.version ? 'php-components-updated' : undefined}>
+              {t(
+                result.version
+                  ? result.install
+                    ? 'phpComponents.installed'
+                    : 'phpComponents.updated'
+                  : result.install
+                    ? 'phpComponents.noBuild'
+                    : 'phpComponents.noUpdate',
+                {
+                  name: names[result.id],
+                  version: result.version ?? '',
+                },
+              )}
+            </Notice>
+            {result.install && result.version && result.id !== 'composer' && (
+              <p className="modal-hint">{t('phpComponents.enableHint')}</p>
+            )}
+          </div>
         )}
       </div>
     </dialog>

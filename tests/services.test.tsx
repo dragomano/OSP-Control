@@ -287,7 +287,13 @@ describe('PHP component updates', () => {
     expect(composer).toHaveClass('primary-button', 'btn-primary');
     fireEvent.click(composer);
     await screen.findByText('Composer updated to 2.9.5.');
-    expect(updatePhpComponent).toHaveBeenCalledWith('PHP-8.5', 'composer', 'default', expect.any(Function));
+    expect(updatePhpComponent).toHaveBeenCalledWith(
+      'PHP-8.5',
+      'composer',
+      'default',
+      expect.any(Function),
+      false,
+    );
     expect(composer).toBeDisabled();
   });
 
@@ -313,7 +319,13 @@ describe('PHP component updates', () => {
     expect(button).toBeEnabled();
     fireEvent.click(button);
     await screen.findByText(t('phpComponents.updated', { name, version: available }));
-    expect(updatePhpComponent).toHaveBeenLastCalledWith('PHP-8.3', id, 'default', expect.any(Function));
+    expect(updatePhpComponent).toHaveBeenLastCalledWith(
+      'PHP-8.3',
+      id,
+      'default',
+      expect.any(Function),
+      false,
+    );
     expect(button).toBeDisabled();
   });
 
@@ -351,4 +363,42 @@ describe('PHP component updates', () => {
     expect(onUpdateFinished).toHaveBeenCalledOnce();
     expect(button).toBeDisabled();
   });
+
+  it.each(['PHP-7.4', 'PHP-8.3', 'PHP-8.6'])(
+    'installs missing components with compatible builds on %s',
+    async (module) => {
+      vi.mocked(listPhpComponents).mockResolvedValueOnce({
+        profile: 'default',
+        running: false,
+        items: [
+          { id: 'apcu', version: null, present: false },
+          { id: 'xdebug', version: null, present: false },
+        ],
+      });
+      vi.mocked(checkPhpComponentUpdate).mockImplementation(async (_, id) =>
+        id === 'apcu' ? '5.1.28' : null,
+      );
+      vi.mocked(updatePhpComponent).mockResolvedValueOnce('5.1.28');
+      render(
+        <I18nContext.Provider value={{ lang: 'en', t, plural: (key) => key }}>
+          <PhpComponentsDialog name={module} onClose={vi.fn()} />
+        </I18nContext.Provider>,
+      );
+
+      await screen.findByText(t('phpComponents.available', { version: '5.1.28' }));
+      expect(screen.getByRole('button', { name: 'Install Xdebug' })).toBeDisabled();
+      expect(screen.getByText(t('phpComponents.noBuild'))).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Install APCu' }));
+      await screen.findByText(t('phpComponents.installed', { name: 'APCu', version: '5.1.28' }));
+      expect(updatePhpComponent).toHaveBeenLastCalledWith(
+        module,
+        'apcu',
+        'default',
+        expect.any(Function),
+        true,
+      );
+      expect(screen.getByRole('button', { name: 'Update APCu' })).toBeDisabled();
+      expect(screen.getByText(t('phpComponents.enableHint'))).toBeVisible();
+    },
+  );
 });
