@@ -10,7 +10,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    backups::{BackupKind, BackupStage, parse_backup_id, publish_backup, zip_add_dir, zip_error},
+    backups::{
+        BackupKind, BackupStage, open_zip, parse_backup_id, publish_backup, verify_zip, zip_add_dir,
+        zip_error,
+    },
     error::CommandError,
     module_updates, panel_api,
     paths::{external_path, is_valid_module_name, unix_now},
@@ -213,6 +216,7 @@ fn restore(root: &Path, id: &str) -> Result<(), CommandError> {
         return Err(CommandError::new("err.moduleRestoreConflict")
             .with("path", external_path(&installed).to_string_lossy()));
     }
+    verify_zip(&mut open_zip(&archive)?, &name, None)?;
     let mut stage = BackupStage::new(&backups, STAGE_PREFIX)?;
     let unpacked = stage.path.join("unpacked");
     files::extract_selected(&archive, &unpacked, usize::MAX, u64::MAX, |path| path.starts_with(&name))?;
@@ -367,7 +371,7 @@ mod tests {
         assert!(!root.join("modules/Example").exists());
         let archive = root.join("backups").join(format!("{id}.zip"));
         fs::write(&archive, b"not a zip").unwrap();
-        assert_eq!(restore(root, id).unwrap_err().code, "err.updateArchive");
+        assert_eq!(restore(root, id).unwrap_err().code, "err.backupDamaged");
         fs::remove_file(&archive).unwrap();
         assert!(latest_archives(root).is_empty());
         assert_eq!(restore(root, id).unwrap_err().code, "err.backupNotFound");

@@ -230,7 +230,7 @@ export function Backups({
   // The timestamp shown in the list and in the restore/delete confirmations.
   const formatWhen = (item: BackupEntry) => new Date(item.createdAt * 1000).toLocaleString(localeTag(lang));
   const restoreFromBackup = async (item: BackupEntry) => {
-    if (disabled || restoringRef.current) return;
+    if (disabled || item.damaged || restoringRef.current) return;
     const date = formatWhen(item);
     const subject = item.subject ?? '';
     const plans: Record<BackupKind, RestorePlan> = {
@@ -309,7 +309,10 @@ export function Backups({
       // Keep a partial restore visible even when routine notifications are disabled.
       if (interrupted && historyRef.current) setImportWarning(error);
       else notify(errorText(t, error, 'settings.backupsFailed'));
-      if (item.kind === 'menu' || interrupted) await refreshBackups();
+      const damaged =
+        error instanceof Error &&
+        (error.message === 'err.backupDamaged' || error.message === 'err.dbProfileArchive');
+      if (item.kind === 'menu' || interrupted || damaged) await refreshBackups();
     } finally {
       restoringRef.current = false;
       setBusy(false);
@@ -574,11 +577,15 @@ export function Backups({
                 <div className="backup-details">
                   <b>{formatWhen(item)}</b>
                   <span className="backup-kind">{backupKindLabel(item)}</span>
-                  <span>
-                    {plural('settings.backupsFiles', item.files, {
-                      size: formatBackupSize(item.sizeBytes),
-                    })}
-                  </span>
+                  {item.damaged ? (
+                    <span className="backup-damaged">{t('err.backupDamaged')}</span>
+                  ) : (
+                    <span>
+                      {plural('settings.backupsFiles', item.files, {
+                        size: formatBackupSize(item.sizeBytes),
+                      })}
+                    </span>
+                  )}
                 </div>
                 <Actions className="row-actions">
                   <Button
@@ -586,6 +593,7 @@ export function Backups({
                     className="secondary-button accent-border-button backup-restore"
                     disabled={
                       disabled ||
+                      item.damaged ||
                       (item.kind === 'module' &&
                         services.some(({ name }) => name.toLowerCase() === item.subject?.toLowerCase()))
                     }

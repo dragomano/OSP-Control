@@ -405,6 +405,7 @@
   "err.appUpdateNetwork": "Не ўдалося звязацца з серверам рэлізаў: {detail}",
   "err.appUpdateStaging": "Не ўдалося стварыць .osp-control-update побач з выканальным файлам. Праверце правы запісу або аднавіце перапыненае абнаўленне.",
   "err.autostartWriteFailed": "Не ўдалося запісаць параметр аўтазапуску",
+  "err.backupDamaged": "Рэзервовая копія пашкоджаная або няпоўная.",
   "err.backupNoConfig": "У копіі няма каталога config",
   "err.backupNotFound": "Рэзервовая копія не знойдзена: {id}",
   "err.composerUpdateBusy": "У гэтым праекце ўжо выконваецца абнаўленне Composer.",

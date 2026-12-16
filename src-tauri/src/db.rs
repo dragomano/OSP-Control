@@ -1,11 +1,14 @@
 //! SQL dumps and routing for database profile archives in backups/.
 
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use crate::backups::{BackupEntry, BackupKind, backup_target, backups_at, parse_backup_id, publish_backup};
+use crate::backups::{
+    BackupEntry, BackupKind, backup_target, backups_at, damaged_backup, parse_backup_id, publish_backup,
+};
 use crate::error::{CommandError, command_failed, spawn_failed};
 use crate::panel_api::{api_json, dat_field, dat_string_value, profile_port};
 use crate::paths::{external_path, hidden_command, is_valid_module_name, resolve_installation, unix_now};
@@ -18,6 +21,7 @@ pub(crate) use endpoint::configured_endpoint;
 // --- Logical database dumps (MySQL/MariaDB/PostgreSQL) ---
 
 // Engines we can dump (see KNOWN_MODULES).
+#[derive(Clone, Copy)]
 enum DbEngine {
     Mysql,
     Postgres,
@@ -151,6 +155,9 @@ fn make_db_dump(
                 "--triggers",
                 "--events",
                 "--all-databases",
+                "--skip-compact",
+                "--comments",
+                "--dump-date",
             ]);
         }
         DbEngine::Postgres => {
@@ -174,6 +181,50 @@ fn make_db_dump(
     })
 }
 
+fn verify_sql_dump(file: &mut fs::File, engine: DbEngine) -> Result<u64, CommandError> {
+    // The native completion comment allows us to detect truncation without reading or importing the databases.
+    let size = file.metadata()?.len();
+    let mut tail = [0; 1024];
+    let tail_len = size.min(tail.len() as u64) as usize;
+    let tail = &mut tail[..tail_len];
+    file.seek(SeekFrom::Start(size - tail.len() as u64))?;
+    file.read_exact(tail)?;
+    let mut lines =
+        tail.rsplit(|byte| *byte == b'\n').map(|line| line.trim_ascii_end()).filter(|line| !line.is_empty());
+    let last = lines.next().unwrap_or_default();
+    let complete = tail.ends_with(b"\n")
+        && match engine {
+            DbEngine::Mysql => {
+                last == b"-- Dump completed"
+                    || last.strip_prefix(b"-- Dump completed on ").is_some_and(|date| !date.is_empty())
+            }
+            DbEngine::Postgres => {
+                last == b"--" && lines.next() == Some(b"-- PostgreSQL database cluster dump complete")
+            }
+        };
+    if !complete {
+        return Err(damaged_backup());
+    }
+    file.rewind()?;
+    file.read_exact(tail)?;
+    let has_header = tail.split(|byte| *byte == b'\n').any(|line| match engine {
+        DbEngine::Mysql => line.starts_with(b"-- MySQL dump ") || line.starts_with(b"-- MariaDB dump "),
+        DbEngine::Postgres => line.trim_ascii_end() == b"-- PostgreSQL database cluster dump",
+    });
+    if !has_header {
+        return Err(damaged_backup());
+    }
+    file.rewind()?;
+    Ok(size)
+}
+
+pub(crate) fn open_sql_dump(path: &Path, module: &str) -> Result<fs::File, CommandError> {
+    let engine = db_engine(module).ok_or_else(damaged_backup)?;
+    let mut file = fs::File::open(path).map_err(|_| damaged_backup())?;
+    verify_sql_dump(&mut file, engine).map_err(|_| damaged_backup())?;
+    Ok(file)
+}
+
 fn save_sql_dump(
     backups: &Path,
     module: &str,
@@ -183,7 +234,11 @@ fn save_sql_dump(
 ) -> Result<BackupEntry, CommandError> {
     let (file, temporary) = tempfile::NamedTempFile::new_in(backups)?.into_parts();
     write(file)?;
-    let size_bytes = fs::metadata(&temporary)?.len();
+    let mut file = fs::OpenOptions::new().read(true).write(true).open(&temporary)?;
+    file.sync_all()?;
+    let engine = db_engine(module).ok_or_else(damaged_backup)?;
+    let size_bytes = verify_sql_dump(&mut file, engine)?;
+    drop(file);
     let suffix = if automatic { "-auto-db" } else { "-db" };
     let id = publish_backup(backups, temporary, created_at, &format!("{suffix}-{module}"), "sql")?;
     Ok(BackupEntry {
@@ -194,6 +249,7 @@ fn save_sql_dump(
         kind: BackupKind::Db(module.into()).as_str().into(),
         subject: Some(module.into()),
         profile: None,
+        damaged: false,
     })
 }
 
@@ -250,11 +306,12 @@ pub(crate) fn restore_backup(id: String, custom_path: Option<String>) -> Result<
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
     let backups = backups_at(&root)?;
     let dump = backup_target(backups.join(format!("{id}.sql")), &backups, &id)?;
+    let input = open_sql_dump(&dump, &module)?;
     restore_checked(
         &module,
         || running_target(&root, &module),
         |address| make_db_dump(&root, &backups, &module, true, address).map(|backup| backup.id),
-        |address, safety_id| import_sql(&root, &module, engine, &dump, address, safety_id),
+        |address, safety_id| import_sql(&root, &module, engine, input, address, safety_id),
     )
 }
 
@@ -277,16 +334,16 @@ fn import_sql(
     root: &Path,
     module: &str,
     engine: DbEngine,
-    dump: &Path,
+    mut input: fs::File,
     address: SocketAddr,
     safety_id: &str,
 ) -> Result<(), CommandError> {
+    verify_sql_dump(&mut input, engine).map_err(|_| damaged_backup())?;
     let tool = match engine {
         DbEngine::Mysql => "mysql.exe",
         DbEngine::Postgres => "psql.exe",
     };
     let mut command = sql_command(root, module, tool, address)?;
-    let input = fs::File::open(dump)?;
     if matches!(engine, DbEngine::Postgres) {
         return postgres::restore(command, input, safety_id);
     }
@@ -384,12 +441,19 @@ mod tests {
                     Ok(())
                 })
             };
-            let first = dump(b"SELECT 1;", false).unwrap();
-            let second = dump(b"SELECT 2;", false).unwrap();
+            let sql = |value| {
+                format!(
+                    "-- PostgreSQL database cluster dump\n\nSELECT {value};\n\n--\n-- PostgreSQL database cluster dump complete\n--\n\n"
+                )
+            };
+            let first_sql = sql(1);
+            let second_sql = sql(2);
+            let first = dump(first_sql.as_bytes(), false).unwrap();
+            let second = dump(second_sql.as_bytes(), false).unwrap();
             assert_ne!(first.id, second.id);
             assert_eq!(first.created_at, second.created_at);
             assert_eq!(dump(b"partial", true).unwrap_err().code, "err.dumpFailed");
-            for (entry, content) in [(&first, "SELECT 1;"), (&second, "SELECT 2;")] {
+            for (entry, content) in [(&first, first_sql), (&second, second_sql)] {
                 let (_, auto, kind) = parse_backup_id(&entry.id).unwrap();
                 assert_eq!(auto, automatic);
                 assert_eq!(kind, BackupKind::Db("PostgreSQL-17".into()));
@@ -400,6 +464,56 @@ mod tests {
             assert_eq!(crate::backups::list_backups(custom.clone()).unwrap()[0].id, first.id);
             crate::backups::delete_backup(first.id, custom.clone()).unwrap();
             assert_eq!(fs::read_dir(&backups).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn incomplete_sql_dumps_are_neither_published_nor_restorable() {
+        use std::io::Write;
+
+        let root = tempfile::tempdir().unwrap();
+        crate::paths::write_test_cli(root.path());
+        let custom = Some(root.path().to_string_lossy().into_owned());
+        let backups = crate::backups::backups_root(custom.as_deref()).unwrap();
+        let cases = [
+            (
+                "PostgreSQL-17",
+                "--\r\n-- PostgreSQL database cluster dump\r\n--\r\n",
+                "--\r\n-- PostgreSQL database cluster dump complete\r\n--\r\n",
+            ),
+            ("MySQL-8.4", "-- MySQL dump 10.13\n--\n", "-- Dump completed on 2026-01-01  1:02:03\n"),
+            (
+                "MariaDB-11.4",
+                "/*M!999999\\- enable the sandbox mode */ \n-- MariaDB dump 10.19\n--\n",
+                "-- Dump completed\n",
+            ),
+        ];
+        for (module, header, footer) in cases {
+            let body = "SELECT 1;\n".repeat(200);
+            let valid = format!("{header}{body}{footer}");
+            let truncated = format!("{header}{body}");
+            let save = |sql: &str| {
+                save_sql_dump(&backups, module, false, 1700000000, |mut file| {
+                    file.write_all(sql.as_bytes())?;
+                    Ok(())
+                })
+            };
+            let published = save(&valid).unwrap();
+            for damaged in ["", footer, &truncated, &valid[..valid.len() - 2]] {
+                assert_eq!(save(damaged).unwrap_err().code, "err.backupDamaged");
+            }
+            assert_eq!(fs::read_dir(&backups).unwrap().count(), 1);
+            assert_eq!(crate::backups::list_backups(custom.clone()).unwrap()[0].files, 1);
+
+            let path = backups.join(format!("{}.sql", published.id));
+            fs::write(&path, truncated).unwrap();
+            let listed = crate::backups::list_backups(custom.clone()).unwrap();
+            assert!(listed[0].damaged);
+            assert_eq!(listed[0].files, 0);
+            let error = restore_backup(published.id.clone(), custom.clone()).unwrap_err();
+            assert_eq!(error.code, "err.backupDamaged");
+            assert_eq!(fs::read_dir(&backups).unwrap().count(), 1);
+            crate::backups::delete_backup(published.id, custom.clone()).unwrap();
         }
     }
 

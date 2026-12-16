@@ -403,6 +403,7 @@
   "err.appUpdateNetwork": "Unable to contact the application release server: {detail}",
   "err.appUpdateStaging": "Unable to create .osp-control-update beside the executable. Check write permissions or recover the interrupted update first.",
   "err.autostartWriteFailed": "Failed to write the autostart registry entry",
+  "err.backupDamaged": "The backup is damaged or incomplete.",
   "err.backupNoConfig": "The backup has no config folder",
   "err.backupNotFound": "Backup not found: {id}",
   "err.composerUpdateBusy": "Another Composer update is already running for this project.",

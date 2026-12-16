@@ -1,6 +1,9 @@
 //! Offline ZIP backups of the active MongoDB or PocketBase profile.
 use crate::{
-    backups::{BackupEntry, BackupStage, backup_target, backups_at, publish_backup, zip_add_dir, zip_error},
+    backups::{
+        BackupEntry, BackupStage, backup_target, backups_at, open_zip, publish_backup, verify_zip,
+        zip_add_dir, zip_error,
+    },
     database_update as database,
     error::CommandError,
     module_releases::{self as releases, Kind},
@@ -38,8 +41,7 @@ fn invalid_archive() -> CommandError {
     CommandError::new("err.dbProfileArchive")
 }
 
-fn read_metadata(path: &Path, module: &str) -> Result<Metadata, CommandError> {
-    let mut zip = zip::ZipArchive::new(fs::File::open(path)?).map_err(|_| invalid_archive())?;
+fn read_metadata(zip: &mut zip::ZipArchive<fs::File>, module: &str) -> Result<Metadata, CommandError> {
     let mut entry = zip.by_name(METADATA).map_err(|_| invalid_archive())?;
     if !entry.is_file() || entry.size() > MAX_METADATA {
         return Err(invalid_archive());
@@ -53,8 +55,19 @@ fn read_metadata(path: &Path, module: &str) -> Result<Metadata, CommandError> {
     Ok(result)
 }
 
-pub(crate) fn archive_profile(path: &Path, module: &str) -> Option<String> {
-    read_metadata(path, module).ok().map(|metadata| metadata.profile)
+fn inspect_archive(path: &Path, module: &str) -> Result<(u64, Metadata), CommandError> {
+    let mut zip = open_zip(path).map_err(|_| invalid_archive())?;
+    let metadata = read_metadata(&mut zip, module)?;
+    let count = verify_zip(&mut zip, DATA, Some(METADATA))?;
+    if count == 0 {
+        return Err(invalid_archive());
+    }
+    Ok((count, metadata))
+}
+
+pub(crate) fn verify_archive(path: &Path, module: &str) -> Result<(u64, String), CommandError> {
+    let (count, metadata) = inspect_archive(path, module)?;
+    Ok((count, metadata.profile))
 }
 
 const STAGE_PREFIX: &str = ".db-profile-";
@@ -176,6 +189,10 @@ impl<'a> Profile<'a> {
         archive.sync_all()?;
         let size_bytes = archive.metadata()?.len();
         drop(archive);
+        let (verified_count, metadata) = inspect_archive(&temporary, &self.metadata.module)?;
+        if verified_count != count || metadata != self.metadata {
+            return Err(invalid_archive());
+        }
 
         self.ensure_offline()?;
         if files::manifest(&self.path)? != expected {
@@ -198,11 +215,12 @@ impl<'a> Profile<'a> {
             kind: "db".into(),
             subject: Some(self.metadata.module.clone()),
             profile: Some(self.metadata.profile.clone()),
+            damaged: false,
         })
     }
 
     fn restore(&self, archive: &Path, backups: &Path, stage: &mut BackupStage) -> Result<(), CommandError> {
-        let metadata = read_metadata(archive, &self.metadata.module)?;
+        let (_, metadata) = inspect_archive(archive, &self.metadata.module)?;
         if metadata != self.metadata {
             return Err(CommandError::new("err.dbProfileMismatch")
                 .with("profile", metadata.profile)
@@ -339,6 +357,7 @@ mod tests {
             kind: "db".into(),
             subject: Some("PocketBase".into()),
             profile: Some("default".into()),
+            damaged: false,
         }
     }
 

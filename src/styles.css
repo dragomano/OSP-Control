@@ -2388,6 +2388,9 @@ html[dir="rtl"] .menu-item .menu-chevron.open {
 .backup-details > .backup-kind {
   color: var(--accent);
 }
+.backup-details > .backup-damaged {
+  color: light-dark(var(--lt-err-text, var(--color-error)), var(--ui-error-ink, var(--color-error)));
+}
 /* Three action buttons in a row — they wrap so they stay inside the card. */
 .backup-row .row-actions {
   flex-wrap: wrap;

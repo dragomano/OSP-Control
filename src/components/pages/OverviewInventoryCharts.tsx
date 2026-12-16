@@ -38,7 +38,7 @@ export function OverviewInventoryCharts({
   useEffect(() => {
     if (!installation) return;
     let active = true;
-    void listBackups().then(
+    void listBackups(false).then(
       (entries) => {
         if (active) setBackupState({ installation, entries });
       },

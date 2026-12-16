@@ -404,6 +404,7 @@
   "err.appUpdateNetwork": "No se pudo contactar con el servidor: {detail}",
   "err.appUpdateStaging": "No se pudo crear .osp-control-update junto al ejecutable. Compruebe los permisos o recupere la actualización interrumpida.",
   "err.autostartWriteFailed": "No se pudo escribir el parámetro de inicio automático",
+  "err.backupDamaged": "La copia de seguridad está dañada o incompleta.",
   "err.backupNoConfig": "La copia no contiene la carpeta config",
   "err.backupNotFound": "No se encontró la copia de seguridad: {id}",
   "err.composerUpdateBusy": "Ya se está ejecutando una actualización de Composer en este proyecto.",

@@ -270,6 +270,7 @@ fn snapshot(root: &Path, content: &[u8]) -> Result<(BackupEntry, PathBuf), Comma
                 kind: "menu".into(),
                 subject: None,
                 profile: None,
+                damaged: false,
             },
             path,
         ));

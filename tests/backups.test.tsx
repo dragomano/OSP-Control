@@ -125,6 +125,24 @@ describe('Backups loading', () => {
 });
 
 describe('Backups list', () => {
+  it('shows damage in the row and keeps the file available for deletion', async () => {
+    mocks.listBackups.mockResolvedValueOnce([{ ...configBackup, files: 0, damaged: true }, dbBackup]);
+    mocks.askConfirm.mockResolvedValue(true);
+    renderBackups(vi.fn());
+
+    const damaged = await screen.findByText(t('err.backupDamaged'));
+    expect(damaged.parentElement).not.toHaveTextContent('0 files');
+    const [restoreDamaged, restoreReady] = screen.getAllByRole('button', { name: 'Restore' });
+    expect(restoreDamaged).toBeDisabled();
+    expect(restoreReady).toBeEnabled();
+    fireEvent.click(restoreDamaged);
+    expect(mocks.askConfirm).not.toHaveBeenCalled();
+    expect(mocks.restoreBackup).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0]);
+    await vi.waitFor(() => expect(mocks.deleteBackup).toHaveBeenCalledWith(configBackup.id));
+  });
+
   it('separates creation controls from the filter and saved backups', async () => {
     mocks.listBackups.mockResolvedValue([configBackup]);
     const { container } = renderBackups(vi.fn(), {
@@ -377,6 +395,20 @@ describe('Backups restore', () => {
     expect(onBackupRestored).toHaveBeenCalledOnce();
     expect(mocks.askConfirm).toHaveBeenCalledWith(expect.stringContaining('2023'), 'Confirmation');
     expect(mocks.listBackups).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes the row when restore detects damage after the list was loaded', async () => {
+    mocks.listBackups
+      .mockResolvedValueOnce([configBackup])
+      .mockResolvedValue([{ ...configBackup, files: 0, damaged: true }]);
+    mocks.askConfirm.mockResolvedValue(true);
+    mocks.restoreBackup.mockRejectedValue(new Error('err.backupDamaged'));
+    renderBackups(vi.fn());
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+
+    expect(await screen.findByText(t('err.backupDamaged'))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restore' })).toBeDisabled();
   });
 
   it('restores a database dump, naming the module in the confirmation', async () => {

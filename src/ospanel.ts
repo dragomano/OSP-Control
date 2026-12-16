@@ -782,6 +782,7 @@ export type BackupEntry = {
   kind: BackupKind;
   subject: string | null;
   profile?: string;
+  damaged?: boolean;
 };
 
 export async function listLogSources(): Promise<LogSource[]> {
@@ -839,8 +840,8 @@ export async function clearLogs(source: string | null): Promise<number> {
   throw new Error('err.desktopOnly');
 }
 
-export async function listBackups(): Promise<BackupEntry[]> {
-  if (isTauri()) return invoke<BackupEntry[]>('list_backups', customPathArgs());
+export async function listBackups(verifyIntegrity = true): Promise<BackupEntry[]> {
+  if (isTauri()) return invoke<BackupEntry[]>('list_backups', { ...customPathArgs(), verifyIntegrity });
 
   return [];
 }

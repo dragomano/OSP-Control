@@ -24,6 +24,7 @@ pub(crate) struct BackupEntry {
     pub(crate) subject: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) profile: Option<String>,
+    pub(crate) damaged: bool,
 }
 
 pub(crate) fn backups_root(custom_path: Option<&str>) -> Result<PathBuf, CommandError> {
@@ -250,13 +251,58 @@ pub(crate) fn zip_error(error: zip::result::ZipError) -> CommandError {
     CommandError::new("err.ioFailed").with("detail", error.to_string())
 }
 
+pub(crate) fn damaged_backup() -> CommandError {
+    CommandError::new("err.backupDamaged")
+}
+
+pub(crate) fn open_zip(path: &Path) -> Result<zip::ZipArchive<fs::File>, CommandError> {
+    let file = fs::File::open(path).map_err(|_| damaged_backup())?;
+    zip::ZipArchive::new(file).map_err(|_| damaged_backup())
+}
+
+fn zip_entry_path(entry: &zip::read::ZipFile<'_, fs::File>, top: &str) -> Result<PathBuf, CommandError> {
+    let path = crate::update_files::relative(entry.name())?;
+    let mut components = path.components();
+    let in_root = components
+        .next()
+        .and_then(|component| component.as_os_str().to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case(top));
+    if !in_root || (!entry.is_dir() && components.next().is_none()) || entry.is_symlink() {
+        return Err(CommandError::new("err.accessDenied"));
+    }
+    Ok(path)
+}
+
+pub(crate) fn verify_zip(
+    archive: &mut zip::ZipArchive<fs::File>,
+    top: &str,
+    metadata: Option<&str>,
+) -> Result<u64, CommandError> {
+    let mut files = 0;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|_| damaged_backup())?;
+        if metadata != Some(entry.name()) {
+            zip_entry_path(&entry, top).map_err(|_| damaged_backup())?;
+            files += u64::from(!entry.is_dir());
+        }
+        // Reading to EOF checks the CRC. Also reject a decoded length different from the directory entry.
+        let size = std::io::copy(&mut entry, &mut std::io::sink()).map_err(|_| damaged_backup())?;
+        if size != entry.size() {
+            return Err(damaged_backup());
+        }
+    }
+    Ok(files)
+}
+
 // Packing a directory into a zip: all entries live under top/ (on restore the first
 // path component is checked against that name). Returns (size, files).
 fn zip_dir(src: &Path, top: &str, file: fs::File, skip: &[&str]) -> Result<(u64, u64), CommandError> {
     let mut writer = zip::ZipWriter::new(file);
     let excluded_folders: Vec<String> = skip.iter().map(|path| path.to_lowercase()).collect();
     let files = zip_add_dir(&mut writer, src, top, &excluded_folders, 0)?;
-    let size_bytes = writer.finish().map_err(zip_error)?.metadata()?.len();
+    let file = writer.finish().map_err(zip_error)?;
+    file.sync_all()?;
+    let size_bytes = file.metadata()?.len();
     Ok((size_bytes, files))
 }
 
@@ -269,7 +315,11 @@ fn archive_directory(
     skip: &[&str],
 ) -> Result<BackupEntry, CommandError> {
     let (file, temporary) = NamedTempFile::new_in(backups)?.into_parts();
-    let (size_bytes, files) = zip_dir(src, project.unwrap_or("config"), file, skip)?;
+    let top = project.unwrap_or("config");
+    let (size_bytes, files) = zip_dir(src, top, file, skip)?;
+    if verify_zip(&mut open_zip(&temporary)?, top, None)? != files {
+        return Err(damaged_backup());
+    }
     let auto = if automatic { "-auto" } else { "" };
     let (kind, suffix) = match project {
         Some(domain) => (BackupKind::Project(domain.into()), format!("{auto}-proj-{domain}")),
@@ -284,6 +334,7 @@ fn archive_directory(
         kind: kind.as_str().into(),
         subject: kind.subject(),
         profile: None,
+        damaged: false,
     })
 }
 
@@ -345,27 +396,10 @@ pub(crate) fn zip_add_dir(
     Ok(files)
 }
 
-// Archive entries must have an enclosed relative path under config/ or <domain>/.
-// This is a lexical check; existing symlinks or junctions in the destination are not checked here.
-fn unzip_to(archive_path: &Path, dst: &Path, top: &str) -> Result<(), CommandError> {
-    let file = fs::File::open(archive_path)?;
-    let mut archive = zip::ZipArchive::new(file).map_err(zip_error)?;
-
+fn unzip_to(archive: &mut zip::ZipArchive<fs::File>, dst: &Path, top: &str) -> Result<(), CommandError> {
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(zip_error)?;
-        let Some(relative) = entry.enclosed_name() else {
-            return Err(CommandError::new("err.accessDenied"));
-        };
-        let first = relative
-            .components()
-            .next()
-            .map(|component| component.as_os_str().to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if !first.eq_ignore_ascii_case(top) {
-            return Err(CommandError::new("err.accessDenied"));
-        }
-
-        let target = dst.join(&relative);
+        let target = dst.join(zip_entry_path(&entry, top)?);
         if entry.is_dir() {
             fs::create_dir_all(&target)?;
             continue;
@@ -379,28 +413,51 @@ fn unzip_to(archive_path: &Path, dst: &Path, top: &str) -> Result<(), CommandErr
     Ok(())
 }
 
-// Number of files in an archive (excluding directory entries) — for the backup list.
-fn zip_file_count(path: &Path) -> Option<u64> {
-    let file = fs::File::open(path).ok()?;
-    let mut archive = zip::ZipArchive::new(file).ok()?;
-    let mut count = 0;
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index).ok()?;
-        if !entry.is_dir() {
-            count += 1;
-        }
-    }
-    Some(count)
-}
-
 #[tauri::command(rename = "list_backups")]
-pub async fn list_backups_command(custom_path: Option<String>) -> Result<Vec<BackupEntry>, CommandError> {
-    tauri::async_runtime::spawn_blocking(move || list_backups(custom_path))
-        .await
-        .map_err(|error| CommandError::new("err.ioFailed").with("detail", error.to_string()))?
+pub async fn list_backups_command(
+    custom_path: Option<String>,
+    verify_integrity: Option<bool>,
+) -> Result<Vec<BackupEntry>, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if verify_integrity.unwrap_or(true) {
+            list_backups(custom_path)
+        } else {
+            scan_backups(custom_path, false)
+        }
+    })
+    .await
+    .map_err(|error| CommandError::new("err.ioFailed").with("detail", error.to_string()))?
 }
 
 pub fn list_backups(custom_path: Option<String>) -> Result<Vec<BackupEntry>, CommandError> {
+    scan_backups(custom_path, true)
+}
+
+fn backup_file_details(
+    path: &Path,
+    extension: &str,
+    kind: &BackupKind,
+) -> Result<(u64, Option<String>), CommandError> {
+    let count = match kind {
+        BackupKind::Config => verify_zip(&mut open_zip(path)?, "config", None)?,
+        BackupKind::Project(name) | BackupKind::Module(name) => verify_zip(&mut open_zip(path)?, name, None)?,
+        BackupKind::Db(module) if extension == "zip" => {
+            let (count, profile) = crate::db_profile_backup::verify_archive(path, module)?;
+            return Ok((count, Some(profile)));
+        }
+        BackupKind::Db(module) => {
+            crate::db::open_sql_dump(path, module)?;
+            1
+        }
+        BackupKind::Menu => 1,
+    };
+    Ok((count, None))
+}
+
+fn scan_backups(
+    custom_path: Option<String>,
+    verify_integrity: bool,
+) -> Result<Vec<BackupEntry>, CommandError> {
     let backups = backups_root(custom_path.as_deref())?;
     let mut file_entries: Vec<BackupEntry> = Vec::new();
     let mut dir_entries: Vec<BackupEntry> = Vec::new();
@@ -424,33 +481,33 @@ pub fn list_backups(custom_path: Option<String>) -> Result<Vec<BackupEntry>, Com
                 let Some((timestamp, _, kind)) = parse_backup_id(stem) else {
                     continue;
                 };
-                let profile = match &kind {
-                    BackupKind::Db(module)
-                        if extension == "zip" && crate::db_profile_backup::kind(module).is_some() =>
-                    {
-                        crate::db_profile_backup::archive_profile(&path, module)
-                    }
-                    BackupKind::Db(_) if extension == "sql" => None,
-                    BackupKind::Menu if extension == "bak" => None,
-                    BackupKind::Config | BackupKind::Project(_) | BackupKind::Module(_)
-                        if extension == "zip" =>
-                    {
-                        None
-                    }
-                    _ => continue,
+                let supported = match (&kind, extension) {
+                    (BackupKind::Db(module), "zip") => crate::db_profile_backup::kind(module).is_some(),
+                    (BackupKind::Db(_), "sql") | (BackupKind::Menu, "bak") => true,
+                    (BackupKind::Config | BackupKind::Project(_) | BackupKind::Module(_), "zip") => true,
+                    _ => false,
                 };
+                if !supported {
+                    continue;
+                }
+                let details = if verify_integrity {
+                    backup_target(path.clone(), &backups, stem)
+                        .and_then(|path| backup_file_details(&path, extension, &kind))
+                        .ok()
+                } else {
+                    Some((0, None))
+                };
+                let damaged = details.is_none();
+                let (files, profile) = details.unwrap_or_default();
                 file_entries.push(BackupEntry {
                     id: stem.to_string(),
                     created_at: if kind == BackupKind::Menu { timestamp } else { created_at },
                     size_bytes: meta.as_ref().map(|m| m.len()).unwrap_or(0),
-                    files: if extension == "zip" {
-                        zip_file_count(&path).unwrap_or(1).saturating_sub(u64::from(profile.is_some()))
-                    } else {
-                        1
-                    },
+                    files,
                     kind: kind.as_str().into(),
                     subject: kind.subject(),
                     profile,
+                    damaged,
                 });
             } else if path.is_dir() {
                 // Legacy backups are backup-<unix>/ directories; unrelated ones are not shown.
@@ -469,6 +526,7 @@ pub fn list_backups(custom_path: Option<String>) -> Result<Vec<BackupEntry>, Com
                     kind: kind.as_str().into(),
                     subject: kind.subject(),
                     profile: None,
+                    damaged: false,
                 });
             }
         }
@@ -529,9 +587,11 @@ pub fn restore_backup(id: String, custom_path: Option<String>) -> Result<(), Com
         if !archive.starts_with(&backups_canonical) {
             return Err(CommandError::new("err.accessDenied"));
         }
+        let mut archive = open_zip(&archive)?;
+        verify_zip(&mut archive, "config", None)?;
         safety_backup_config(&root, &backups)?;
         // Archive entries already start with config/ — unpack into the installation root.
-        unzip_to(&archive, &root, "config")?;
+        unzip_to(&mut archive, &root, "config")?;
         return Ok(());
     }
 
@@ -646,6 +706,8 @@ fn restore_project_backup_at(
     let backups = backups_root(custom_path.as_deref())?;
     let backups_canonical = fs::canonicalize(&backups)?;
     let archive = backup_target(backups.join(format!("{}.zip", id)), &backups_canonical, &id)?;
+    let mut archive = open_zip(&archive)?;
+    verify_zip(&mut archive, &domain, None)?;
 
     // The automatic safety copy uses the same saved exclusions as a manual archive.
     let project = home.join(&domain);
@@ -655,13 +717,68 @@ fn restore_project_backup_at(
 
     // Extract <domain>/... into home/, replacing matching files regardless of Git state.
     // The safety archive above preserves the previous files, except files in excluded folders.
-    unzip_to(&archive, &home, &domain)?;
+    unzip_to(&mut archive, &home, &domain)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn damaged_zips_stay_listed_and_never_reach_the_live_directory() {
+        use std::io::Write;
+
+        let root = tempfile::tempdir().unwrap();
+        crate::paths::write_test_cli(root.path());
+        let custom = Some(root.path().to_string_lossy().into_owned());
+        let backups = backups_root(custom.as_deref()).unwrap();
+        for (id, top, parent) in [
+            ("backup-1700000000", "config", root.path().to_path_buf()),
+            ("backup-1700000001-proj-example.test", "example.test", root.path().join("home")),
+        ] {
+            let target = parent.join(top);
+            fs::create_dir_all(&target).unwrap();
+            fs::write(target.join("first.txt"), b"current first").unwrap();
+            fs::write(target.join("second.txt"), b"current second").unwrap();
+            let path = backups.join(format!("{id}.zip"));
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let options =
+                zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            for (name, data) in [("first.txt", b"original one"), ("second.txt", b"original two")] {
+                zip.start_file(format!("{top}/{name}"), options).unwrap();
+                zip.write_all(data).unwrap();
+            }
+            let mut archive = zip.finish().unwrap().into_inner();
+            fs::write(&path, &archive).unwrap();
+            let list = list_backups(custom.clone()).unwrap();
+            assert!(!list[0].damaged);
+            assert_eq!(list[0].files, 2);
+
+            let payload = archive.windows(12).position(|bytes| bytes == b"original two").unwrap();
+            archive[payload] ^= 1;
+            fs::write(&path, &archive).unwrap();
+            assert_eq!(open_zip(&path).unwrap().len(), 2, "the central directory remains readable");
+            for data in [&archive[..], &archive[..archive.len() / 2]] {
+                fs::write(&path, data).unwrap();
+                let list = list_backups(custom.clone()).unwrap();
+                assert_eq!(list.len(), 1);
+                assert_eq!(list[0].id, id);
+                assert_eq!(list[0].files, 0);
+                assert!(list[0].damaged);
+                let error = if top == "config" {
+                    restore_backup(id.into(), custom.clone()).unwrap_err()
+                } else {
+                    restore_project_backup_at(id.into(), custom.clone(), &[]).unwrap_err()
+                };
+                assert_eq!(error.code, "err.backupDamaged");
+                assert_eq!(fs::read(target.join("first.txt")).unwrap(), b"current first");
+                assert_eq!(fs::read(target.join("second.txt")).unwrap(), b"current second");
+                assert_eq!(fs::read_dir(&backups).unwrap().count(), 1);
+            }
+            delete_backup(id.into(), custom.clone()).unwrap();
+        }
+    }
 
     #[test]
     fn backup_stages_are_independent_and_keep_files_needed_for_recovery() {
@@ -808,7 +925,7 @@ mod tests {
         assert!(size_bytes > 0);
 
         let restored = root.join("restored");
-        unzip_to(&archive, &restored, "example.test").unwrap();
+        unzip_to(&mut open_zip(&archive).unwrap(), &restored, "example.test").unwrap();
         assert_eq!(
             fs::read_to_string(restored.join("example.test").join("app").join("index.php")).unwrap(),
             "<?php v1"
@@ -826,7 +943,8 @@ mod tests {
             evil.write_all(b"x").unwrap();
             evil.finish().unwrap();
         }
-        let denied = unzip_to(&root.join("evil.zip"), &restored, "example.test").unwrap_err();
+        let denied =
+            unzip_to(&mut open_zip(&root.join("evil.zip")).unwrap(), &restored, "example.test").unwrap_err();
         assert_eq!(denied.code, "err.accessDenied");
 
         fs::remove_dir_all(&root).unwrap();
@@ -846,7 +964,7 @@ mod tests {
             zip_dir(&project, "example.test", fs::File::create(&archive).unwrap(), &["cache"]).unwrap();
         assert_eq!(files, 3);
         let restored = root.join("restored");
-        unzip_to(&archive, &restored, "example.test").unwrap();
+        unzip_to(&mut open_zip(&archive).unwrap(), &restored, "example.test").unwrap();
         assert!(!restored.join("example.test/nested/CACHE").exists());
         assert!(restored.join("example.test/cache").is_file());
         assert!(restored.join("example.test/node_modules/data.txt").is_file());
@@ -880,7 +998,7 @@ mod tests {
         assert_eq!(files, kept.len() as u64 + 1);
 
         let restored = root.join("restored");
-        unzip_to(&archive, &restored, "example.test").unwrap();
+        unzip_to(&mut open_zip(&archive).unwrap(), &restored, "example.test").unwrap();
         let restored_project = restored.join("example.test");
         for dir in skipped {
             assert!(!restored_project.join(dir).exists(), "{dir} should be excluded");

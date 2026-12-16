@@ -407,6 +407,7 @@
   "err.appUpdateNetwork": "تعذّر الاتصال بخادم إصدارات التطبيق: {detail}",
   "err.appUpdateStaging": "تعذّر إنشاء .osp-control-update بجوار الملف التنفيذي. تحقّق من إذن الكتابة أو استعد التحديث المنقطع أولًا.",
   "err.autostartWriteFailed": "تعذّرت كتابة إدخال التشغيل التلقائي في سجل Windows",
+  "err.backupDamaged": "النسخة الاحتياطية تالفة أو غير مكتملة.",
   "err.backupNoConfig": "لا تحتوي النسخة الاحتياطية على مجلد config",
   "err.backupNotFound": "لم يُعثر على النسخة الاحتياطية: {id}",
   "err.composerUpdateBusy": "يوجد تحديث Composer آخر جارٍ لهذا المشروع.",
