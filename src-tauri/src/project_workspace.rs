@@ -722,8 +722,8 @@ fn ensure_dir(parent: &Path, name: &str) -> Result<PathBuf, CommandError> {
     Ok(path)
 }
 
-// The destination can be created by another process after the last revision check.
-fn publish_new_file(source: &Path, target: &Path) -> Result<(), CommandError> {
+// Publish without replacing a file created by another process.
+pub(crate) fn publish_new_file(source: &Path, target: &Path) -> Result<(), CommandError> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;

@@ -146,7 +146,7 @@ pub(super) fn remove(
     if plan.revision != revision {
         return Err(CommandError::new("err.projectDeleteSubdomainChanged"));
     }
-    with_detached_directory(root, &plan.folder, |_| {
+    with_detached_directory(root, &plan.folder, &[], |_| {
         // Saving through a remaining domain keeps the editor's backup and stale-write checks.
         project_workspace::save(
             root,

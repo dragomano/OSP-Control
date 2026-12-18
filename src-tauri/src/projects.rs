@@ -433,7 +433,7 @@ pub fn write_project_settings(
 
 // --- Project log cleanup and deletion ---
 
-fn remove_project_logs(root: &Path, domain: &str) -> Result<(), CommandError> {
+fn project_log_files(root: &Path, domain: &str) -> Result<Vec<PathBuf>, CommandError> {
     if !is_valid_domain(domain) {
         return Err(CommandError::new("err.invalidDomain"));
     }
@@ -443,7 +443,7 @@ fn remove_project_logs(root: &Path, domain: &str) -> Result<(), CommandError> {
         let expected = directory.join(component);
         directory = match fs::canonicalize(&expected) {
             Ok(path) => path,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.into()),
         };
         // Do not follow redirected log folders, even to another location inside the installation.
@@ -473,8 +473,11 @@ fn remove_project_logs(root: &Path, domain: &str) -> Result<(), CommandError> {
             files.push(path);
         }
     }
-    // Validate the entire selection before removing anything, and propagate cleanup failures.
-    for path in files {
+    Ok(files)
+}
+
+fn remove_project_logs(root: &Path, domain: &str) -> Result<(), CommandError> {
+    for path in project_log_files(root, domain)? {
         match fs::remove_file(path) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -490,7 +493,7 @@ pub(crate) struct ProjectDatabaseChoice {
     remove: bool,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DeletedProject {
     cleanup_path: Option<String>,
@@ -593,22 +596,22 @@ fn delete_project_on_disk(
         return Err(CommandError::new("err.projectDeleteDatabaseChanged"));
     }
 
-    let (Some(db), Some(choice)) = (current, database.filter(|choice| choice.remove)) else {
-        remove_project_logs(root, domain)?;
-        fs::remove_dir_all(project)?;
-        return Ok(DeletedProject::default());
-    };
-
-    with_detached_directory(root, &project, |stage| {
-        remove_project_logs(root, domain)?;
-        project_database::drop_database(root, stage, &db, &choice.target)
+    let logs = project_log_files(root, domain)?;
+    with_detached_directory(root, &project, &logs, |stage| {
+        if let (Some(db), Some(choice)) = (current, database.filter(|choice| choice.remove)) {
+            project_database::drop_database(root, stage, &db, &choice.target)?;
+        } else {
+            fs::remove_dir_all(stage.join("project"))?;
+        }
+        Ok(())
     })
 }
 
-// Keep the directory recoverable until the database or INI change has succeeded.
+// Detach the project and its logs while the deletion can still fail.
 fn with_detached_directory(
     root: &Path,
     project: &Path,
+    logs: &[PathBuf],
     commit: impl FnOnce(&Path) -> Result<(), CommandError>,
 ) -> Result<DeletedProject, CommandError> {
     let id = format!(
@@ -624,14 +627,43 @@ fn with_detached_directory(
         let _ = fs::remove_dir(&stage);
         return Err(error.into());
     }
-    if let Err(error) = commit(&stage) {
-        if fs::symlink_metadata(project).is_ok() || fs::rename(&staged, project).is_err() {
+    let mut moved_logs = Vec::new();
+    let result = (|| {
+        if !logs.is_empty() {
+            let logs_dir = stage.join("logs");
+            fs::create_dir(&logs_dir)?;
+            for path in logs {
+                let backup = logs_dir.join(path.file_name().unwrap());
+                match fs::rename(path, &backup) {
+                    Ok(()) => moved_logs.push((path, backup)),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        commit(&stage)
+    })();
+    if let Err(error) = result {
+        let mut recovery_needed = false;
+        for (path, backup) in moved_logs {
+            let parent = path.parent().unwrap();
+            // The panel can recreate a log while the deletion is in progress.
+            recovery_needed |= !fs::canonicalize(parent).is_ok_and(|resolved| resolved == parent)
+                || crate::project_workspace::publish_new_file(&backup, path).is_err();
+        }
+        recovery_needed |= fs::symlink_metadata(project).is_ok() || fs::rename(&staged, project).is_err();
+        if recovery_needed {
             return Err(deletion_recovery(&stage));
         }
         let _ = fs::remove_dir_all(&stage);
         return Err(error);
     }
-    let cleanup_path = fs::remove_dir_all(&stage).err().map(|_| external_path(&stage).display().to_string());
+    // Leave the staged logs available if any detached project files cannot be removed.
+    let cleanup_path = fs::remove_dir_all(&staged)
+        .or_else(|error| if error.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(error) })
+        .and_then(|()| fs::remove_dir_all(&stage))
+        .err()
+        .map(|_| external_path(&stage).display().to_string());
     Ok(DeletedProject { cleanup_path })
 }
 
@@ -2535,9 +2567,34 @@ mod tests {
     }
 
     #[test]
-    fn failed_server_database_deletion_restores_the_project() {
+    #[cfg(windows)]
+    fn failed_project_directory_deletion_preserves_logs() {
+        use std::os::windows::fs::OpenOptionsExt;
+
         let fixture = RenameFixture::new();
         let project = fixture.0.join("home/example.test");
+        let names = ["example.test_access.log", "example.test_error.log.1"];
+        fixture.logs(&names);
+        let _handle =
+            fs::OpenOptions::new().read(true).share_mode(3).open(project.join("index.php")).unwrap();
+
+        let error = delete_project_on_disk(&fixture.0, "example.test", None, None, &[]).unwrap_err();
+
+        assert_eq!(error.code, "err.ioFailed");
+        for name in names {
+            assert_eq!(
+                fs::read_to_string(fixture.0.join("logs/domains").join(name)).unwrap(),
+                "log contents\n"
+            );
+        }
+    }
+
+    #[test]
+    fn failed_server_database_deletion_restores_the_project_and_logs() {
+        let fixture = RenameFixture::new();
+        let project = fixture.0.join("home/example.test");
+        let names = ["example.test_access.log", "example.test_error.log.1"];
+        fixture.logs(&names);
         fs::write(
             project.join(".osp/database.json"),
             r#"{"engine":"MySQL-8.4","name":"example_db","username":"demo","created":true,"profile":"default"}"#,
@@ -2558,6 +2615,12 @@ mod tests {
         assert_eq!(error.code, "err.projectDatabaseDropStopped");
         assert!(project.join(".osp/project.ini").is_file());
         assert!(project.join(".osp/database.json").is_file());
+        for name in names {
+            assert_eq!(
+                fs::read_to_string(fixture.0.join("logs/domains").join(name)).unwrap(),
+                "log contents\n"
+            );
+        }
 
         let target =
             project_database::server_for_deletion(&project).unwrap().unwrap().deletion_target(&fixture.0);
@@ -2570,5 +2633,34 @@ mod tests {
         )
         .unwrap();
         assert!(!project.exists());
+        for name in names {
+            assert!(!fixture.0.join("logs/domains").join(name).exists());
+        }
+    }
+
+    #[test]
+    fn deletion_rollback_preserves_a_recreated_log_and_its_original() {
+        let fixture = RenameFixture::new();
+        fixture.logs(&["example.test_access.log", "example.test_error.log"]);
+        let project = fixture.0.join("home/example.test");
+        let logs = fixture.0.join("logs/domains");
+        let access = logs.join("example.test_access.log");
+        let other = logs.join("example.test_error.log");
+
+        let error = with_detached_directory(&fixture.0, &project, &[access.clone(), other.clone()], |_| {
+            fs::write(&access, "new log\n")?;
+            Err(CommandError::new("err.ioFailed"))
+        })
+        .unwrap_err();
+
+        assert_eq!(error.code, "err.projectDeleteRecovery");
+        assert!(project.join(".osp/project.ini").is_file());
+        assert_eq!(fs::read_to_string(access).unwrap(), "new log\n");
+        assert_eq!(fs::read_to_string(other).unwrap(), "log contents\n");
+        let recovery = Path::new(&error.params["path"]);
+        assert_eq!(
+            fs::read_to_string(recovery.join("logs/example.test_access.log")).unwrap(),
+            "log contents\n"
+        );
     }
 }
