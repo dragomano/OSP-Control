@@ -1157,11 +1157,16 @@ mod tests {
         use std::cell::Cell;
         use std::os::windows::fs::OpenOptionsExt;
         let fixture = LogFixture::new();
-        let project = fixture.0.join("home/shop.test");
+        let root = fs::canonicalize(&fixture.0).unwrap();
+        let project = root.join("home/shop.test");
         fs::create_dir_all(&project).unwrap();
         let php_log = project.join("php-errors.log");
         fs::write(&php_log, "PHP warning\n").unwrap();
-        fs::write(project.join(".user.ini"), format!("error_log=\"{}\"\n", php_log.display())).unwrap();
+        fs::write(
+            project.join(".user.ini"),
+            format!("error_log=\"{}\"\n", external_path(&php_log).display()),
+        )
+        .unwrap();
         let mut locked: Vec<_> = [
             fixture.0.join("logs/general.log"),
             fixture.0.join("logs/domains/shop.test_error.log"),
@@ -1183,7 +1188,7 @@ mod tests {
                 Ok(())
             },
         };
-        assert_eq!(clear_logs_with_panel(&fixture.0, None, &mut panel).unwrap(), 4);
+        assert_eq!(clear_logs_with_panel(&root, None, &mut panel).unwrap(), 4);
         assert_eq!(fs::metadata(php_log).unwrap().len(), 0);
         assert_eq!((stops.get(), starts.get()), (1, 1));
     }
