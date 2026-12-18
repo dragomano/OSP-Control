@@ -907,6 +907,8 @@
   "nav.ideasAction": "Comentar en GitHub",
   "nav.ideasLinkLabel": "¿Tienes ideas? Abrir GitHub Discussions",
   "nav.ideasOpenFailed": "No se pudo abrir GitHub Discussions",
+  "nav.ideasTelegramAction": "Comentar en Telegram",
+  "nav.ideasTelegramOpenFailed": "No se pudo abrir Telegram",
   "nav.ideasText": "Ayuda a que la aplicación sea más fácil de usar.",
   "nav.ideasTitle": "¿Tienes ideas?",
   "nav.logs": "Registros",

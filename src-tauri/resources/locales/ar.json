@@ -910,6 +910,8 @@
   "nav.ideasAction": "ناقش على GitHub",
   "nav.ideasLinkLabel": "هل لديك أفكار؟ افتح مناقشات GitHub",
   "nav.ideasOpenFailed": "تعذّر فتح مناقشات GitHub",
+  "nav.ideasTelegramAction": "ناقش على Telegram",
+  "nav.ideasTelegramOpenFailed": "تعذّر فتح Telegram",
   "nav.ideasText": "ساعدنا في تسهيل استخدام التطبيق.",
   "nav.ideasTitle": "هل لديك أفكار؟",
   "nav.logs": "السجلات",

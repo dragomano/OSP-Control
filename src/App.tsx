@@ -11,7 +11,6 @@ import {
   Languages,
   Layers,
   Leaf,
-  Lightbulb,
   ListTree,
   MessagesSquare,
   Monitor,
@@ -176,7 +175,22 @@ const initialLang = (): string =>
   settingsStorage.getItem('ospanel.lang') ?? preferredLang(EMBEDDED_LANGS) ?? BASE_LANG;
 
 const REPOSITORY_URL = 'https://github.com/dragomano/OSP-Control';
-const DISCUSSIONS_URL = `${REPOSITORY_URL}/discussions`;
+const DISCUSSION_LINKS = [
+  {
+    href: `${REPOSITORY_URL}/discussions`,
+    action: 'nav.ideasAction',
+    label: 'nav.ideasLinkLabel',
+    openFailed: 'nav.ideasOpenFailed',
+    brand: 'github',
+  },
+  {
+    href: 'https://t.me/+JAN2xpX1qR43ODdi',
+    action: 'nav.ideasTelegramAction',
+    label: 'nav.ideasTelegramAction',
+    openFailed: 'nav.ideasTelegramOpenFailed',
+    brand: 'telegram',
+  },
+];
 
 const DOCUMENTATION_ANCHORS: Partial<Record<DocumentationTopic, { localized: string; default: string }>> = {
   installation: { localized: '#рекомендации-по-установке', default: '#installation-recommendations' },
@@ -1797,31 +1811,31 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
                   <h2>{t('nav.ideasTitle')}</h2>
                 </div>
                 <p>{t('nav.ideasText')}</p>
-                <ButtonLink
-                  variant="primary"
-                  className="primary-button callout-button sidebar-ideas-link"
-                  href={DISCUSSIONS_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={t('nav.ideasLinkLabel')}
-                  title={sidebarNarrow ? t('nav.ideasLinkLabel') : undefined}
-                  onClick={(event) => {
-                    if (!isDesktopApp()) return;
-                    event.preventDefault();
-                    void openInBrowser(DISCUSSIONS_URL).catch((error) =>
-                      notify(errorText(t, error, 'nav.ideasOpenFailed')),
-                    );
-                  }}
-                >
-                  {sidebarNarrow ? (
-                    <Lightbulb size={18} aria-hidden="true" />
-                  ) : (
-                    <>
-                      <span>{t('nav.ideasAction')}</span>
-                      <ArrowUpRight size={14} aria-hidden="true" />
-                    </>
-                  )}
-                </ButtonLink>
+                {DISCUSSION_LINKS.map(({ href, action, label, openFailed, brand }) => (
+                  <ButtonLink
+                    key={href}
+                    variant="primary"
+                    className="primary-button callout-button sidebar-ideas-link"
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={t(label)}
+                    title={sidebarNarrow ? t(label) : undefined}
+                    onClick={(event) => {
+                      if (!isDesktopApp()) return;
+                      event.preventDefault();
+                      void openInBrowser(href).catch((error) => notify(errorText(t, error, openFailed)));
+                    }}
+                  >
+                    <span className={`sidebar-ideas-brand sidebar-ideas-brand-${brand}`} aria-hidden="true" />
+                    {!sidebarNarrow && (
+                      <>
+                        <span>{t(action)}</span>
+                        <ArrowUpRight size={14} aria-hidden="true" />
+                      </>
+                    )}
+                  </ButtonLink>
+                ))}
               </div>
             </aside>
             <main className="main-content">

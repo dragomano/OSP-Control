@@ -908,6 +908,8 @@
   "nav.ideasAction": "Абмеркаваць на GitHub",
   "nav.ideasLinkLabel": "Ёсць ідэі? Адкрыць GitHub Discussions",
   "nav.ideasOpenFailed": "Не ўдалося адкрыць GitHub Discussions",
+  "nav.ideasTelegramAction": "Абмеркаваць у Telegram",
+  "nav.ideasTelegramOpenFailed": "Не ўдалося адкрыць Telegram",
   "nav.ideasText": "Дапамажыце зрабіць праграму зручнейшай.",
   "nav.ideasTitle": "Ёсць ідэі?",
   "nav.logs": "Журналы",

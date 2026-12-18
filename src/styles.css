@@ -395,6 +395,22 @@ code {
 .sidebar-ideas .sidebar-ideas-link {
   width: 100%;
 }
+.sidebar-ideas-link + .sidebar-ideas-link {
+  margin-top: 6px;
+}
+.sidebar-ideas-brand {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: var(--discussion-brand-icon) center / contain no-repeat;
+}
+.sidebar-ideas-brand-github {
+  --discussion-brand-icon: url("@fortawesome/fontawesome-free/svgs/brands/github.svg");
+}
+.sidebar-ideas-brand-telegram {
+  --discussion-brand-icon: url("@fortawesome/fontawesome-free/svgs/brands/telegram.svg");
+}
 .primary-button.callout-button {
   padding: 8px;
   gap: 7px;

@@ -908,6 +908,8 @@
   "nav.ideasAction": "Обсудить на GitHub",
   "nav.ideasLinkLabel": "Есть идеи? Открыть GitHub Discussions",
   "nav.ideasOpenFailed": "Не удалось открыть GitHub Discussions",
+  "nav.ideasTelegramAction": "Обсудить в Telegram",
+  "nav.ideasTelegramOpenFailed": "Не удалось открыть Telegram",
   "nav.ideasText": "Помогите сделать приложение удобнее.",
   "nav.ideasTitle": "Есть идеи?",
   "nav.logs": "Журналы",
