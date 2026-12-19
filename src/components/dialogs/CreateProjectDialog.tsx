@@ -784,7 +784,7 @@ export function CreateProjectDialog({
                             ? [[t('workspace.webRoot'), composePreview.webRoot]]
                             : []),
                           ...(composePreview.databaseEngine
-                            ? [[t('dockerExport.database'), composePreview.databaseEngine]]
+                            ? [[t('common.database'), composePreview.databaseEngine]]
                             : []),
                           [
                             t('workspace.httpEngine'),
@@ -1001,8 +1001,8 @@ export function CreateProjectDialog({
                     </section>
                   )}
                   {hasDatabase && (
-                    <section className="create-project-database" aria-label={t('projectDb.title')}>
-                      <h4>{t('projectDb.title')}</h4>
+                    <section className="create-project-database" aria-label={t('common.database')}>
+                      <h4>{t('common.database')}</h4>
                       <DatabaseEngineSelect
                         label={t('projectDb.engine')}
                         value={databaseEngine}

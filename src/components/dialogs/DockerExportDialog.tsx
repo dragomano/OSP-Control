@@ -139,7 +139,7 @@ export function DockerExportDialog({ project, onClose }: { project: OsPanelProje
             </Field>
             {!!result?.preview.databaseChoices.length && (
               <Field className="module-select">
-                <span>{t('dockerExport.database')}</span>
+                <span>{t('common.database')}</span>
                 <Select
                   value={options.database ?? 'auto'}
                   disabled={saving || !!saved}
@@ -194,7 +194,7 @@ export function DockerExportDialog({ project, onClose }: { project: OsPanelProje
                       <summary>
                         <ChevronRight size={15} aria-hidden="true" />
                         <code>{filename}</code>
-                        {edited && <span>{t('dockerExport.fileEdited')}</span>}
+                        {edited && <span>{t('common.modified')}</span>}
                       </summary>
                       <div className="docker-export-file-body">
                         {edited && draft?.original !== original && (

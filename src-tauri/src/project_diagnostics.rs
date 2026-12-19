@@ -47,6 +47,10 @@ fn check(
     evidence: impl Into<String>,
     tab: Option<&str>,
 ) -> Check {
+    let message_kind = match (kind, outcome) {
+        ("projectRoot" | "webRoot", _) | ("tlsFile", "unresolved") => "path",
+        _ => kind,
+    };
     Check {
         id: id.into(),
         group: group.into(),
@@ -56,7 +60,7 @@ fn check(
             "webRoot" => "workspace.webRoot".into(),
             _ => format!("diag.title.{kind}"),
         },
-        message: format!("diag.{kind}.{outcome}"),
+        message: format!("diag.{message_kind}.{outcome}"),
         hint: (status == "error" || status == "warning").then(|| format!("diag.hint.{kind}")),
         params: BTreeMap::new(),
         evidence: evidence.into(),
@@ -170,22 +174,22 @@ fn path_check(
         ancestor = parent;
     }
     if !fs::canonicalize(ancestor).is_ok_and(|path| path.starts_with(root)) {
-        result.message = format!("diag.{kind}.outside");
+        result.message = "diag.path.outside".into();
         return result;
     }
     match fs::metadata(&path) {
         Ok(meta) if if directory { meta.is_dir() } else { meta.is_file() } => {
             result.status = "ok".into();
-            result.message = format!("diag.{kind}.ok");
+            result.message = "diag.path.ok".into();
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             result.status = "error".into();
-            result.message = format!("diag.{kind}.missing");
+            result.message = "diag.path.missing".into();
             result.hint = Some(format!("diag.hint.{kind}"));
         }
         _ => {
             result.status = "warning".into();
-            result.message = format!("diag.{kind}.unreadable");
+            result.message = "diag.path.unreadable".into();
             result.hint = Some(format!("diag.hint.{kind}"));
         }
     }
@@ -345,6 +349,7 @@ mod tests {
             include_str!("../resources/locales/uk.json"),
             include_str!("../resources/locales/be.json"),
             include_str!("../resources/locales/es.json"),
+            include_str!("../resources/locales/ar.json"),
         ] {
             let dict: Value = serde_json::from_str(text).unwrap();
             for check in &report.checks {
@@ -608,7 +613,7 @@ mod tests {
             true,
         );
         assert_eq!(result.status, "skipped");
-        assert_eq!(result.message, "diag.webRoot.outside");
+        assert_eq!(result.message, "diag.path.outside");
     }
     #[cfg(windows)]
     #[test]

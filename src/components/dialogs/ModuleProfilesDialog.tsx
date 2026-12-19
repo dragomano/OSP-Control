@@ -418,7 +418,7 @@ export function ModuleProfilesDialog({
               }}
             >
               <RefreshCw size={14} />
-              {t('profiles.reload')}
+              {t('common.refresh')}
             </Button>
           </aside>
           <section className="profiles-content" aria-busy={busy || loading}>
@@ -432,7 +432,7 @@ export function ModuleProfilesDialog({
                     {selected === list?.active && (
                       <Badge className="profiles-badge active">{t('profiles.active')}</Badge>
                     )}
-                    {dirty && <Badge className="profiles-badge changed">{t('profiles.changed')}</Badge>}
+                    {dirty && <Badge className="profiles-badge changed">{t('common.modified')}</Badge>}
                     {visual && document && (
                       <Select
                         className="php-profile-file"
@@ -463,7 +463,7 @@ export function ModuleProfilesDialog({
                           disabled={locked || !desktop}
                           onClick={() =>
                             void openFileExternally(externalFile).catch((error) =>
-                              notify(errorText(t, error, 'configs.toastFileFailed')),
+                              notify(errorText(t, error, 'common.openFileFailed')),
                             )
                           }
                         >

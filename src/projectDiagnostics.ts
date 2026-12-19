@@ -25,7 +25,7 @@ export function taskDiagnostic(content: string | null, domain: string): Diagnost
     id: 'tasks',
     group: 'configuration',
     status: outcome === 'invalid' ? 'error' : outcome === 'ok' ? 'ok' : 'skipped',
-    title: 'diag.title.tasks',
+    title: 'tasks.list',
     message: `diag.tasks.${outcome}`,
     hint: outcome === 'invalid' ? 'diag.hint.tasks' : null,
     params: {},

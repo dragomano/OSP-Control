@@ -63,7 +63,7 @@ export function ModuleUpdateSources({ notify }: { notify: Notify }) {
             aria-label={t('settings.sourcesConfigureModule', { module: MODULE_LABELS[family] })}
             onClick={() => setEditing(family)}
           >
-            {t('settings.sourcesConfigure')}
+            {t('common.configure')}
             <ChevronRight size={14} />
           </Button>
         </div>

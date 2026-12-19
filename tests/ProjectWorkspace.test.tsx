@@ -1027,7 +1027,7 @@ describe('project workspace drafts', () => {
     const { onClose } = setup();
     fireEvent.click(await screen.findByRole('tab', { name: 'Menu' }));
     fireEvent.click(await screen.findByRole('button', { name: t('menu.addItem') }));
-    fireEvent.change(screen.getByRole('textbox', { name: t('menu.name') }), {
+    fireEvent.change(screen.getByRole('textbox', { name: t('common.name') }), {
       target: { value: 'Project tools' },
     });
     fireEvent.change(screen.getByRole('textbox', { name: t('tasks.command') }), {
@@ -1041,7 +1041,7 @@ describe('project workspace drafts', () => {
       target: { value: '{base_dir}\\api\\public' },
     });
     fireEvent.click(screen.getByRole('tab', { name: 'Menu' }));
-    expect(await screen.findByRole('textbox', { name: t('menu.name') })).toHaveValue('Project tools');
+    expect(await screen.findByRole('textbox', { name: t('common.name') })).toHaveValue('Project tools');
     expect(screen.getByRole('combobox', { name: t('menu.category') })).toHaveValue('projects\\shop.test');
     expect(screen.getByRole('combobox', { name: t('menu.category') })).toHaveTextContent('api.shop.test');
     expect(screen.queryByRole('textbox', { name: 'Contents of menu.ini' })).not.toBeInTheDocument();
@@ -1088,7 +1088,7 @@ describe('project workspace drafts', () => {
     });
     fireEvent.click(screen.getByRole('tab', { name: 'Menu' }));
     fireEvent.click(await screen.findByRole('button', { name: t('menu.addItem') }));
-    fireEvent.change(screen.getByRole('textbox', { name: t('menu.name') }), {
+    fireEvent.change(screen.getByRole('textbox', { name: t('common.name') }), {
       target: { value: 'Local action' },
     });
     mocks.writeProjectMenu.mockRejectedValueOnce(new Error('err.projectWorkspaceConflict'));
@@ -1096,7 +1096,7 @@ describe('project workspace drafts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('changed by another program');
     expect(screen.getByRole('tab', { name: 'Menu' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('textbox', { name: t('menu.name') })).toHaveValue('Local action');
+    expect(screen.getByRole('textbox', { name: t('common.name') })).toHaveValue('Local action');
     expect(mocks.saveProjectFile).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'All projects' }));

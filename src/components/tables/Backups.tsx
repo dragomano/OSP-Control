@@ -211,7 +211,7 @@ export function Backups({
           profile: item.profile ?? '',
         })
       : item.kind === 'project'
-        ? t('settings.backupsKindProject', { domain: displayProjectDomain(item.subject ?? '') })
+        ? t('projects.domainLabel', { domain: displayProjectDomain(item.subject ?? '') })
         : item.kind === 'menu'
           ? t('settings.backupsKindMenu')
           : t('nav.configs');
@@ -381,7 +381,7 @@ export function Backups({
       }
       await openBackupsFolder();
     } catch (error) {
-      notify(errorText(t, error, 'settings.backupsOpenFolderFailed'));
+      notify(errorText(t, error, 'common.openFolderFailed'));
     }
   };
 
@@ -562,7 +562,7 @@ export function Backups({
               disabled={disabled}
             >
               <RefreshCw size={14} />
-              {t('settings.backupsRetry')}
+              {t('common.retry')}
             </Button>
           </div>
         )}

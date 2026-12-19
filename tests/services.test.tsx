@@ -278,7 +278,7 @@ describe('PHP component updates', () => {
 
     const composer = await screen.findByRole('button', { name: 'Update Composer' });
     expect(composer).toBeDisabled();
-    expect(screen.getByText(t('updates.checking'))).toBeVisible();
+    expect(screen.getByText(t('common.checking'))).toBeVisible();
     expect(screen.getByRole('button', { name: 'Update Imagick' })).toBeDisabled();
     expect(screen.getByText(t('updates.current'))).toBeVisible();
 

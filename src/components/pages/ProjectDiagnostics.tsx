@@ -108,7 +108,7 @@ export function ProjectDiagnostics({
           onClick={() => void run()}
         >
           {report ? <RefreshCw size={15} /> : <Play size={15} />}
-          {t(busy ? 'diag.running' : report ? 'diag.rerun' : 'diag.run')}
+          {t(busy ? 'common.checking' : report ? 'common.checkAgain' : 'diag.run')}
         </Button>
       </Toolbar>
       {!isDesktopApp() && <InfoNotice>{t('diag.demo')}</InfoNotice>}

@@ -273,7 +273,7 @@ describe('App (browser mode: adapter serves mocks)', () => {
       const saveNewStarter = async (id: string) => {
         fireEvent.click(await screen.findByRole('button', { name: t['starter.new'] }));
         fireEvent.change(await screen.findByLabelText(t['starter.id']), { target: { value: id } });
-        fireEvent.change(screen.getByLabelText(t['starter.name']), { target: { value: 'Example starter' } });
+        fireEvent.change(screen.getByLabelText(t['common.name']), { target: { value: 'Example starter' } });
         expect(screen.queryByText(t['githubStar.title'])).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: t['common.save'] }));
         const saved = await screen.findByText(t['starter.saved']);

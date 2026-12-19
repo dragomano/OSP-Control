@@ -131,7 +131,7 @@ export function NodeVersions({
   blocked: boolean;
 }) {
   const { t } = useI18n();
-  const nodeTitle = t('addons.nodeTitle');
+  const nodeTitle = t('common.node');
   const { catalog, catalogError, loading, panelOnline, working, runAction } = state;
   const primary = inventory?.primary;
   const rows = versionRows(inventory?.installed ?? [], catalog);

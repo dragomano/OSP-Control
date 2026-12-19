@@ -189,7 +189,7 @@ export function TrayPanel({ state, programs, programsError, run, t }: Props) {
                 onClick={() => void perform({ type: 'window', action: 'create_project' })}
               >
                 <FolderPlus size={16} aria-hidden="true" />
-                {t('tray.createProject')}
+                {t('projects.create')}
               </Button>
             </div>
             {confirmRestart && (

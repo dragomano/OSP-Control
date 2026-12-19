@@ -1529,7 +1529,7 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
     },
     {
       id: 'addons.node',
-      titleKey: 'addons.nodeTitle',
+      titleKey: 'common.node',
       keywordsKey: 'addons.versions',
       aliases: ['node', 'nodejs', 'nvm'],
       keywords: NODE_PACKAGE_MANAGERS.join(' '),
@@ -1705,11 +1705,11 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
               </div>
               <div
                 className="workspace-switcher"
-                title={sidebarNarrow ? `${t('nav.machine')} · ${panelLabel}` : undefined}
+                title={sidebarNarrow ? `${t('common.osPanel')} · ${panelLabel}` : undefined}
               >
                 <div className="workspace-icon" aria-hidden="true" />
                 <div>
-                  <b>{t('nav.machine')}</b>
+                  <b>{t('common.osPanel')}</b>
                   <span>{panelLabel}</span>
                 </div>
                 {snapshot?.detected ? (

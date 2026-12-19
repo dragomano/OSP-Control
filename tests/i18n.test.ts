@@ -77,6 +77,23 @@ describe('flattenDict', () => {
     });
   });
 
+  it('uses legacy translations for shared keys and prefers an explicit shared translation', () => {
+    expect(
+      flattenDict({
+        'diag.webRoot.missing': 'Custom path message',
+        'diag.path.ok': 'Shared path message',
+        'diag.projectRoot.ok': 'Old path message',
+        'diag.hint.tlsFile': 'Custom TLS hint',
+        'hosts.panelSource': 'Custom panel name',
+      }),
+    ).toEqual({
+      'diag.path.missing': 'Custom path message',
+      'diag.path.ok': 'Shared path message',
+      'diag.hint.tlsFile': 'Custom TLS hint',
+      'common.osPanel': 'Custom panel name',
+    });
+  });
+
   it('returns an empty dictionary for a broken file', () => {
     expect(flattenDict(null)).toEqual({});
     expect(flattenDict('text')).toEqual({});

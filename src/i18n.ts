@@ -11,6 +11,57 @@ export type LocaleDirection = 'ltr' | 'rtl';
 type Locale = { dict: Dict; dir: LocaleDirection };
 export type Translator = (key: string, vars?: Record<string, string | number>) => string;
 
+// User-maintained locale files may still use the keys from before the shared translations.
+const previousLocaleKeys: Record<string, readonly string[]> = {
+  'addons.action.install': ['services.phpInstall'],
+  'addons.system.unmanaged': ['addons.rust.systemUnmanaged'],
+  'common.all': ['projects.filterAll', 'services.filterAll', 'menu.icons.all'],
+  'common.checkAgain': ['diag.rerun', 'services.checkAgain'],
+  'common.checking': ['appUpdates.checking', 'updates.checking', 'diag.running'],
+  'common.configure': ['settings.sourcesConfigure', 'workspace.configure'],
+  'common.database': ['projectDb.title', 'dockerExport.database', 'starter.tab.database'],
+  'common.modified': ['profiles.changed', 'dockerExport.fileEdited'],
+  'common.name': ['menu.name', 'starter.name'],
+  'common.node': ['addons.nodeTitle', 'projectApplication.node'],
+  'common.notInstalled': ['phpComponents.missing', 'nodeManager.source.missing'],
+  'common.openFileFailed': ['projects.toastFileOpenFailed', 'configs.toastFileFailed'],
+  'common.openFolderFailed': [
+    'projects.toastFolderFailed',
+    'configs.toastFolderFailed',
+    'settings.backupsOpenFolderFailed',
+  ],
+  'common.osPanel': ['nav.machine', 'hosts.panelSource'],
+  'common.refresh': ['mail.refresh', 'profiles.reload'],
+  'common.retry': ['settings.storageRetry', 'settings.backupsRetry'],
+  'diag.path.missing': ['diag.projectRoot.missing', 'diag.webRoot.missing', 'diag.tlsFile.missing'],
+  'diag.path.ok': ['diag.projectRoot.ok', 'diag.webRoot.ok', 'diag.tlsFile.ok'],
+  'diag.path.outside': ['diag.projectRoot.outside', 'diag.webRoot.outside', 'diag.tlsFile.outside'],
+  'diag.path.unreadable': [
+    'diag.projectRoot.unreadable',
+    'diag.webRoot.unreadable',
+    'diag.tlsFile.unreadable',
+  ],
+  'diag.path.unresolved': [
+    'diag.projectRoot.unresolved',
+    'diag.webRoot.unresolved',
+    'diag.tlsFile.unresolved',
+  ],
+  'err.projectTagsSaveFailed': ['projects.tagsSaveFailed'],
+  'err.updateBusy': ['err.phpBusy'],
+  'err.updateChanged': ['err.phpChanged'],
+  'err.updateFailed': ['err.phpFailed'],
+  'err.updateMetadata': ['err.phpMetadata'],
+  'err.updateRecovery': ['err.phpRecovery'],
+  'err.updateState': ['err.phpState'],
+  'projectApplication.start': ['menu.caption.launch'],
+  'projects.create': ['tray.createProject'],
+  'projects.domainLabel': ['mail.projectDomain', 'settings.backupsKindProject'],
+  'settings.backupsCreate': ['configs.backup'],
+  'starter.phase.installing': ['phpComponents.installing'],
+  'tasks.list': ['diag.title.tasks'],
+  'updates.phase.preparing': ['appUpdates.phase.prepare'],
+};
+
 // Plural forms live in a dictionary file as a nested object under the family key:
 //
 //   "settings.sourcesCount": { "one": "{count} address", "other": "{count} addresses" }
@@ -36,6 +87,14 @@ export function flattenDict(raw: unknown): Dict {
 
     for (const [form, text] of Object.entries(value as Record<string, unknown>)) {
       if (typeof text === 'string') dict[`${key}.${form}`] = text;
+    }
+  }
+
+  for (const [key, previous] of Object.entries(previousLocaleKeys)) {
+    for (const oldKey of previous) {
+      if (dict[oldKey] === undefined) continue;
+      dict[key] ??= dict[oldKey];
+      delete dict[oldKey];
     }
   }
 

@@ -292,7 +292,11 @@ function UpdateDialog({
         )}
         {busy && (
           <OperationProgress
-            label={t(`appUpdates.phase.${progress?.phase ?? 'prepare'}`)}
+            label={t(
+              !progress || progress.phase === 'prepare'
+                ? 'updates.phase.preparing'
+                : `appUpdates.phase.${progress.phase}`,
+            )}
             ariaLabel={download ? t('appUpdates.progress') : undefined}
             detail={
               download?.total ? `${formatSize(download.received)} / ${formatSize(download.total)}` : undefined
@@ -325,7 +329,7 @@ function UpdateDialog({
           ) : (
             <Button type="button" className="secondary-button" disabled={checking || busy} onClick={onCheck}>
               <RefreshCw size={14} />
-              {t(checking ? 'appUpdates.checking' : 'appUpdates.check')}
+              {t(checking ? 'common.checking' : 'appUpdates.check')}
             </Button>
           )}
         </DialogFooter>

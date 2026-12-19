@@ -354,7 +354,7 @@ export function ModuleUpdateToolbar() {
         disabled={checking || busy}
         onClick={() => void check()}
       >
-        {t(checking ? 'updates.checking' : 'updates.check')}
+        {t(checking ? 'common.checking' : 'updates.check')}
       </Button>
     </div>
   );

@@ -132,7 +132,7 @@ export function ProjectModulesDialog({
     try {
       await openFileExternally(`${project.path}\\.osp\\project.ini`);
     } catch (error) {
-      notify(errorText(t, error, 'projects.toastFileOpenFailed'));
+      notify(errorText(t, error, 'common.openFileFailed'));
     }
   };
 

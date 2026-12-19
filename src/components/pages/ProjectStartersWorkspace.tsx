@@ -73,6 +73,15 @@ import './projectStarters.css';
 
 const EDITOR_TABS = ['general', 'install', 'web', 'files', 'database', 'node', 'messages', 'json'] as const;
 type Tab = (typeof EDITOR_TABS)[number];
+const EDITOR_TAB_KEYS: Partial<Record<Tab, string>> = {
+  web: 'workspace.tab.web',
+  database: 'common.database',
+};
+const FIELD_KEYS: Partial<Record<string, string>> = {
+  name: 'common.name',
+  projectRoot: 'workspace.projectRoot',
+  webRoot: 'workspace.webRoot',
+};
 const INSTALL_SECTIONS = [
   ['texts', 'starter.texts'],
   ['phases', 'starter.phases'],
@@ -341,12 +350,7 @@ export function ProjectStartersWorkspace({
       </div>
     </div>
   );
-  const fieldKey = (key: string) =>
-    key === 'projectRoot'
-      ? 'workspace.projectRoot'
-      : key === 'webRoot'
-        ? 'workspace.webRoot'
-        : `starter.${key}`;
+  const fieldKey = (key: string) => FIELD_KEYS[key] ?? `starter.${key}`;
   const field = (key: string, value: string, onChange: (value: string) => void, disabled = false) => (
     <FormRow className="workspace-setting" key={key}>
       <b>{t(fieldKey(key))}</b>
@@ -989,7 +993,7 @@ export function ProjectStartersWorkspace({
             key={item}
             onClick={() => setTab(item)}
           >
-            {t(item === 'web' ? 'workspace.tab.web' : `starter.tab.${item}`)}
+            {t(EDITOR_TAB_KEYS[item] ?? `starter.tab.${item}`)}
           </UITab>
         ))}
       </Tabs>
@@ -1144,7 +1148,7 @@ export function ProjectStartersWorkspace({
                   )}
                   {objectEditor(
                     `example-database-${m.examples?.indexOf(example)}`,
-                    t('projectDb.title'),
+                    t('common.database'),
                     example.database ?? {},
                     (value) =>
                       update({
@@ -1355,7 +1359,7 @@ export function ProjectStartersWorkspace({
         {tab === 'database' && (
           <>
             <SectionHeader className="workspace-section-head">
-              <h2>{t('starter.tab.database')}</h2>
+              <h2>{t('common.database')}</h2>
               <p>{t('starter.databaseHint')}</p>
             </SectionHeader>
             <FormRow className="workspace-setting">

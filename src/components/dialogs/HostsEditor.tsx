@@ -351,7 +351,7 @@ export function HostsEditor({ onClose, notify }: { onClose: () => void; notify: 
                           <td>
                             <span className="hosts-source">
                               {entry.managed && <LockKeyhole size={12} />}
-                              {t(entry.managed ? 'hosts.panelSource' : 'hosts.userSource')}
+                              {t(entry.managed ? 'common.osPanel' : 'hosts.userSource')}
                             </span>
                           </td>
                           <td>

@@ -787,7 +787,7 @@ export function MenuEditor({
                       <strong>{menuCaption(item, t)}</strong>
                     </div>
                   </div>
-                  {field('caption', 'menu.name')}
+                  {field('caption', 'common.name')}
                   <Field className="menu-field">
                     <span>{t('menu.category')}</span>
                     <Select value={categoryOf(item)} onChange={(event) => move(item.id, event.target.value)}>
@@ -1077,7 +1077,7 @@ export function MenuEditor({
             </DialogHeader>
             <DialogBody className="modal-body">
               <Field className="menu-field">
-                <span>{t('menu.name')}</span>
+                <span>{t('common.name')}</span>
                 <Input
                   ref={categoryInputRef}
                   value={categoryName}

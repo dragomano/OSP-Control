@@ -22,7 +22,7 @@ export function SettingsStorageError() {
           setBusy(false);
         }}
       >
-        {t('settings.storageRetry')}
+        {t('common.retry')}
       </Button>
     </Notice>
   );

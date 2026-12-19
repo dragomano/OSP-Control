@@ -128,6 +128,7 @@ export function menuCaption(item: OsPanelMenuItem, t: Translator): string {
       browser: 'services.open.browser',
       console: 'services.open.console',
       explorer: 'services.open.explorer',
+      launch: 'projectApplication.start',
       restart: 'common.restart',
       settings: 'nav.settings',
     };

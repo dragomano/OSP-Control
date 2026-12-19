@@ -37,7 +37,7 @@ export function Addons({
   const i18n = useI18n();
   const { t } = i18n;
   const openFolderLabel = t('common.openFolder');
-  const nodeTitle = t('addons.nodeTitle');
+  const nodeTitle = t('common.node');
   const goTitle = t('addons.go.title');
   const rustTitle = t('addons.rust.title');
   const titles = { addons: t('addons.all'), go: goTitle, node: nodeTitle, rust: rustTitle };
@@ -122,7 +122,7 @@ export function Addons({
     try {
       await openAddonFolder(name);
     } catch (error) {
-      notify(errorText(t, error, 'projects.toastFolderFailed'));
+      notify(errorText(t, error, 'common.openFolderFailed'));
     }
   }
 

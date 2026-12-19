@@ -135,7 +135,7 @@ export function PhpComponentsDialog({
           <div className="php-components-feedback">
             <ErrorNotice>{errorText(t, loadError, 'err.phpComponentLayout')}</ErrorNotice>
             <Button type="button" className="secondary-button" onClick={() => void load()}>
-              {t('settings.storageRetry')}
+              {t('common.retry')}
             </Button>
           </div>
         )}
@@ -146,7 +146,7 @@ export function PhpComponentsDialog({
               const checked = checks[id];
               const available = checked?.status === 'done' ? checked.available : null;
               const failed = checked?.status === 'failed';
-              let status = t('updates.checking');
+              let status = t('common.checking');
               if (failed) status = t('phpComponents.checkFailed');
               else if (available)
                 status = t(present ? 'updates.available' : 'phpComponents.available', { version: available });
@@ -162,7 +162,7 @@ export function PhpComponentsDialog({
                     </span>
                   </div>
                   <div className="php-components-version">
-                    <span>{version ?? t(present ? 'common.unknown' : 'phpComponents.missing')}</span>
+                    <span>{version ?? t(present ? 'common.unknown' : 'common.notInstalled')}</span>
                     {(version || !present) && (
                       <span
                         className="php-components-detail"
@@ -179,7 +179,7 @@ export function PhpComponentsDialog({
                       disabled={Boolean(updating)}
                       onClick={() => void check(id, data.profile)}
                     >
-                      {t('settings.storageRetry')}
+                      {t('common.retry')}
                     </Button>
                   ) : (
                     <Button
@@ -198,7 +198,7 @@ export function PhpComponentsDialog({
                           ? updating === id
                             ? 'phpComponents.updating'
                             : 'updates.install'
-                          : 'services.phpInstall',
+                          : 'addons.action.install',
                       )}
                     </Button>
                   )}
@@ -214,7 +214,7 @@ export function PhpComponentsDialog({
               progress.phase === 'starting'
                 ? 'phpComponents.starting'
                 : progress.phase === 'install' && !data?.items.find(({ id }) => id === updating)?.present
-                  ? 'phpComponents.installing'
+                  ? 'starter.phase.installing'
                   : `updates.phase.${progress.phase}`,
             )}
             received={progress.received}

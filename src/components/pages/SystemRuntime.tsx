@@ -26,7 +26,7 @@ export function useSystemRuntime(
   const [download, setDownload] = useState<DownloadProgress | null>(null);
   const pending = useRef(false);
   const requests = useRef({ go: 0, node: 0 });
-  const title = t(runtime === 'go' ? 'addons.go.title' : 'addons.nodeTitle');
+  const title = t(runtime === 'go' ? 'addons.go.title' : 'common.node');
 
   const load = useCallback(async (id: SystemRuntimeId) => {
     const request = ++requests.current[id];

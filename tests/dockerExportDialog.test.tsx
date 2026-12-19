@@ -79,7 +79,7 @@ it('opens each file separately and exports only edits that have not been reset',
   fireEvent.change(nginx, { target: { value: '# edited\n' } });
   fireEvent.click(screen.getAllByRole('button', { name: t('dockerExport.fileReset') })[1]);
   expect(nginx).toHaveValue(generatedNginx);
-  expect(screen.getAllByText(t('dockerExport.fileEdited'))).toHaveLength(1);
+  expect(screen.getAllByText(t('common.modified'))).toHaveLength(1);
 
   fireEvent.click(screen.getByRole('button', { name: t('dockerExport.save') }));
   expect(mocks.exportProjectDocker).toHaveBeenCalledWith(project, { source: 'applied' }, 'applied', {

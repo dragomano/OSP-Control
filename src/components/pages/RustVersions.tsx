@@ -202,9 +202,7 @@ export function RustVersions({ state }: { state: ReturnType<typeof useRustAddon>
               </b>
               {inventory.systemPrimary && <Badge>{t('addons.primaryBadge')}</Badge>}
             </div>
-            {inventory.system && !inventory.system.canUpdate && (
-              <span>{t('addons.rust.systemUnmanaged')}</span>
-            )}
+            {inventory.system && !inventory.system.canUpdate && <span>{t('addons.system.unmanaged')}</span>}
           </div>
           <span className="system-runtime-actions">
             {(inventory.systemPrimary || inventory.system?.canMakePrimary) && (

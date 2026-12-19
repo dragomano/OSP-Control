@@ -98,7 +98,7 @@ export function Configs({ notify }: { notify: Notify }) {
             onClick={() => void makeBackup()}
           >
             <Copy size={16} />
-            {t('configs.backup')}
+            {t('settings.backupsCreate')}
           </Button>
         }
       />
@@ -157,7 +157,7 @@ export function Configs({ notify }: { notify: Notify }) {
                     className="text-button"
                     onClick={() =>
                       void openFileExternally(selected.path).catch((error) =>
-                        notify(errorText(t, error, 'configs.toastFileFailed')),
+                        notify(errorText(t, error, 'common.openFileFailed')),
                       )
                     }
                   >
@@ -170,7 +170,7 @@ export function Configs({ notify }: { notify: Notify }) {
                     className="text-button"
                     onClick={() =>
                       void openProjectFolder(selected.path).catch((error) =>
-                        notify(errorText(t, error, 'configs.toastFolderFailed')),
+                        notify(errorText(t, error, 'common.openFolderFailed')),
                       )
                     }
                   >

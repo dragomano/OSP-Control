@@ -1048,7 +1048,7 @@ export function ProjectWorkspace({
                           aria-labelledby={`${id}-node-actions`}
                         >
                           <h3 id={`${id}-node-actions`}>
-                            {nodeStarter ? starterText(nodeStarter.name, lang) : t('projectApplication.node')}
+                            {nodeStarter ? starterText(nodeStarter.name, lang) : t('common.node')}
                           </h3>
                           {installerHasNode && (
                             <Field className="workspace-node-manager">
@@ -1347,7 +1347,7 @@ export function ProjectWorkspace({
                             disabled={installingApplication}
                             onClick={() => setTab('environment')}
                           >
-                            {t('workspace.configure')}
+                            {t('common.configure')}
                           </Button>
                         </Panel>
                         <Panel className="workspace-card">
@@ -1406,7 +1406,7 @@ export function ProjectWorkspace({
                           disabled={installingApplication}
                           onClick={() => setTab('domains')}
                         >
-                          {t('workspace.configure')}
+                          {t('common.configure')}
                         </Button>
                       </SectionHeader>
                       <Panel className="workspace-card workspace-domain-list">

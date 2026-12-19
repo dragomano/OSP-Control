@@ -40,7 +40,7 @@ const report: ProjectDiagnosticReport = {
       group: 'files',
       status: 'error',
       title: 'workspace.webRoot',
-      message: 'diag.webRoot.missing',
+      message: 'diag.path.missing',
       hint: 'diag.hint.webRoot',
       params: {},
       evidence: 'C:\\OSPanel\\home\\shop.test\\missing',
@@ -143,7 +143,7 @@ describe('project diagnostics', () => {
     expect(screen.getByText(t('diag.status.ok'))).toHaveClass('badge-success');
     expect(screen.queryByText(t('diag.connection.unknown'))).not.toBeInTheDocument();
     mocks.diagnoseProject.mockRejectedValueOnce(new Error('err.accessDenied'));
-    fireEvent.click(screen.getByRole('button', { name: t('diag.rerun') }));
+    fireEvent.click(screen.getByRole('button', { name: t('common.checkAgain') }));
     await screen.findByRole('alert');
     expect(screen.queryByText(t('diag.summary.ok'))).not.toBeInTheDocument();
   });

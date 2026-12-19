@@ -68,7 +68,7 @@ function MailTime({ value, formatter }: { value: string; formatter: MailDateForm
 function MailProjectDomain({ domain }: { domain?: string }) {
   const { t } = useI18n();
   return domain ? (
-    <Badge className="mail-project-domain" title={t('mail.projectDomain', { domain })}>
+    <Badge className="mail-project-domain" title={t('projects.domainLabel', { domain })}>
       {displayProjectDomain(domain)}
     </Badge>
   ) : null;
@@ -224,7 +224,7 @@ function MailReader({
                 setRevision((value) => value + 1);
               }}
             >
-              {t('mail.refresh')}
+              {t('common.refresh')}
             </Button>
           }
         />
@@ -329,7 +329,7 @@ export function Mail({
       onClick={() => setFilter({ ...filter })}
     >
       <RefreshCw size={15} aria-hidden="true" />
-      {t('mail.refresh')}
+      {t('common.refresh')}
     </Button>
   );
   const modulesButton = (

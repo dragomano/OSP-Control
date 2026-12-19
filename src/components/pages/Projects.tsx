@@ -363,7 +363,7 @@ function ProjectsContent({
       setTagState({ key: tagStorageKey, tags: next, colors: colorsRef.current });
       return true;
     } catch (error) {
-      notify(errorText(t, error, 'projects.tagsSaveFailed'));
+      notify(errorText(t, error, 'err.projectTagsSaveFailed'));
       return false;
     }
   };
@@ -403,7 +403,7 @@ function ProjectsContent({
       await openProjectFolder(project.path);
       notify(t('projects.toastFolderOpened', { domain: displayProjectDomain(project.domain) }));
     } catch (error) {
-      notify(errorText(t, error, 'projects.toastFolderFailed'));
+      notify(errorText(t, error, 'common.openFolderFailed'));
     }
   };
   const openProjectIn = async (project: OsPanelProject, editor: ProjectEditor) => {
@@ -458,7 +458,7 @@ function ProjectsContent({
           <FilterFacet
             icon={ShieldCheck}
             label={t('workspace.tlsEnabled')}
-            allLabel={t('projects.filterAll')}
+            allLabel={t('common.all')}
             value={sslFilter}
             options={[
               { value: 'on', label: t('projects.sslOn') },
@@ -473,7 +473,7 @@ function ProjectsContent({
             <FilterFacet
               icon={Code2}
               label={t('workspace.phpEngine')}
-              allLabel={t('projects.filterAll')}
+              allLabel={t('common.all')}
               value={phpFilter}
               options={phpVersions.map((version) => ({
                 value: version,
@@ -488,7 +488,7 @@ function ProjectsContent({
             <FilterFacet
               icon={Network}
               label={t('workspace.httpEngine')}
-              allLabel={t('projects.filterAll')}
+              allLabel={t('common.all')}
               value={httpEngineFilter}
               options={httpEngines.map((engine) => ({
                 value: engine,
@@ -799,7 +799,7 @@ function ProjectsContent({
                         className="project-activity-link"
                         onClick={() =>
                           void openProjectActivityFile(project.domain, lastFile).catch((error) =>
-                            notify(errorText(t, error, 'projects.toastFileOpenFailed')),
+                            notify(errorText(t, error, 'common.openFileFailed')),
                           )
                         }
                       >
@@ -855,7 +855,7 @@ function ProjectsContent({
             try {
               colorsRef.current = writeProjectTags(tagStorageKey, next, colorsRef.current);
             } catch (error) {
-              message += ` ${errorText(t, error, 'projects.tagsSaveFailed')}`;
+              message += ` ${errorText(t, error, 'err.projectTagsSaveFailed')}`;
             }
             tagsRef.current = next;
             setTagState({ key: tagStorageKey, tags: next, colors: colorsRef.current });

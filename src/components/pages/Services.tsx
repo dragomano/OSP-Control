@@ -232,7 +232,7 @@ export function Services({
           }}
         >
           <RefreshCw size={14} className={syncing ? 'spin' : undefined} aria-hidden="true" />
-          {t('services.checkAgain')}
+          {t('common.checkAgain')}
         </Button>
       </Notice>
       {consolePhpEnabled && (consolePhpConflict || staleConsolePhp) && (
@@ -310,7 +310,7 @@ export function Services({
             className={`filter-chip ${filter === 'all' ? 'active' : ''}`}
             onClick={() => selectFilter('all')}
           >
-            {t('services.filterAll')}
+            {t('common.all')}
             <span className="filter-chip-count">{services.length}</span>
           </Button>
           {visibleGroups.map((group) => (
@@ -367,7 +367,7 @@ export function Services({
                         disabled={removalBlocked || updates.checking}
                         onClick={() => void updates.installMissing(name)}
                       >
-                        {t('services.phpInstall')}
+                        {t('addons.action.install')}
                       </Button>
                     </Actions>
                   </div>
