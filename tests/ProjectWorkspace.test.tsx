@@ -193,6 +193,7 @@ it('launches VitePress preview and build from the project overview', async () =>
   fireEvent.click(build);
   expect(mocks.runStarterNodeAction).toHaveBeenCalledWith(project, 'vitepress', 'build');
   const output = await screen.findByRole('region', { name: t('tasks.runStdout') });
+  expect(screen.getByRole('region', { name: 'Run result' })).toContainElement(output);
   expect(output).toHaveAttribute('tabindex', '0');
   expect(output.textContent).toBe(stdout);
   expect(screen.getByText('node --run build', { exact: true })).toBeVisible();
@@ -207,6 +208,7 @@ it('launches VitePress preview and build from the project overview', async () =>
   expect(mocks.runStarterNodeAction).toHaveBeenLastCalledWith(project, 'vitepress', null);
   expect(manager).toBeDisabled();
   await waitFor(() => expect(manager).toBeEnabled());
+  expect(await screen.findByRole('region', { name: 'Update log' })).toBeVisible();
 });
 
 it('controls a running application and updates Composer dependencies without a starter', async () => {
@@ -219,9 +221,14 @@ it('controls a running application and updates Composer dependencies without a s
   });
   mocks.getProjectApplicationStatus.mockResolvedValue({ running: true, failed: false, output: '' });
   mocks.setProjectApplicationRunning.mockResolvedValue({ running: false, failed: false, output: '' });
-  mocks.updateProjectComposerDependencies.mockImplementation(async (_project, output) =>
-    output('Updating packages'),
-  );
+  let finishUpdate = () => {};
+  const update = new Promise<void>((resolve) => {
+    finishUpdate = resolve;
+  });
+  mocks.updateProjectComposerDependencies.mockImplementation(async (_project, output) => {
+    output('\u001b[32mUpdating packages\u001b[0m');
+    await update;
+  });
   setup();
 
   fireEvent.click(await screen.findByRole('button', { name: 'Stop application' }));
@@ -229,7 +236,13 @@ it('controls a running application and updates Composer dependencies without a s
   await screen.findByRole('button', { name: 'Start application' });
   const composer = screen.getByRole('region', { name: 'Composer' });
   fireEvent.click(within(composer).getByRole('button', { name: 'Update dependencies' }));
+  const log = within(composer).getByText('Update log').closest('details');
+  expect(log).toHaveClass('installation-log');
+  expect(log).toHaveAttribute('open');
+  expect(within(composer).getByText('Updating packages')).toBeVisible();
+  finishUpdate();
   await screen.findByText('Dependencies updated.');
+  expect(log).not.toHaveAttribute('open');
   expect(mocks.updateProjectComposerDependencies).toHaveBeenCalledWith(project, expect.any(Function));
 });
 
@@ -263,8 +276,21 @@ it('offers build, dependency update and additional declared scripts without a st
   expect(mocks.runProjectNodeAction).toHaveBeenLastCalledWith(project, 'build');
   const update = screen.getByRole('button', { name: 'Update dependencies' });
   await waitFor(() => expect(update).toBeEnabled());
+  mocks.runProjectNodeAction.mockResolvedValueOnce({
+    exitCode: 1,
+    stdout: 'Updating packages',
+    stderr: 'A package could not be resolved',
+    truncated: false,
+  });
   fireEvent.click(update);
   expect(mocks.runProjectNodeAction).toHaveBeenLastCalledWith(project, null);
+  const log = await screen.findByRole('region', { name: 'Update log' });
+  expect(await within(log).findByRole('region', { name: t('tasks.runStderr') })).toHaveTextContent(
+    'A package could not be resolved',
+  );
+  expect(within(log).getByRole('region', { name: t('tasks.runStdout') })).toHaveTextContent(
+    'Updating packages',
+  );
   const scripts = screen.getByRole('combobox', { name: 'Script' });
   await waitFor(() => expect(scripts).toBeEnabled());
   expect(
@@ -275,6 +301,8 @@ it('offers build, dependency update and additional declared scripts without a st
   fireEvent.change(scripts, { target: { value: 'test' } });
   fireEvent.click(screen.getByRole('button', { name: 'Run script' }));
   expect(mocks.runProjectNodeAction).toHaveBeenLastCalledWith(project, 'test');
+  expect(await screen.findByRole('region', { name: 'Run result' })).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Update log' })).not.toBeInTheDocument();
 });
 
 it('installs a project example and exposes the built application files', async () => {
@@ -302,11 +330,16 @@ it('installs a project example and exposes the built application files', async (
     phpEngines: [],
     nodeEngines: [],
   });
-  mocks.installProjectExample.mockResolvedValue(undefined);
+  mocks.installProjectExample.mockImplementation(async (_project, progress) => {
+    progress({ phase: 'installing', output: 'Installing the example\n' });
+  });
   setup();
   fireEvent.click(await screen.findByRole('button', { name: 'Start and install' }));
   expect(mocks.installProjectExample).toHaveBeenCalledWith(project, expect.any(Function), ['PostgreSQL-17']);
   expect(await screen.findByText('Example installed.')).toBeInTheDocument();
+  const log = screen.getByText('Installation log').closest('details');
+  expect(log).toHaveClass('installation-log');
+  expect(log).toHaveTextContent('Installing the example');
   expect(await screen.findByRole('button', { name: 'Stop application' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: 'Application files' }));
   expect(await screen.findByRole('button', { name: 'application/Cargo.toml', pressed: true })).toBeVisible();

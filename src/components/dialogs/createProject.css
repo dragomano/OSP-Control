@@ -34,11 +34,8 @@
 .compose-import-result p {
   margin: 0;
 }
-.compose-import-result pre {
-  max-height: 220px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.compose-import-result > .installation-log {
+  margin-top: 0;
 }
 .compose-import-launch-footer {
   flex-wrap: wrap;

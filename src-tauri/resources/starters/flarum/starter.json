@@ -152,14 +152,6 @@
       "be": "Файлы Flarum усталяваны. Адкрыйце сайт, каб наладзіць базу даных і адміністратара.",
       "es": "Archivos de Flarum instalados. Abre el sitio para configurar la base de datos y el administrador."
     },
-    "log": {
-      "en": "Installation output",
-      "ar": "مخرجات التثبيت",
-      "ru": "Журнал установки",
-      "uk": "Журнал встановлення",
-      "be": "Журнал усталявання",
-      "es": "Registro de instalación"
-    },
     "backup": {
       "en": "Project backup before installation: {path}",
       "ar": "النسخة الاحتياطية للمشروع قبل التثبيت: {path}",

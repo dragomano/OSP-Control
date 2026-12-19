@@ -67,6 +67,7 @@ import {
   PathText,
   Select,
 } from '../ui';
+import { InstallationLog } from '../widgets/InstallationLog';
 import { MenuSelect } from '../widgets/MenuSelect';
 import {
   ProjectApplicationButton,
@@ -689,10 +690,11 @@ export function CreateProjectDialog({
             {importedProject.hasPackageJson && <ProjectApplicationNotice application={application} />}
             {createError && <NoticeText role="alert">{createError.message}</NoticeText>}
             {dependencyOutput && (
-              <details open={!!createError}>
-                <summary>{t('dockerImport.output')}</summary>
-                <pre>{dependencyOutput}</pre>
-              </details>
+              <InstallationLog
+                label={t('dockerImport.restoreLog')}
+                output={dependencyOutput}
+                open={busy || !!createError}
+              />
             )}
           </DialogBody>
         ) : options ? (

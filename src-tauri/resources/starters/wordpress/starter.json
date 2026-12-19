@@ -126,14 +126,6 @@
       "be": "Файлы WordPress усталяваны. Адкрыйце сайт, каб завяршыць наладжванне.",
       "es": "Archivos de WordPress instalados. Abre el sitio para completar la configuración."
     },
-    "log": {
-      "en": "Installation output",
-      "ar": "مخرجات التثبيت",
-      "ru": "Журнал установки",
-      "uk": "Журнал встановлення",
-      "be": "Журнал усталявання",
-      "es": "Registro de instalación"
-    },
     "backup": {
       "en": "Project backup before installation: {path}",
       "ar": "النسخة الاحتياطية للمشروع قبل التثبيت: {path}",

@@ -40,8 +40,17 @@ export type TaskRun = Pick<ProjectTask, 'command' | 'domain' | 'name'> &
     | { state: 'error'; error: unknown }
   );
 
-export function TaskRunOutput({ run, showProgress }: { run: TaskRun; showProgress?: boolean }) {
+export function TaskRunOutput({
+  run,
+  title,
+  showProgress,
+}: {
+  run: TaskRun;
+  title?: string;
+  showProgress?: boolean;
+}) {
   const { t } = useI18n();
+  const heading = title ?? t('tasks.runResult');
   const result = run.state === 'finished' ? run.result : null;
   const status = result
     ? result.exitCode === null
@@ -53,9 +62,9 @@ export function TaskRunOutput({ run, showProgress }: { run: TaskRun; showProgres
   const progress = showProgress && run.state === 'running';
 
   return (
-    <section className="tasks-run" aria-label={t('tasks.runResult')}>
+    <section className="tasks-run" aria-label={heading}>
       <div className="tasks-run-head">
-        <strong>{t('tasks.runResult')}</strong>
+        <strong>{heading}</strong>
         {!progress && (
           <Badge
             className="tasks-run-status"

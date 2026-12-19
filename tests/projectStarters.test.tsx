@@ -475,6 +475,10 @@ describe('ProjectStartersWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add install section' }));
     const buttonField = await screen.findByLabelText('Install button');
     expect(buttonField).toHaveValue('Example PHP application');
+    const logField = screen.getByLabelText('Output label');
+    expect(logField).toHaveValue('');
+    expect(logField).toHaveAttribute('placeholder', 'Installation log');
+    fireEvent.change(logField, { target: { value: 'Example setup log' } });
     expect(screen.queryByLabelText('Composer package (create-project)')).toBeNull();
     fireEvent.change(buttonField, { target: { value: 'Install application' } });
     fireEvent.click(screen.getByRole('tab', { name: 'Engine' }));
@@ -490,8 +494,11 @@ describe('ProjectStartersWorkspace', () => {
     expect(saved.manifest.install.createProject).toBe('vendor/package');
     expect(saved.manifest.install.phpVersions).toEqual(['8.4', '8.5']);
     expect(saved.manifest.install.button).toMatchObject({ en: 'Install application' });
+    expect(saved.manifest.install.log).toBe('Example setup log');
     fireEvent.click(screen.getByRole('tab', { name: 'Install texts' }));
     expect(screen.getByLabelText('Install button')).toHaveValue('Install application');
+    expect(screen.getByLabelText('Output label')).toHaveValue('Example setup log');
+    fireEvent.change(screen.getByLabelText('Output label'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('tab', { name: 'Engine' }));
     expect(screen.getByLabelText('Compatible PHP versions (one per line)')).toHaveValue('8.4\n8.5');
 
@@ -528,6 +535,7 @@ describe('ProjectStartersWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalledTimes(2));
     const archived = mocks.saveProjectStarter.mock.calls[1][0];
+    expect(archived.manifest.install.log).toBeUndefined();
     expect(archived.manifest.install.phpVersions).toBeUndefined();
     expect(archived.manifest.install.archive.url).toBe('https://example.org/app-{version}.zip');
     expect(archived.manifest.install.archive.extract.requiredFiles).toEqual(['index.php', 'wp-load.php']);

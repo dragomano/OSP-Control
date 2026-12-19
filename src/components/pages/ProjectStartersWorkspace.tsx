@@ -434,7 +434,6 @@ export function ProjectStartersWorkspace({
         hint: '',
         unsaved: '',
         done: '',
-        log: '',
         backup: '',
         phases: {},
         createProject: '',
@@ -478,7 +477,7 @@ export function ProjectStartersWorkspace({
       changeInstall({ archive: undefined });
     }
   };
-  type InstallTextKey = 'title' | 'pending' | 'button' | 'hint' | 'unsaved' | 'done' | 'log' | 'backup';
+  type InstallTextKey = 'title' | 'pending' | 'button' | 'hint' | 'unsaved' | 'done' | 'backup';
   const installText = (key: InstallTextKey) => editableStarterText(install?.[key], language);
   const changeInstallText = (key: InstallTextKey, value: string) => {
     const current: StarterText | undefined = install?.[key];
@@ -493,13 +492,19 @@ export function ProjectStartersWorkspace({
   };
   const commandText = (steps: string[][]) => steps.map((args) => args.join(' ')).join('\n');
   const parseCommands = (value: string): string[][] => parseList(value).map((line) => line.split(/\s+/));
-  const installField = (labelKey: string, value: string, onChange: (value: string) => void) => (
+  const installField = (
+    labelKey: string,
+    value: string,
+    onChange: (value: string) => void,
+    placeholder?: string,
+  ) => (
     <FormRow className="workspace-setting" key={labelKey}>
       <b>{t(labelKey)}</b>
       <Input
         className="starter-input"
         aria-label={t(labelKey)}
         disabled={busy}
+        placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
@@ -606,8 +611,11 @@ export function ProjectStartersWorkspace({
               {installField('starter.installDone', installText('done'), (value) =>
                 changeInstallText('done', value),
               )}
-              {installField('starter.installLog', installText('log'), (value) =>
-                changeInstallText('log', value),
+              {installField(
+                'starter.installLog',
+                editableStarterText(install.log, language),
+                (value) => changeInstall({ log: optionalText(install.log, value) }),
+                t('installation.log'),
               )}
               {installField('starter.installBackup', installText('backup'), (value) =>
                 changeInstallText('backup', value),

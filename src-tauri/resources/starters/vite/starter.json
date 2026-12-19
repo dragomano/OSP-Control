@@ -167,14 +167,6 @@
       "be": "Vite гатовы. Адкрыйце сайт праекта.",
       "es": "Vite está listo. Abre el sitio del proyecto."
     },
-    "log": {
-      "en": "Installation output",
-      "ar": "مخرجات التثبيت",
-      "ru": "Журнал установки",
-      "uk": "Журнал встановлення",
-      "be": "Журнал усталявання",
-      "es": "Registro de instalación"
-    },
     "backup": {
       "en": "Scaffold backup: {path}",
       "ar": "النسخة الاحتياطية للهيكل الأولي: {path}",

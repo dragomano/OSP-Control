@@ -81,6 +81,7 @@ import {
   Tab as UITab,
 } from '../ui';
 import { ConfigEditor, FileContentPlaceholder } from '../widgets/ConfigEditor';
+import { InstallationLog } from '../widgets/InstallationLog';
 import { NodePackageManagerSelect, useNodePackageManagers } from '../widgets/NodePackageManagerSelect';
 import { PageHeader } from '../widgets/PageHeader';
 import {
@@ -175,7 +176,9 @@ export function ProjectWorkspace({
   const [files, setFiles] = useState<Record<string, FileDraft>>({});
   const [tasks, setTasks] = useState<ProjectTask[] | null>(null);
   const [lastTaskRun, setLastTaskRun] = useState<TaskRun | null>(null);
-  const [nodeActionRun, setNodeActionRun] = useState<TaskRun | null>(null);
+  const [nodeActionRun, setNodeActionRun] = useState<(TaskRun & { updatesDependencies: boolean }) | null>(
+    null,
+  );
   const [packageScript, setPackageScript] = useState('');
   const [composerUpdate, setComposerUpdate] = useState<{
     running: boolean;
@@ -662,6 +665,7 @@ export function ProjectWorkspace({
         : '',
       domain: project.domain,
       name: label,
+      updatesDependencies: script === null,
     };
     setNodeActionRun({ ...task, state: 'running' });
     try {
@@ -1155,7 +1159,13 @@ export function ProjectWorkspace({
                           {doc?.hasPackageJson && <ProjectApplicationNotice application={application} />}
                           {nodeActionRun && (
                             <Suspense fallback={null}>
-                              <TaskRunOutput run={nodeActionRun} showProgress />
+                              <TaskRunOutput
+                                run={nodeActionRun}
+                                title={
+                                  nodeActionRun.updatesDependencies ? t('dependencyUpdate.log') : undefined
+                                }
+                                showProgress
+                              />
                             </Suspense>
                           )}
                         </Panel>
@@ -1191,10 +1201,11 @@ export function ProjectWorkspace({
                             )
                           )}
                           {composerUpdate?.output && (
-                            <details>
-                              <summary>{t('composerUpdate.output')}</summary>
-                              <pre className="project-app-output">{composerUpdate.output}</pre>
-                            </details>
+                            <InstallationLog
+                              label={t('dependencyUpdate.log')}
+                              output={composerUpdate.output}
+                              open={composerUpdate.running || composerUpdate.error != null}
+                            />
                           )}
                         </Panel>
                       )}
@@ -1285,10 +1296,11 @@ export function ProjectWorkspace({
                             )}
                           <ProjectApplicationNotice application={application} />
                           {exampleInstallOutput && (
-                            <details open={installingApplication || exampleInstallError != null}>
-                              <summary>{t('projectApplication.output')}</summary>
-                              <pre className="project-app-output">{exampleInstallOutput}</pre>
-                            </details>
+                            <InstallationLog
+                              label={t('installation.log')}
+                              output={exampleInstallOutput}
+                              open={installingApplication || exampleInstallError != null}
+                            />
                           )}
                         </Panel>
                       )}

@@ -59,7 +59,7 @@
   padding: 17px;
   margin-bottom: 16px;
 }
-.workspace-project-actions .tasks-run {
+.workspace-project-actions > :is(.tasks-run, .ui-operation-progress) {
   margin-top: 12px;
 }
 .workspace-package-scripts {

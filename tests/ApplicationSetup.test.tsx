@@ -120,7 +120,10 @@ it('renders and submits fields for an arbitrary starter using only its manifest'
   const install = installConfig('flarum');
   const spec = install?.setup;
   if (!install || !spec) throw new Error('Expected a bundled setup declaration');
-  vi.mocked(installProjectStarter).mockResolvedValue({ backupPath: 'C:/OSPanel/backups/starters/demo.test' });
+  vi.mocked(installProjectStarter).mockImplementation(async (_project, _starterId, progress) => {
+    progress({ phase: 'installing', output: 'Preparing the example site\n' });
+    return { backupPath: 'C:/OSPanel/backups/starters/demo.test' };
+  });
   setup(
     false,
     'example-app',
@@ -128,6 +131,7 @@ it('renders and submits fields for an arbitrary starter using only its manifest'
     {
       ...install,
       button: 'Set up example',
+      log: { en: 'Example setup log' },
       setup: {
         ...spec,
         done: 'Example installed',
@@ -147,6 +151,7 @@ it('renders and submits fields for an arbitrary starter using only its manifest'
     'en',
   );
   expect(await screen.findByText('Example installed')).toBeVisible();
+  expect(screen.getByText('Example setup log')).toBeVisible();
 });
 
 describe('Node scaffold package manager', () => {
@@ -328,6 +333,7 @@ describe('Symfony setup', () => {
     const { onInstalled, onBusyChange } = setup(false, 'symfony');
     await clickInstall('Install Symfony');
     expect(await screen.findByRole('status')).toHaveTextContent('Installing Symfony with Composer');
+    expect(screen.getByText('Installation log')).toBeVisible();
     await act(async () => {
       finish({ backupPath: 'C:/OSPanel/backups/starters/symfony-site.test' });
     });

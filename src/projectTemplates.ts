@@ -137,8 +137,7 @@ export function validComposerProjectVariant(item: ComposerProjectVariant): boole
   );
 }
 
-// The optional one-click installer declared by the starter author: texts, phases
-// and engine commands all come from the package, the core stays generic.
+// The optional one-click installer declares package-specific texts, phases and engine commands.
 export type StarterInstall = {
   title: StarterText;
   pending: StarterText;
@@ -146,7 +145,7 @@ export type StarterInstall = {
   hint: StarterText;
   unsaved: StarterText;
   done: StarterText;
-  log: StarterText;
+  log?: StarterText;
   backup: StarterText;
   phases: Record<string, StarterText>;
   createProject: string;

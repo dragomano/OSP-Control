@@ -16,8 +16,8 @@ import type { StarterInstall } from '../../projectTemplates';
 import { composerProjectSelection, starterText } from '../../projectTemplates';
 import type { WorkspaceDatabase } from '../../projectWorkspace';
 import { useWindowIdleBlock } from '../../windowIdle';
-import { stripTerminalColors } from '../shared';
 import { Button, ErrorNotice, Field, Input, OperationProgress, PathText, SectionPanel, Select } from '../ui';
+import { InstallationLog } from '../widgets/InstallationLog';
 import { NodePackageManagerSelect } from '../widgets/NodePackageManagerSelect';
 import './applicationSetup.css';
 
@@ -85,7 +85,7 @@ export function ApplicationSetup({
     };
   }, [dirty, domain, path, result, running, starterId, status]);
   const modulesToStart = modulesNeedingStart(moduleStatuses ?? undefined, Object.keys(moduleStatuses ?? {}));
-  type InstallTextKey = 'title' | 'pending' | 'button' | 'hint' | 'unsaved' | 'done' | 'log' | 'backup';
+  type InstallTextKey = 'title' | 'pending' | 'button' | 'hint' | 'unsaved' | 'done' | 'backup';
   const text = (key: InstallTextKey) => starterText(install?.[key], lang);
   const scaffold = install?.nodeScaffold;
   const scaffoldTemplate = scaffold?.templates.find(({ id }) => id === selection) ?? scaffold?.templates[0];
@@ -304,10 +304,11 @@ export function ApplicationSetup({
         </p>
       )}
       {output && (
-        <details open={running || !!error}>
-          <summary>{text('log')}</summary>
-          <pre>{stripTerminalColors(output)}</pre>
-        </details>
+        <InstallationLog
+          label={starterText(install?.log, lang).trim() || t('installation.log')}
+          output={output}
+          open={running || !!error}
+        />
       )}
     </SectionPanel>
   );

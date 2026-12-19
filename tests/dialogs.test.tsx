@@ -510,7 +510,14 @@ describe('CreateProjectDialog', () => {
       onProgress({ phase: 'copying', bytes: 42, total: 128 });
       return pending;
     });
-    mocks.restoreDockerDependencies.mockResolvedValue(undefined);
+    let finishRestore = () => {};
+    const restoration = new Promise<void>((resolve) => {
+      finishRestore = resolve;
+    });
+    mocks.restoreDockerDependencies.mockImplementation(async (_domain, _directories, onOutput) => {
+      onOutput('\u001b[32mRestoring project packages\u001b[0m\n');
+      await restoration;
+    });
     const { onCreated, onClose } = renderDialog();
     await screen.findByLabelText('Domain name');
     pickMenu('Project template', 'Import from Docker Compose');
@@ -535,7 +542,13 @@ describe('CreateProjectDialog', () => {
     expect(mocks.restoreDockerDependencies).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Start application' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Restore dependencies' }));
+    const log = screen.getByText('Restore log').closest('details');
+    expect(log).toHaveClass('installation-log');
+    expect(log).toHaveAttribute('open');
+    expect(screen.getByText('Restoring project packages')).toBeVisible();
+    finishRestore();
     await screen.findByText('Dependencies restored.');
+    expect(log).not.toHaveAttribute('open');
     expect(mocks.restoreDockerDependencies).toHaveBeenCalledWith(
       'shop.test',
       ['.', 'app'],

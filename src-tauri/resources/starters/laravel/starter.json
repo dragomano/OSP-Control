@@ -157,14 +157,6 @@
       "be": "Laravel усталяваны ў корань праекта. Адкрыйце сайт праекта.",
       "es": "Laravel instalado en la raíz del proyecto. Abre el sitio del proyecto."
     },
-    "log": {
-      "en": "Installation output",
-      "ar": "مخرجات التثبيت",
-      "ru": "Журнал установки",
-      "uk": "Журнал встановлення",
-      "be": "Журнал усталявання",
-      "es": "Registro de instalación"
-    },
     "backup": {
       "en": "Project backup before installation: {path}",
       "ar": "النسخة الاحتياطية للمشروع قبل التثبيت: {path}",

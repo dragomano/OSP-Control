@@ -149,14 +149,6 @@
       "be": "Symfony усталяваны ў корань праекта. Адкрыйце сайт праекта.",
       "es": "Symfony instalado en la raíz del proyecto. Abre el sitio del proyecto."
     },
-    "log": {
-      "en": "Composer output",
-      "ar": "مخرجات Composer",
-      "ru": "Вывод Composer",
-      "uk": "Вивід Composer",
-      "be": "Вывад Composer",
-      "es": "Salida de Composer"
-    },
     "backup": {
       "en": "Project backup before installation: {path}",
       "ar": "النسخة الاحتياطية للمشروع قبل التثبيت: {path}",

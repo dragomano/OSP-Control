@@ -269,8 +269,8 @@ pub(crate) struct InstallConfig {
     pub unsaved: Text,
     #[serde(default)]
     pub done: Text,
-    #[serde(default)]
-    pub log: Text,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<Text>,
     #[serde(default)]
     pub backup: Text,
     #[serde(default)]
@@ -746,7 +746,7 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
             && text_valid(&install.hint)
             && text_valid(&install.unsaved)
             && text_valid(&install.done)
-            && text_valid(&install.log)
+            && install.log.as_ref().is_none_or(text_valid)
             && text_valid(&install.backup)
             && install.phases.len() <= 8
             && install.phases.keys().all(|k| {
@@ -1315,6 +1315,9 @@ mod tests {
                 doc.manifest.id
             );
             assert!(!manifest.get("install").is_some_and(has_null), "{}", doc.manifest.id);
+            if doc.manifest.install.as_ref().is_some_and(|install| install.log.is_none()) {
+                assert!(manifest["install"].get("log").is_none(), "{}", doc.manifest.id);
+            }
         }
     }
 

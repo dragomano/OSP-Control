@@ -45,26 +45,6 @@
 .application-setup-variant-note {
   white-space: pre-line;
 }
-.application-setup details {
-  margin-top: 14px;
-  font-size: 12px;
-}
-.application-setup summary {
-  cursor: pointer;
-  color: var(--muted);
-}
-.application-setup pre {
-  max-height: 220px;
-  overflow: auto;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-  font: 11px / 1.65 var(--font-code);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .application-setup-progress {
   margin-top: 12px;
 }
