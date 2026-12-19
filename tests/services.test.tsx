@@ -113,6 +113,37 @@ describe('Module connection', () => {
   });
 });
 
+describe('Removed modules', () => {
+  it('starts collapsed and counts the modules shown in the archive as the list changes', () => {
+    const nginx = { name: 'Nginx', backupId: 'example-nginx' };
+    const bind = { name: 'Bind', backupId: 'example-bind' };
+    const php = { name: 'PHP-8.5', backupId: 'example-php' };
+    const onRestoreModule = vi.fn().mockResolvedValue(true);
+    const { props, rerender } = renderServices({
+      removedModules: [nginx, bind, php],
+      installablePhpModules: [php.name],
+      onRestoreModule,
+    });
+    const toggle = screen.getByRole('button', { name: `${t('services.removedTitle')} 2`, expanded: false });
+    expect(screen.queryByRole('heading', { name: nginx.name })).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const archive = within(toggle.parentElement as HTMLElement);
+    expect(archive.getByRole('heading', { name: nginx.name })).toBeVisible();
+    expect(archive.getByRole('heading', { name: bind.name })).toBeVisible();
+    expect(archive.queryByRole('heading', { name: php.name })).not.toBeInTheDocument();
+
+    rerender(servicesView({ ...props, removedModules: [bind, php] }));
+    expect(toggle).toHaveAccessibleName(`${t('services.removedTitle')} 1`);
+    expect(archive.getByRole('heading', { name: bind.name })).toBeVisible();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(archive.queryByRole('heading', { name: bind.name })).not.toBeInTheDocument();
+  });
+});
+
 describe('Services async actions', () => {
   it('opens PHP settings from the profile name without duplicating the action in the menu', () => {
     const onProfiles = vi.fn();

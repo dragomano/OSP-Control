@@ -93,6 +93,7 @@ export function Services({
   const [syncing, setSyncing] = useState(false);
   const [restartingAll, setRestartingAll] = useState(false);
   const [collapsed, setCollapsed] = useState<Partial<Record<ServiceGroupId, boolean>>>({});
+  const [archiveExpanded, setArchiveExpanded] = useState(false);
   const [consolePhp, setConsolePhpState] = useState<ConsolePhp>();
   const [consolePhpBusy, setConsolePhpBusy] = useState(false);
   const phpModules = services.filter(({ name }) => /^PHP-\d+\.\d+$/.test(name)).map(({ name }) => name);
@@ -275,30 +276,46 @@ export function Services({
       )}
       {archivedModules.length > 0 && onRestoreModule && (
         <section className="service-group">
-          <h2 className="service-archive-heading">{t('services.removedTitle')}</h2>
-          <div className="service-list">
-            {archivedModules.map(({ name, backupId }) => (
-              <Panel className="service-row service-archive-row" key={name} aria-busy={isBusy(name)}>
-                <div className="service-row-icon">
-                  <Archive size={17} />
-                </div>
-                <div className="service-archive-details">
-                  <h3>{name}</h3>
-                  <span>{t('services.backupAvailable')}</span>
-                </div>
-                <Button
-                  variant="primary"
-                  type="button"
-                  className="primary-button"
-                  disabled={removalBlocked}
-                  onClick={() => void restore(name, backupId)}
-                >
-                  <RotateCcw size={14} className={pendingServices?.has(name) ? 'spin' : undefined} />
-                  {t('settings.backupsRestore')}
-                </Button>
-              </Panel>
-            ))}
-          </div>
+          <Button
+            variant="ghost"
+            type="button"
+            className="service-group-head"
+            aria-expanded={archiveExpanded}
+            onClick={() => setArchiveExpanded((expanded) => !expanded)}
+          >
+            {archiveExpanded ? (
+              <ChevronDown size={13} aria-hidden="true" />
+            ) : (
+              <ChevronRight size={13} aria-hidden="true" />
+            )}
+            <span className="service-group-name">{t('services.removedTitle')}</span>{' '}
+            <span className="service-group-count">{archivedModules.length}</span>
+          </Button>
+          {archiveExpanded && (
+            <div className="service-list">
+              {archivedModules.map(({ name, backupId }) => (
+                <Panel className="service-row service-archive-row" key={name} aria-busy={isBusy(name)}>
+                  <div className="service-row-icon">
+                    <Archive size={17} />
+                  </div>
+                  <div className="service-archive-details">
+                    <h3>{name}</h3>
+                    <span>{t('services.backupAvailable')}</span>
+                  </div>
+                  <Button
+                    variant="primary"
+                    type="button"
+                    className="primary-button"
+                    disabled={removalBlocked}
+                    onClick={() => void restore(name, backupId)}
+                  >
+                    <RotateCcw size={14} className={pendingServices?.has(name) ? 'spin' : undefined} />
+                    {t('settings.backupsRestore')}
+                  </Button>
+                </Panel>
+              ))}
+            </div>
+          )}
         </section>
       )}
       {visibleGroups.length > 0 && (
