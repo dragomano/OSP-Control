@@ -101,7 +101,7 @@ export function MenuIconPicker({
                 setPage(0);
               }}
             >
-              {t(`menu.icons.${filter}`)}
+              {t(filter === 'all' ? 'common.all' : `menu.icons.${filter}`)}
             </Button>
           ))}
         </div>

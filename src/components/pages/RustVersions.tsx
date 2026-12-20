@@ -375,7 +375,7 @@ export function RustVersions({ state }: { state: ReturnType<typeof useRustAddon>
           <PathText text={t('addons.rust.activation')} />
         </p>
       )}
-      <Actions className="rust-actions">
+      <Actions className="addon-footer-actions">
         {(inventory.ready || inventory.systemPrimary) && (
           <>
             <Button
@@ -385,7 +385,7 @@ export function RustVersions({ state }: { state: ReturnType<typeof useRustAddon>
               onClick={() => void open(true)}
             >
               <Terminal size={15} aria-hidden="true" />
-              {t('addons.rust.terminal')}
+              {t('common.openTerminal')}
             </Button>
             <Button type="button" className="secondary-button" onClick={() => void open(false)}>
               <FolderOpen size={15} aria-hidden="true" />

@@ -14,6 +14,7 @@ export type Translator = (key: string, vars?: Record<string, string | number>) =
 // User-maintained locale files may still use the keys from before the shared translations.
 const previousLocaleKeys: Record<string, readonly string[]> = {
   'addons.action.install': ['services.phpInstall'],
+  'addons.primarySwitchRequired': ['addons.go.primaryProtected'],
   'addons.system.unmanaged': ['addons.rust.systemUnmanaged'],
   'common.all': ['projects.filterAll', 'services.filterAll', 'menu.icons.all'],
   'common.checkAgain': ['diag.rerun', 'services.checkAgain'],
@@ -30,6 +31,7 @@ const previousLocaleKeys: Record<string, readonly string[]> = {
     'configs.toastFolderFailed',
     'settings.backupsOpenFolderFailed',
   ],
+  'common.openTerminal': ['workspace.openTerminal'],
   'common.osPanel': ['nav.machine', 'hosts.panelSource'],
   'common.refresh': ['mail.refresh', 'profiles.reload'],
   'common.retry': ['settings.storageRetry', 'settings.backupsRetry'],

@@ -1382,6 +1382,8 @@ export type GoVersions = {
   activeVersion?: string | null;
 };
 export type GoVersionAction = 'install' | 'primary' | 'remove';
+export type PythonVersions = { installed: string[]; primary: string | null };
+export type PythonAction = 'install' | 'update' | 'primary' | 'remove';
 export type SystemRuntimeId = 'go' | 'node';
 export type SystemRuntime = {
   version: string;
@@ -1484,6 +1486,39 @@ export async function openRustAddon(terminal: boolean): Promise<void> {
 export async function getGoVersions(): Promise<GoVersions> {
   if (!isTauri()) throw new Error('err.goMissing');
   return invoke('get_go_versions', customPathArgs());
+}
+
+export async function getPythonVersions(): Promise<PythonVersions> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  return invoke('get_python_versions', customPathArgs());
+}
+
+export async function getPythonReleases(): Promise<string[]> {
+  if (!isTauri()) return [];
+  return invoke('get_python_releases');
+}
+
+export async function changePythonVersion(
+  action: PythonAction,
+  target: string,
+  primary: string | null,
+  previous: string | null,
+  onProgress?: DownloadListener,
+): Promise<PythonVersions> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  return invoke('change_python_version', {
+    action,
+    target,
+    primary,
+    previous,
+    ...customPathArgs(),
+    onProgress: await downloadChannel(onProgress),
+  });
+}
+
+export async function openPythonTerminal(): Promise<void> {
+  if (!isTauri()) throw new Error('err.desktopOnly');
+  await invoke('open_python_terminal', customPathArgs());
 }
 
 export async function getGoReleases(): Promise<string[]> {

@@ -95,7 +95,9 @@ export function useGoVersions(
           t(
             action === 'primary' && inventory.systemPrimary
               ? 'addons.system.confirmAddonRestore'
-              : `addons.go.confirm.${action}`,
+              : action === 'primary'
+                ? 'addons.go.confirm.primary'
+                : 'addons.confirm.removeAddonVersion',
             {
               version,
               runtime: t('addons.go.title'),
@@ -141,6 +143,7 @@ export function GoVersions({ state }: { state: ReturnType<typeof useGoVersions> 
   const { inventory, catalog, loading, working, download, inventoryError, catalogError, blocked, run } =
     state;
   const rows = versionRows(inventory?.installed ?? [], catalog);
+  const versionsTitle = t('addons.runtimeVersions', { runtime: t('addons.go.title') });
 
   function button(action: GoVersionAction, version: string) {
     const Icon = icons[action];
@@ -156,7 +159,7 @@ export function GoVersions({ state }: { state: ReturnType<typeof useGoVersions> 
           action === 'primary' && 'accent-border-button',
         )}
         aria-label={`${label} ${version}`}
-        title={protectedVersion ? t('addons.go.primaryProtected') : undefined}
+        title={protectedVersion ? t('addons.primarySwitchRequired') : undefined}
         disabled={loading || !!working || blocked || protectedVersion}
         onClick={() => void run(action, version)}
       >
@@ -202,7 +205,7 @@ export function GoVersions({ state }: { state: ReturnType<typeof useGoVersions> 
         </Notice>
       )}
       <Panel className="service-list addons-panel" aria-busy={loading && !working}>
-        <h2>{t('addons.go.versions')}</h2>
+        <h2>{versionsTitle}</h2>
         {working && (
           <OperationProgress
             className="addons-progress"
@@ -215,7 +218,7 @@ export function GoVersions({ state }: { state: ReturnType<typeof useGoVersions> 
           />
         )}
         <VersionTableHeader />
-        <ul className="node-versions" aria-label={t('addons.go.versions')}>
+        <ul className="node-versions" aria-label={versionsTitle}>
           {rows.map(({ branch, version, available }) => {
             const primary = version === inventory.primary && !inventory.systemPrimary;
             const offer = available && !inventory.installed.includes(available);

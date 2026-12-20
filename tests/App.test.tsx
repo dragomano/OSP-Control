@@ -101,8 +101,9 @@ describe('desktop documentation', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Documentation' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Add-ons' }));
-    await screen.findByText('Example add-on');
-    fireEvent.click(screen.getByRole('button', { name: 'Documentation' }));
+    const addonRow = (await screen.findByText('Example add-on')).closest<HTMLElement>('.addon-row');
+    if (!addonRow) throw new Error('Expected an add-on row');
+    fireEvent.click(within(addonRow).getByRole('button', { name: 'Documentation' }));
 
     expect(openInBrowser).toHaveBeenNthCalledWith(1, 'https://php.example/manual/en/');
     expect(openInBrowser).toHaveBeenNthCalledWith(2, addonUrl);

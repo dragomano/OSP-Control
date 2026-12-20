@@ -52,6 +52,7 @@ mod project_tasks;
 mod project_templates;
 mod project_workspace;
 mod projects;
+mod python_addon;
 mod rust_addon;
 mod services;
 mod settings;
@@ -429,6 +430,10 @@ fn main() {
             rust_addon::get_rust_releases,
             rust_addon::change_rust_addon,
             rust_addon::open_rust_addon,
+            python_addon::get_python_versions,
+            python_addon::get_python_releases,
+            python_addon::change_python_version,
+            python_addon::open_python_terminal,
             node_package_manager::get_node_package_managers,
             node_package_manager::get_node_package_manager_details,
             node_package_manager_install::get_node_package_manager_releases,

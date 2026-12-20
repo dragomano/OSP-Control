@@ -218,6 +218,7 @@ const isTypingTarget = (target: EventTarget | null): boolean =>
 
 export type AppView = {
   page: Page;
+  addonsView: AddonsView;
   theme: ThemeMode;
   palette: string;
   lang: string;
@@ -237,6 +238,7 @@ export type SavedMainView = {
 };
 export type AppProps = {
   initialPage?: Page;
+  initialAddonsView?: AddonsView;
   initialLocale?: {
     lang: string;
     locales?: LocaleInfo[];
@@ -246,13 +248,19 @@ export type AppProps = {
   ViewSync?: ComponentType<{ state: AppView }>;
 };
 
-function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }: AppProps) {
+function App({
+  initialPage = 'overview',
+  initialAddonsView = 'addons',
+  initialLocale,
+  restoredView,
+  ViewSync,
+}: AppProps) {
   const [page, setPage] = useState<Page>(restoredView?.page ?? initialPage);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState<{ id: string }>();
   const [searchStarters, setSearchStarters] = useState<StarterEntry[]>([]);
   const [searchRuntimeAddons, setSearchRuntimeAddons] = useState<RuntimeAddon[]>([]);
-  const [addonsView, setAddonsView] = useState<AddonsView>('addons');
+  const [addonsView, setAddonsView] = useState<AddonsView>(initialAddonsView);
   useEffect(() => {
     if (page !== 'addons') setAddonsView('addons');
   }, [page]);
@@ -1518,7 +1526,7 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
     {
       id: 'addons.go',
       titleKey: 'addons.go.title',
-      keywordsKey: 'addons.go.versions',
+      keywords: t('addons.runtimeVersions', { runtime: t('addons.go.title') }),
       aliases: ['golang'],
       sectionKey: 'nav.addons',
       icon: Code2,
@@ -1538,6 +1546,18 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
       run: () => {
         navigateTo('addons', undefined, 'addons-tab-node');
         setAddonsView('node');
+      },
+    },
+    {
+      id: 'addons.python',
+      titleKey: 'addons.python.title',
+      keywords: t('addons.runtimeVersions', { runtime: t('addons.python.title') }),
+      aliases: ['cpython', 'pip', 'venv'],
+      sectionKey: 'nav.addons',
+      icon: Code2,
+      run: () => {
+        navigateTo('addons', undefined, 'addons-tab-python');
+        setAddonsView('python');
       },
     },
     {
@@ -1617,6 +1637,7 @@ function App({ initialPage = 'overview', initialLocale, restoredView, ViewSync }
         <ViewSync
           state={{
             page,
+            addonsView,
             theme: themeMode,
             palette: colorTheme,
             lang,

@@ -14,6 +14,74 @@ const START: &str = "; OSP Control: system SDK";
 const END: &str = "; OSP Control: end system SDK";
 const SAVED: &str = "; OSP Control: portable: ";
 pub(crate) const SYSTEM_ONLY: &str = "; OSP Control: system-only add-on\n";
+pub(crate) const PANEL_CONSOLE: &str = concat!(
+    "comment = ::\r\n",
+    "destination = {root_dir}\\data\\cli\\env_{addon_name}.bat\r\n",
+    "directory_separator = \\\r\n",
+    "enabled = on\r\n",
+    "encoding = UTF8\r\n",
+    "source_dir = {root_dir}\\system\\templates\r\n",
+);
+
+fn section_name(line: &str) -> Option<&str> {
+    Some(line.trim_start_matches('\u{feff}').trim().strip_prefix('[')?.strip_suffix(']')?.trim())
+}
+
+fn assignment(line: &str) -> Option<(&str, &str)> {
+    let start = line.trim_start();
+    if start.starts_with([';', '#', '[']) {
+        return None;
+    }
+    line.split_once('=')
+}
+
+pub(crate) fn align_metadata(content: &str) -> String {
+    let mut aligned = String::with_capacity(content.len());
+    for raw in content.split_inclusive('\n') {
+        let line = raw.trim_end_matches(['\r', '\n']);
+        if let Some((key, value)) = assignment(line) {
+            // OSPanel's bundled add-ons put '=' in column 26.
+            aligned.push_str(&format!("{:<24} = {}", key.trim(), value.trim_start_matches([' ', '\t'])));
+            aligned.push_str(&raw[line.len()..]);
+        } else {
+            aligned.push_str(raw);
+        }
+    }
+    aligned
+}
+
+pub(crate) fn add_metadata_defaults(content: &str, section: &str, defaults: &str) -> String {
+    let sections = ini_sections(content);
+    let values = sections.iter().find(|(name, _)| name.trim().eq_ignore_ascii_case(section));
+    let newline = if content.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut missing = String::new();
+    for line in defaults.lines() {
+        if let Some((key, _)) = assignment(line)
+            && values.is_none_or(|(_, values)| !values.contains_key(&key.trim().to_ascii_lowercase()))
+        {
+            missing.push_str(line);
+            missing.push_str(newline);
+        }
+    }
+    if missing.is_empty() {
+        return content.to_owned();
+    }
+    let mut updated = content.to_owned();
+    let mut start = 0;
+    for line in content.split_inclusive('\n') {
+        start += line.len();
+        if section_name(line).is_some_and(|name| name.eq_ignore_ascii_case(section)) {
+            if !line.ends_with('\n') {
+                updated.insert_str(start, newline);
+                start += newline.len();
+            }
+            updated.insert_str(start, &missing);
+            return updated;
+        }
+    }
+    updated.push_str(&format!("{newline}[{section}]{newline}{missing}"));
+    updated
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -96,15 +164,12 @@ fn restore(content: &str) -> Result<String, CommandError> {
 }
 
 fn with_values(content: &str, section: &str, values: &[(&str, &str)]) -> Result<String, CommandError> {
-    fn header(line: &str) -> Option<&str> {
-        Some(line.trim_start_matches('\u{feff}').trim().strip_prefix('[')?.strip_suffix(']')?.trim())
-    }
     let mut lines = content.split_inclusive('\n');
     let mut result = String::with_capacity(content.len());
     let mut found = false;
     for line in lines.by_ref() {
         result.push_str(line);
-        if header(line).is_some_and(|name| name.eq_ignore_ascii_case(section)) {
+        if section_name(line).is_some_and(|name| name.eq_ignore_ascii_case(section)) {
             found = true;
             break;
         }
@@ -115,11 +180,21 @@ fn with_values(content: &str, section: &str, values: &[(&str, &str)]) -> Result<
     let newline = if content.contains("\r\n") { "\r\n" } else { "\n" };
     result.push_str(&format!("{START}{newline}"));
     for (key, value) in values {
-        result.push_str(&format!("{key} = {value}{newline}"));
+        let original_key = lines
+            .clone()
+            .take_while(|line| section_name(line).is_none())
+            .filter_map(assignment)
+            .map(|(key, _)| key)
+            .find(|existing| existing.trim().eq_ignore_ascii_case(key));
+        if let Some(original_key) = original_key {
+            result.push_str(&format!("{original_key}= {value}{newline}"));
+        } else {
+            result.push_str(&format!("{key} = {value}{newline}"));
+        }
     }
     result.push_str(&format!("{END}{newline}"));
     let mut lines = lines.peekable();
-    while lines.peek().is_some_and(|line| header(line).is_none()) {
+    while lines.peek().is_some_and(|line| section_name(line).is_none()) {
         let line = lines.next().unwrap();
         let replaced = !line.trim_start().starts_with([';', '#'])
             && line
@@ -131,7 +206,7 @@ fn with_values(content: &str, section: &str, values: &[(&str, &str)]) -> Result<
         result.push_str(line);
     }
     for line in lines {
-        if header(line).is_some_and(|name| name.eq_ignore_ascii_case(section)) {
+        if section_name(line).is_some_and(|name| name.eq_ignore_ascii_case(section)) {
             return Err(invalid());
         }
         result.push_str(line);
@@ -182,8 +257,16 @@ pub(crate) fn use_system(
 pub(crate) fn use_portable(ini: &Path, available: bool) -> Result<(), CommandError> {
     let original = fs::read_to_string(ini)?;
     let mut restored = restore(&original)?;
-    if available && restored.starts_with(SYSTEM_ONLY) {
-        restored = restored[SYSTEM_ONLY.len()..].replacen("enabled = off", "enabled = on", 1);
+    if available && let Some(portable) = restored.strip_prefix(SYSTEM_ONLY) {
+        restored = portable
+            .lines()
+            .filter_map(assignment)
+            .find(|(key, _)| key.trim().eq_ignore_ascii_case("enabled"))
+            .filter(|(_, value)| value.trim() == "off")
+            .map_or_else(
+                || portable.to_owned(),
+                |(key, value)| portable.replacen(&format!("{key}={value}"), &format!("{key}= on"), 1),
+            );
     }
     if restored != original {
         replace_package_metadata(ini, &restored)?;
@@ -218,5 +301,22 @@ mod tests {
             restore(&active.replace("GOCACHE = workspace", "GOCACHE = cache")).unwrap(),
             original.replace("GOCACHE = workspace", "GOCACHE = cache"),
         );
+    }
+
+    #[test]
+    fn switches_an_aligned_system_only_addon_back_to_portable() {
+        let dir = tempfile::tempdir().unwrap();
+        let ini = dir.path().join("addon.ini");
+        let base = align_metadata(&format!(
+            "{SYSTEM_ONLY}[main]\r\nenabled = off\r\n[environment]\r\nPATH = portable;%PATH%\r\n"
+        ));
+        let active = with_values(&base, "main", &[("enabled", "on")]).unwrap();
+        let active = with_values(&active, "environment", &[("PATH", "system;%PATH%")]).unwrap();
+        assert!(active.lines().filter_map(assignment).all(|(key, _)| key.len() == 25));
+        fs::write(&ini, active).unwrap();
+        use_portable(&ini, true).unwrap();
+        let restored = fs::read_to_string(ini).unwrap();
+        assert_eq!(enabled_environment(&restored).unwrap()["path"], "portable;%PATH%");
+        assert!(restored.lines().filter_map(assignment).all(|(key, _)| key.len() == 25));
     }
 }

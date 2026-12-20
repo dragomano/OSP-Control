@@ -18,7 +18,7 @@ use crate::{
     composer_installer::ensure_dir,
     download_progress::{self, DownloadChannel},
     error::{CommandError, command_failed, spawn_failed},
-    offline::ini_sections,
+    module_actions::open_addon_console,
     paths::{explorer_open, external_path, hidden_command, resolve_installation, unix_now},
     php_releases::version,
     project_workspace::child,
@@ -29,14 +29,10 @@ const DIRECTORY: &str = "Rust";
 const INSTALLER: &str = "rustup-init.exe";
 const DOWNLOADS: &str = "https://static.rust-lang.org/rustup/dist";
 const PORTABLE_BIN: &str = r"{root_dir}\addons\{addon_name}\cargo\bin";
-const PANEL_MAIN: &str = "category = Rust\r\nenabled = on\r\n";
-const PANEL_CONSOLE: &str = concat!(
-    "comment = ::\r\n",
-    "destination = {root_dir}\\data\\cli\\env_{addon_name}.bat\r\n",
-    "directory_separator = \\\r\n",
-    "enabled = on\r\n",
-    "encoding = UTF8\r\n",
-    "source_dir = {root_dir}\\system\\templates\r\n",
+const PANEL_LICENSE: &str = concat!(
+    "license = https://rust-lang.org/policies/licenses/\r\n",
+    "license_type = MIT OR Apache-2.0\r\n",
+    "min_windows_ver = 10.0.10240\r\n",
 );
 const ACTIVATE: &str = concat!(
     "@echo off\r\n",
@@ -141,11 +137,15 @@ fn addon_directory(custom_path: Option<&str>, create: bool) -> Result<PathBuf, C
 
 impl RustAddon {
     fn read(store: &Path) -> Result<Self, CommandError> {
+        let system_primary = system_primary(store);
         let mut state = if let Some(exe) = rustup(store)? {
             let output = run(&exe, store, &["toolchain", "list"])?;
             repair_console_metadata(store)?;
             parse_list(&output)
         } else {
+            if system_primary {
+                repair_console_metadata(store)?;
+            }
             Self::default()
         };
         state.toolchain_versions = state
@@ -154,7 +154,7 @@ impl RustAddon {
             .filter_map(|name| compiler_release(store, name).ok().map(|release| (name.clone(), release)))
             .collect();
         state.build_tools = build_tools_present(host()?);
-        state.system_primary = system_primary(store);
+        state.system_primary = system_primary;
         state.system = system_rust(store).map(|toolchain| SystemRust {
             can_make_primary: toolchain.environment().is_ok(),
             can_update: toolchain.rustup.is_some(),
@@ -392,19 +392,21 @@ fn activate_script(store: &Path) -> Result<(), CommandError> {
     Ok(())
 }
 
-fn package_metadata(architecture: &str, version: &str, timestamp: u64) -> String {
-    format!(
-        "[main]\r\narchitecture = {architecture}\r\n{PANEL_MAIN}timestamp = {timestamp}\r\nversion = {version}\r\n\r\n{}\r\n[addon_env.bat]\r\n{PANEL_CONSOLE}",
+fn package_metadata(architecture: &str, version: &str, timestamp: u64, enabled: &str) -> String {
+    addon_environment::align_metadata(&format!(
+        "[main]\r\n\r\narchitecture = {architecture}\r\ncategory = Rust\r\nenabled = {enabled}\r\n\
+         {PANEL_LICENSE}timestamp = {timestamp}\r\nversion = {version}\r\n\r\n{}\r\n[addon_env.bat]\r\n\r\n{}",
         concat!(
-            "[docs]\r\n",
+            "[docs]\r\n\r\n",
             "English = https://doc.rust-lang.org/book/\r\n",
             "Russian = https://doc.rust-lang.ru/book/\r\n\r\n",
-            "[environment]\r\n",
+            "[environment]\r\n\r\n",
             "RUSTUP_HOME = {root_dir}\\addons\\{addon_name}\\rustup\r\n",
             "CARGO_HOME = {root_dir}\\addons\\{addon_name}\\cargo\r\n",
             "PATH = {root_dir}\\addons\\{addon_name}\\cargo\\bin;%PATH%\r\n",
         ),
-    )
+        addon_environment::PANEL_CONSOLE,
+    ))
 }
 
 fn architecture(host: &str) -> &'static str {
@@ -484,11 +486,7 @@ fn change_system_primary(
     let fallback = format!(
         "{}{}",
         addon_environment::SYSTEM_ONLY,
-        package_metadata(architecture(host), version, unix_now()).replacen(
-            "enabled = on",
-            "enabled = off",
-            1
-        )
+        package_metadata(architecture(host), version, unix_now(), "off"),
     );
     crate::addons::with_panel_stopped(root, || {
         let addons = ensure_dir(root, "addons")?;
@@ -499,40 +497,11 @@ fn change_system_primary(
 }
 
 fn console_metadata(content: &str) -> String {
-    let sections = ini_sections(content);
-    let mut updated = content.to_owned();
-    for (name, defaults) in [("main", PANEL_MAIN), ("addon_env.bat", PANEL_CONSOLE)] {
-        let section = sections.iter().find(|(section, _)| section.trim().eq_ignore_ascii_case(name));
-        let Some((_, values)) = section else {
-            updated.push_str(&format!("\r\n[{name}]\r\n{defaults}"));
-            continue;
-        };
-        let missing = defaults
-            .split_inclusive('\n')
-            .filter(|line| line.split_once('=').is_some_and(|(key, _)| !values.contains_key(key.trim())))
-            .collect::<String>();
-        if missing.is_empty() {
-            continue;
-        }
-        let mut end = 0;
-        for line in updated.split_inclusive('\n') {
-            end += line.len();
-            let header = line.trim_start_matches('\u{feff}').trim();
-            if header
-                .strip_prefix('[')
-                .and_then(|value| value.strip_suffix(']'))
-                .is_some_and(|section| section.trim().eq_ignore_ascii_case(name))
-            {
-                if !line.ends_with('\n') {
-                    updated.insert_str(end, "\r\n");
-                    end += 2;
-                }
-                updated.insert_str(end, &missing);
-                break;
-            }
-        }
-    }
-    updated
+    let main = format!("category = Rust\r\nenabled = on\r\n{PANEL_LICENSE}");
+    let updated = addon_environment::add_metadata_defaults(content, "main", &main);
+    let updated =
+        addon_environment::add_metadata_defaults(&updated, "addon_env.bat", addon_environment::PANEL_CONSOLE);
+    addon_environment::align_metadata(&updated)
 }
 
 fn repair_console_metadata(store: &Path) -> Result<(), CommandError> {
@@ -572,7 +541,7 @@ fn save_metadata(store: &Path, state: &RustAddon, host: &str) -> Result<(), Comm
         return write_package_metadata(&ini, number, timestamp);
     }
     let arch = architecture(host);
-    fs::File::create_new(&ini)?.write_all(package_metadata(arch, number, timestamp).as_bytes())?;
+    fs::File::create_new(&ini)?.write_all(package_metadata(arch, number, timestamp, "on").as_bytes())?;
     Ok(())
 }
 
@@ -760,31 +729,22 @@ pub(crate) async fn change_rust_addon(
 #[tauri::command]
 pub(crate) fn open_rust_addon(terminal: bool, custom_path: Option<String>) -> Result<(), CommandError> {
     let store = addon_directory(custom_path.as_deref(), false)?;
-    let system = system_primary(&store);
-    if !system && rustup(&store)?.is_none() {
+    if terminal {
+        let _guard = OPERATIONS.try_lock().map_err(|_| CommandError::new("err.updateBusy"))?;
+        let root = store.parent().and_then(Path::parent).ok_or_else(operation_error)?;
+        if !configured(root)? {
+            return Err(if system_primary(&store) {
+                CommandError::new("err.rustSystemUnavailable")
+            } else {
+                toolchain_error()
+            });
+        }
+        return open_addon_console(root, DIRECTORY);
+    }
+    if !system_primary(&store) && rustup(&store)?.is_none() {
         return Err(toolchain_error());
     }
-    if !terminal {
-        return explorer_open(&external_path(&store));
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let windows = env::var_os("SystemRoot").ok_or_else(operation_error)?;
-        let mut command = Command::new(PathBuf::from(windows).join(r"System32\cmd.exe"));
-        if system {
-            let toolchain =
-                system_rust(&store).ok_or_else(|| CommandError::new("err.rustSystemUnavailable"))?;
-            command.current_dir(external_path(&store));
-            toolchain.configure(&mut command)?;
-        } else {
-            configure(&mut command, &store)?;
-        }
-        command.args(["/d", "/v:off"]).creation_flags(0x0000_0010).spawn().map_err(spawn_failed)?;
-        Ok(())
-    }
-    #[cfg(not(windows))]
-    Err(CommandError::new("err.desktopOnly"))
+    explorer_open(&external_path(&store))
 }
 
 #[cfg(test)]
@@ -834,7 +794,7 @@ mod tests {
 
     #[test]
     fn package_metadata_uses_the_addon_schema_and_relative_environment() {
-        let ini = package_metadata("x64", "1.75.0", 1);
+        let ini = package_metadata("x64", "1.75.0", 1, "on");
         let metadata = crate::offline::parse_package_metadata(&ini);
         assert_eq!(metadata.version.as_deref(), Some("1.75.0"));
         assert_eq!(metadata.docs.english.as_deref(), Some("https://doc.rust-lang.org/book/"));
@@ -842,6 +802,10 @@ mod tests {
         let sections = crate::offline::ini_sections(&ini);
         assert_eq!(sections[0].1["category"], "Rust");
         assert_eq!(sections[0].1["enabled"], "on");
+        assert_eq!(sections[0].1["license"], "https://rust-lang.org/policies/licenses/");
+        assert_eq!(sections[0].1["license_type"], "MIT OR Apache-2.0");
+        assert_eq!(sections[0].1["min_windows_ver"], "10.0.10240");
+        assert!(ini.lines().filter_map(|line| line.find('=')).all(|index| index == 25));
         assert_eq!(sections.last().unwrap().0, "addon_env.bat");
         let console = &sections.last().unwrap().1;
         assert_eq!(console["enabled"], "on");
@@ -863,12 +827,16 @@ mod tests {
             "enabled = off\r\n",
         );
         let repaired = console_metadata(old);
-        assert!(repaired.starts_with("\u{feff}[MAIN]\r\nenabled = on\r\ncategory = Compilers\r\n"));
-        assert!(repaired.contains("[docs]\r\nEnglish = https://addon.example/manual/\r\n"));
-        assert!(repaired.contains("destination = {root_dir}\\data\\cli\\env_{addon_name}.bat\r\n"));
-        assert!(repaired.ends_with("enabled = off\r\n"));
+        assert!(repaired.starts_with("\u{feff}[MAIN]\r\n"));
+        let sections = crate::offline::ini_sections(&repaired);
+        assert_eq!(sections[0].1["category"], "Compilers");
+        assert_eq!(sections[0].1["enabled"], "on");
+        assert_eq!(sections[0].1["license_type"], "MIT OR Apache-2.0");
+        assert_eq!(sections[1].1["english"], "https://addon.example/manual/");
+        assert_eq!(sections[2].1["destination"], r"{root_dir}\data\cli\env_{addon_name}.bat");
+        assert_eq!(sections[2].1["enabled"], "off");
         assert_eq!(console_metadata(&repaired), repaired);
-        let disabled = repaired.replace("enabled = on", "enabled = off");
+        let disabled = repaired.replace("= on", "= off");
         assert_eq!(console_metadata(&disabled), disabled);
     }
 }

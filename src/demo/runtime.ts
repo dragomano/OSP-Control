@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { AppView } from '../App';
 import { colorThemeId } from '../colorThemes';
+import type { AddonsView } from '../components/pages/Addons';
 import { navItems, type Page } from '../components/shared';
 import { PROJECT_TAGS_KEY, projectTagKey } from '../projectTags';
 import { demoLanguages, demoTitle, initialDemoLanguage } from './localization';
@@ -65,6 +66,11 @@ export function initialDemoPage(): Page {
   return demoPages.find((page) => page === candidate) ?? 'overview';
 }
 
+export function initialDemoAddonsView(): AddonsView {
+  const addon = params.get('addon');
+  return addon === 'go' || addon === 'node' || addon === 'python' || addon === 'rust' ? addon : 'addons';
+}
+
 export function DemoViewSync({ state }: { state: AppView }) {
   const current = useRef(state);
   current.current = state;
@@ -100,13 +106,13 @@ export function DemoViewSync({ state }: { state: AppView }) {
       window.history.replaceState(
         null,
         '',
-        `?${new URLSearchParams({ page: state.page, theme: state.theme, lang: state.lang, palette: state.palette })}`,
+        `?${new URLSearchParams({ page: state.page, theme: state.theme, lang: state.lang, palette: state.palette, ...(state.page === 'addons' && state.addonsView !== 'addons' ? { addon: state.addonsView } : {}) })}`,
       );
     if (window.parent !== window)
       window.parent.postMessage(
         { type: 'osp-demo-state', page: state.page, theme, palette: state.palette, lang: state.lang },
         window.location.origin,
       );
-  }, [state.page, state.theme, state.palette, state.lang]);
+  }, [state.page, state.addonsView, state.theme, state.palette, state.lang]);
   return null;
 }

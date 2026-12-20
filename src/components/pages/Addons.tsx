@@ -10,14 +10,16 @@ import { PageHeader } from '../widgets/PageHeader';
 import { GoVersions, useGoVersions } from './GoVersions';
 import { NodePackageManagers, useNodePackageManagerActions } from './NodePackageManagers';
 import { NodeVersions, useNodeVersions } from './NodeVersions';
+import { PYTHON_DOCS, PythonVersions, usePythonVersions } from './PythonVersions';
 import { RUSTUP_URL, RustVersions, useRustAddon } from './RustVersions';
 import { SystemRuntime, useSystemRuntime } from './SystemRuntime';
 import './addons.css';
 
-const views = ['addons', 'go', 'node', 'rust'] as const;
+const views = ['addons', 'go', 'node', 'python', 'rust'] as const;
 export type AddonsView = (typeof views)[number];
 const isNvm = (name: string) => name.toUpperCase() === 'NVM';
 const availableRust = { name: 'Rust', version: null, docs: { english: RUSTUP_URL, russian: null } };
+const availablePython = { name: 'Python', version: null, docs: PYTHON_DOCS };
 
 export function Addons({
   notify,
@@ -39,12 +41,20 @@ export function Addons({
   const openFolderLabel = t('common.openFolder');
   const nodeTitle = t('common.node');
   const goTitle = t('addons.go.title');
+  const pythonTitle = t('addons.python.title');
   const rustTitle = t('addons.rust.title');
-  const titles = { addons: t('addons.all'), go: goTitle, node: nodeTitle, rust: rustTitle };
+  const titles = {
+    addons: t('addons.all'),
+    go: goTitle,
+    node: nodeTitle,
+    python: pythonTitle,
+    rust: rustTitle,
+  };
   const descriptions = {
     addons: 'addons.description',
     go: 'addons.go.description',
     node: 'addons.nodeDescription',
+    python: 'addons.python.description',
     rust: 'addons.rust.description',
   } as const;
   const tabId = 'addons-tab';
@@ -54,6 +64,7 @@ export function Addons({
   const isNode = view === 'node';
   const isGo = view === 'go';
   const isRust = view === 'rust';
+  const isPython = view === 'python';
 
   const loadInventory = useCallback(async () => {
     try {
@@ -103,16 +114,28 @@ export function Addons({
       onPanelChange?.();
     },
   );
-  const portableWorking = Boolean(node.working || managers.working || go.working || rust.working);
+  const python = usePythonVersions(isPython, notify, async () => {
+    await loadInventory();
+    onPanelChange?.();
+  });
+  const otherPortableWorking = Boolean(node.working || managers.working || go.working || rust.working);
+  const portableWorking = otherPortableWorking || !!python.working;
   const working = portableWorking || !!system.working;
   useWindowIdleBlock(working);
   const refreshing =
     system.loading ||
-    (isRust ? rust.loading : isGo ? go.loading : node.loading || (isNode && managers.loading));
+    (isPython
+      ? python.loading
+      : isRust
+        ? rust.loading
+        : isGo
+          ? go.loading
+          : node.loading || (isNode && managers.loading));
   const installedAddons = inventory?.addons ?? [];
-  const addons = installedAddons.some(({ name }) => name.toLowerCase() === 'rust')
-    ? installedAddons
-    : [...installedAddons, availableRust];
+  const available = [availablePython, availableRust].filter(
+    ({ name }) => !installedAddons.some((item) => item.name.toLowerCase() === name.toLowerCase()),
+  );
+  const addons = [...installedAddons, ...available];
 
   async function openFolder(name: string) {
     if (import.meta.env.VITE_UI_WORKSHOP === '1') {
@@ -137,6 +160,10 @@ export function Addons({
             type="button"
             className="secondary-button"
             onClick={() => {
+              if (isPython) {
+                void python.reload();
+                return;
+              }
               if (isRust) {
                 void rust.reload();
                 return;
@@ -191,6 +218,8 @@ export function Addons({
               <span className="addon-go-icon" aria-hidden="true" />
             ) : key === 'rust' ? (
               <span className="addon-rust-icon" aria-hidden="true" />
+            ) : key === 'python' ? (
+              <span className="addon-python-icon" aria-hidden="true" />
             ) : (
               <Puzzle size={15} aria-hidden="true" />
             )}
@@ -212,10 +241,17 @@ export function Addons({
             {errorText(t, inventoryError, 'err.nodeOperation')}
           </Notice>
         )}
-        {isRust ? (
-          <RustVersions state={rust} />
+        {isPython ? (
+          <PythonVersions
+            state={python}
+            blocked={Boolean(blocked || otherPortableWorking || system.working)}
+          />
+        ) : isRust ? (
+          <RustVersions state={{ ...rust, blocked: rust.blocked || !!python.working }} />
         ) : isGo ? (
-          <GoVersions state={{ ...go, blocked: go.blocked || !!rust.working || !!system.working }} />
+          <GoVersions
+            state={{ ...go, blocked: go.blocked || !!rust.working || !!python.working || !!system.working }}
+          />
         ) : isNode ? (
           <>
             <NodeVersions
@@ -225,11 +261,15 @@ export function Addons({
               systemPrimary={system.installations.some(
                 (installed) => installed.primary || installed.herdPrimaryVersion,
               )}
-              blocked={Boolean(blocked || managers.working || go.working || rust.working || system.working)}
+              blocked={Boolean(
+                blocked || managers.working || go.working || rust.working || python.working || system.working,
+              )}
             />
             <NodePackageManagers
               state={managers}
-              blocked={Boolean(blocked || node.working || go.working || rust.working || system.working)}
+              blocked={Boolean(
+                blocked || node.working || go.working || rust.working || python.working || system.working,
+              )}
             />
           </>
         ) : (
@@ -241,13 +281,31 @@ export function Addons({
               const kind = name.toLowerCase();
               const isGoAddon = kind === 'go';
               const isRustAddon = kind === 'rust';
+              const isPythonAddon = kind === 'python';
               const target =
-                isRustAddon || isGoAddon ? kind : isNodeAddon && inventory?.nvmAvailable && 'node';
-              const installed = addon !== availableRust;
-              const documentation = documentationEntry(docs, i18n, notify, 'addons.documentationOpenFailed');
-              const docLabel = installed ? documentation?.label : t('addons.rust.documentation');
+                isRustAddon || isGoAddon || isPythonAddon
+                  ? kind
+                  : isNodeAddon && inventory?.nvmAvailable && 'node';
+              const installed = installedAddons.includes(addon);
+              const documentation = documentationEntry(
+                isPythonAddon
+                  ? {
+                      english: docs.english ?? PYTHON_DOCS.english,
+                      russian: docs.russian ?? PYTHON_DOCS.russian,
+                    }
+                  : docs,
+                i18n,
+                notify,
+                'addons.documentationOpenFailed',
+              );
+              const docLabel =
+                addon === availableRust ? t('addons.rust.documentation') : documentation?.label;
               const manageLabel =
-                target === 'rust' || target === 'go' ? t(`addons.${target}.manage`) : undefined;
+                target === 'rust'
+                  ? t('addons.rust.manage')
+                  : target === 'go' || target === 'python'
+                    ? t('addons.manageVersions', { runtime: titles[target] })
+                    : undefined;
               return (
                 <div className="addon-row" key={name}>
                   <div className="service-row-icon" aria-hidden="true">
@@ -257,6 +315,8 @@ export function Addons({
                       <span className="addon-go-icon" />
                     ) : isRustAddon ? (
                       <span className="addon-rust-icon" />
+                    ) : isPythonAddon ? (
+                      <span className="addon-python-icon" />
                     ) : (
                       <Package size={19} />
                     )}
@@ -268,7 +328,7 @@ export function Addons({
                         <code>{version}</code>
                       </small>
                     )}
-                    {isRustAddon && <small>{t('addons.rust.source')}</small>}
+                    {(isRustAddon || isPythonAddon) && <small>{t('addons.rust.source')}</small>}
                   </div>
                   <Actions className="row-actions addon-row-actions">
                     {target && (

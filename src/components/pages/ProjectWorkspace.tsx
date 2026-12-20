@@ -875,7 +875,7 @@ export function ProjectWorkspace({
             </Button>
             <Button type="button" className="secondary-button" onClick={onOpenTerminal}>
               <Terminal size={15} />
-              {t('workspace.openTerminal')}
+              {t('common.openTerminal')}
             </Button>
           </Actions>
         }

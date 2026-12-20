@@ -91,6 +91,29 @@ fn terminal_command(root: &Path, cli: &Path, name: &str, verb: &str, use_wt: boo
     command
 }
 
+fn open_console(root: &Path, name: &str, verb: &str) -> Result<(), CommandError> {
+    let cli = checked_path(root, Path::new("bin/osp.bat"))?;
+    if !cli.is_file() {
+        return Err(CommandError::new("err.operationNotAllowed"));
+    }
+    terminal_command(root, &cli, name, verb, windows_terminal(root)).spawn().map_err(spawn_failed)?;
+    Ok(())
+}
+
+pub(crate) fn open_addon_console(root: &Path, name: &str) -> Result<(), CommandError> {
+    if !is_valid_module_name(name) {
+        return Err(CommandError::new("err.invalidModuleName"));
+    }
+    let relative = Path::new("data/cli").join(format!("env_{name}.bat"));
+    if !root.join(&relative).try_exists()? {
+        return Err(CommandError::new("err.panelNotReady"));
+    }
+    if !checked_path(root, &relative)?.is_file() {
+        return Err(CommandError::new("err.operationNotAllowed"));
+    }
+    open_console(root, name, "use")
+}
+
 // Recheck the live profile at click time: the panel may have changed since discovery.
 fn live_target(node: &serde_json::Value, action: ModuleOpenAction) -> Result<Option<String>, CommandError> {
     let actions = module_actions(node);
@@ -130,20 +153,7 @@ pub fn open_module(
             return Err(CommandError::new("err.operationNotAllowed"));
         }
     }
-    let cli = checked_path(&root, Path::new("bin/osp.bat"))?;
-    if !cli.is_file() {
-        return Err(CommandError::new("err.operationNotAllowed"));
-    }
-    terminal_command(
-        &root,
-        &cli,
-        &name,
-        if matches!(action, ModuleOpenAction::Shell) { "shell" } else { "use" },
-        windows_terminal(&root),
-    )
-    .spawn()
-    .map_err(spawn_failed)?;
-    Ok(())
+    open_console(&root, &name, if matches!(action, ModuleOpenAction::Shell) { "shell" } else { "use" })
 }
 
 fn project_directory(root: &Path, domain: &str, json: &serde_json::Value) -> Result<PathBuf, CommandError> {
@@ -165,15 +175,8 @@ pub fn open_project_console(domain: String, custom_path: Option<String>) -> Resu
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
     let json = api_json(&root, "/getprojects").ok_or_else(|| CommandError::new("err.panelNotReady"))?;
     project_directory(&root, &domain, &json)?;
-    let cli = checked_path(&root, Path::new("bin/osp.bat"))?;
-    if !cli.is_file() {
-        return Err(CommandError::new("err.operationNotAllowed"));
-    }
     // Let OSPanel select the project's engines, environment and working directory.
-    terminal_command(&root, &cli, &domain, "project", windows_terminal(&root))
-        .spawn()
-        .map_err(spawn_failed)?;
-    Ok(())
+    open_console(&root, &domain, "project")
 }
 
 #[cfg(test)]
@@ -272,6 +275,20 @@ mod tests {
         fs::write(fixture.0.join("outside.bat"), "").unwrap();
         assert_eq!(checked_path(&root, Path::new("../outside.bat")).unwrap_err().code, "err.accessDenied");
         assert!(serde_json::from_str::<ModuleOpenAction>("\"run-anything\"").is_err());
+    }
+
+    #[test]
+    fn addon_console_requires_a_generated_environment_and_uses_the_stock_cli() {
+        let fixture = Fixture::new();
+        let root = fixture.root();
+        assert_eq!(open_addon_console(&root, "Python & exit").unwrap_err().code, "err.invalidModuleName");
+        for addon in ["Python", "Rust"] {
+            assert_eq!(open_addon_console(&root, addon).unwrap_err().code, "err.panelNotReady");
+            assert_eq!(
+                terminal_script(addon, "use"),
+                format!(r#""%OSP_CONTROL_CLI%" reset init noprint & "%OSP_CONTROL_CLI%" use {addon}"#)
+            );
+        }
     }
 
     #[test]

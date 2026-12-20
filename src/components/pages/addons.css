@@ -17,6 +17,7 @@
 }
 .addon-node-icon,
 .addon-go-icon,
+.addon-python-icon,
 .addon-rust-icon {
   display: inline-block;
   flex: none;
@@ -31,14 +32,17 @@
 .addon-rust-icon {
   mask-image: url("@fortawesome/fontawesome-free/svgs/brands/rust.svg");
 }
-.addons-default > :is(.addon-node-icon, .addon-go-icon) {
+.addon-python-icon {
+  mask-image: url("@fortawesome/fontawesome-free/svgs/brands/python.svg");
+}
+.addons-default > :is(.addon-node-icon, .addon-go-icon, .addon-python-icon) {
   margin: 0;
   color: inherit;
 }
-.addon-row :is(.addon-node-icon, .addon-go-icon, .addon-rust-icon) {
+.addon-row :is(.addon-node-icon, .addon-go-icon, .addon-python-icon, .addon-rust-icon) {
   --addon-node-icon-size: 19px;
 }
-.workspace-tabs :is(.addon-node-icon, .addon-go-icon, .addon-rust-icon) {
+.workspace-tabs :is(.addon-node-icon, .addon-go-icon, .addon-python-icon, .addon-rust-icon) {
   --addon-node-icon-size: 15px;
 }
 .addons-panel h2 {
@@ -132,7 +136,7 @@
 }
 .rust-tools-notice,
 .rust-controls,
-.rust-actions {
+.addon-footer-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -175,7 +179,7 @@
   margin: 12px 0 8px;
   color: var(--muted);
 }
-.rust-actions {
+.addon-footer-actions {
   margin-block-start: 8px;
 }
 @container (max-width: 520px) {

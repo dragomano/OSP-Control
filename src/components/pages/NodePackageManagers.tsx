@@ -208,7 +208,9 @@ export function NodePackageManagers({
                     {version ? <code>{version}</code> : present && <span>{t('nav.versionUnknown')}</span>}
                     {update && <span>{t('nodeManager.availableVersion', { version: available })}</span>}
                     {(source === 'bundled' || source === 'missing') && (
-                      <span>{t(`nodeManager.source.${source}`)}</span>
+                      <span>
+                        {t(source === 'bundled' ? 'nodeManager.source.bundled' : 'common.notInstalled')}
+                      </span>
                     )}
                     {source === 'missing' && !loading && release && !release.failed && !available && (
                       <span>{t('nodeManager.compatibleNodeRequired')}</span>

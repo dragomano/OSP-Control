@@ -39,6 +39,8 @@ import {
   getSystemRuntime,
   openAddonFolder,
   openInBrowser,
+  openPythonTerminal,
+  openRustAddon,
   readProjectFile,
   readProjectWorkspace,
   saveProjectFile,
@@ -72,8 +74,14 @@ vi.mock('../src/ospanel', async (importOriginal) => {
       (await import('../src/demo/adapter')).changeNodePackageManager(...args),
     getGoVersions: async () => (await import('../src/demo/adapter')).getGoVersions(),
     getGoReleases: async () => (await import('../src/demo/adapter')).getGoReleases(),
+    getPythonVersions: async () => (await import('../src/demo/adapter')).getPythonVersions(),
+    getPythonReleases: async () => (await import('../src/demo/adapter')).getPythonReleases(),
+    openPythonTerminal: vi.fn().mockResolvedValue(undefined),
+    changePythonVersion: async (...args: Parameters<typeof actual.changePythonVersion>) =>
+      (await import('../src/demo/adapter')).changePythonVersion(...args),
     getRustAddon: async () => (await import('../src/demo/adapter')).getRustAddon(),
     getRustReleases: async () => (await import('../src/demo/adapter')).getRustReleases(),
+    openRustAddon: vi.fn().mockResolvedValue(undefined),
     getSystemRuntime: vi.fn(async (...args: Parameters<typeof actual.getSystemRuntime>) =>
       (await import('../src/demo/adapter')).getSystemRuntime(...args),
     ),
@@ -111,11 +119,11 @@ function DemoAddons() {
   return <Addons notify={vi.fn()} view={view} onViewChange={setView} />;
 }
 
-function renderAddons() {
-  const dict = { ...embeddedDict('en'), ...en };
+function renderAddons(lang: keyof typeof demoDicts = 'en') {
+  const dict = { ...embeddedDict(lang), ...demoDicts[lang] };
   const t = makeTranslator(dict, dict);
   return render(
-    <I18nContext.Provider value={{ lang: 'en', t, plural: makePlural(t, 'en', dict) }}>
+    <I18nContext.Provider value={{ lang, t, plural: makePlural(t, lang, dict) }}>
       <DemoAddons />
       <ConfirmDialog />
     </I18nContext.Provider>,
@@ -206,6 +214,10 @@ describe('demo isolation and navigation', () => {
     expect(await screen.findByRole('button', { name: `Set as default ${stable}` })).toBeEnabled();
     expect(screen.getByRole('button', { name: `Remove ${pinned}` })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Update Rust' })).toBeEnabled();
+    const terminal = screen.getByRole('button', { name: 'Open terminal' });
+    expect(terminal).toBeEnabled();
+    fireEvent.click(terminal);
+    expect(openRustAddon).toHaveBeenCalledWith(true);
 
     fireEvent.click(screen.getByRole('tab', { name: 'All add-ons' }));
     const row = (await screen.findByText('1.75.0')).closest<HTMLElement>('.addon-row');
@@ -214,6 +226,64 @@ describe('demo isolation and navigation', () => {
     expect(within(row).getByRole('button', { name: 'Open folder' })).toBeEnabled();
     fireEvent.click(within(row).getByRole('button', { name: 'Documentation' }));
     expect(openInBrowser).toHaveBeenLastCalledWith('https://doc.rust-lang.org/book/');
+  });
+
+  it('keeps older portable Python versions when updating or switching the default', async () => {
+    renderAddons();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Python versions' }));
+    const update = await screen.findByRole('button', { name: 'Update 3.14.11' });
+    expect(screen.getByRole('button', { name: 'Remove 3.14.9' })).toBeDisabled();
+    fireEvent.click(update);
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(screen.getByText(/^Default version ·/)).toHaveTextContent('3.14.11'));
+    expect(screen.getByRole('button', { name: 'Remove 3.14.9' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Set as default 3.13.17' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(screen.getByText(/^Default version ·/)).toHaveTextContent('3.13.17'));
+    expect(screen.queryByRole('combobox', { name: 'Other releases' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Install 3.15.3' }));
+    expect(await screen.findByRole('button', { name: 'Set as default 3.15.3' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove 3.14.11' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Remove 3.14.11' })).not.toBeInTheDocument(),
+    );
+    const rollback = screen.getByRole('button', { name: 'Set as default 3.14.9' });
+    fireEvent.click(rollback);
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove 3.14.9' })).toBeDisabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Remove 3.15.3' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Remove 3.15.3' })).not.toBeInTheDocument(),
+    );
+  });
+
+  it.each([
+    ['ru', 'https://docs.python.org/ru/3/'],
+    ['uk', 'https://docs.python.org/ru/3/'],
+    ['be', 'https://docs.python.org/ru/3/'],
+    ['en', 'https://docs.python.org/3/'],
+  ] as const)('opens the appropriate Python documentation for %s', async (lang, url) => {
+    renderAddons(lang);
+    fireEvent.click(screen.getByRole('tab', { name: 'Python' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: embeddedDict(lang)['services.documentation'] }),
+    );
+    expect(openInBrowser).toHaveBeenLastCalledWith(url);
+  });
+
+  it('opens the Python console from the footer before the documentation button', async () => {
+    renderAddons();
+    fireEvent.click(screen.getByRole('tab', { name: 'Python' }));
+    const terminal = await screen.findByRole('button', { name: 'Open terminal' });
+    const documentation = screen.getByRole('button', { name: 'Documentation' });
+    expect(terminal.parentElement).toBe(documentation.parentElement);
+    expect(terminal.nextElementSibling).toBe(documentation);
+    const versions = screen.getByRole('list', { name: 'Python versions' });
+    expect(versions.compareDocumentPosition(terminal)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(terminal);
+    expect(openPythonTerminal).toHaveBeenCalledOnce();
   });
 
   it('updates a detected system runtime from its tab alongside portable versions', async () => {
@@ -698,6 +768,7 @@ describe('demo isolation and navigation', () => {
   it('accepts only known pages and themes from the same-origin parent', () => {
     const state: AppView = {
       page: 'overview',
+      addonsView: 'addons',
       theme: 'light',
       palette: 'custom',
       changePalette: vi.fn(),

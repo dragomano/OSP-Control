@@ -48,6 +48,8 @@ import {
   type PhpComponent,
   type PhpComponents,
   type PhpComponentUpdateProgress,
+  type PythonAction,
+  type PythonVersions,
   type RustAction,
   type RustAddon,
   type RustReleases,
@@ -605,6 +607,15 @@ export async function getAddons(): Promise<AddonsState> {
         docs: { english: 'https://addon.example/mongotools/', russian: null },
       },
       { name: 'NVM', version: '1.1.12', docs: { english: 'https://addon.example/nvm/', russian: null } },
+      ...(demoPython.primary
+        ? [
+            {
+              name: 'Python',
+              version: demoPython.primary,
+              docs: { english: 'https://docs.python.org/3/', russian: 'https://docs.python.org/ru/3.15/' },
+            },
+          ]
+        : []),
       ...(demoRust.ready
         ? [
             {
@@ -620,6 +631,51 @@ export async function getAddons(): Promise<AddonsState> {
     primary: primaryBranch ? (installed[primaryBranch] ?? null) : null,
   };
 }
+
+const demoPythonReleases = ['3.15.3', '3.14.11', '3.13.17', '3.12.10', '3.11.9'];
+let demoPython: PythonVersions = { installed: ['3.14.9', '3.13.17'], primary: '3.14.9' };
+
+export async function getPythonVersions(): Promise<PythonVersions> {
+  return demoPython;
+}
+
+export async function getPythonReleases(): Promise<string[]> {
+  return demoPythonReleases;
+}
+
+export async function changePythonVersion(
+  action: PythonAction,
+  target: string,
+  primary: string | null,
+  previous: string | null,
+  onProgress?: (progress: DownloadProgress | null) => void,
+): Promise<PythonVersions> {
+  const installed = demoPython.installed.includes(target);
+  const download = action === 'install' || action === 'update';
+  if (
+    primary !== demoPython.primary ||
+    target === primary ||
+    (download ? installed || !demoPythonReleases.includes(target) : !installed)
+  )
+    throw new Error('err.pythonChanged');
+
+  if (download) {
+    await demoDownload(onProgress);
+    demoPython = {
+      installed: [...demoPython.installed, target].sort((a, b) =>
+        b.localeCompare(a, 'en', { numeric: true }),
+      ),
+      primary: !primary || (action === 'update' && previous === primary) ? target : primary,
+    };
+  } else if (action === 'primary') {
+    demoPython = { ...demoPython, primary: target };
+  } else {
+    demoPython = { ...demoPython, installed: demoPython.installed.filter((item) => item !== target) };
+  }
+  return demoPython;
+}
+
+export async function openPythonTerminal(): Promise<void> {}
 
 export async function getNodeReleases(): Promise<NodeRelease[]> {
   return demoNodeReleases.map(({ branch, available }) => ({
