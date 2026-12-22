@@ -93,11 +93,11 @@
       },
       "installer": {
         "title": {
-          "en": "Install Laravel",
+          "en": "Laravel installation",
           "ru": "Установка Laravel",
           "uk": "Встановлення Laravel",
           "be": "Усталяванне Laravel",
-          "es": "Instalar Laravel",
+          "es": "Instalación de Laravel",
           "ar": "تثبيت Laravel"
         },
         "button": {
@@ -106,7 +106,7 @@
           "be": "Усталяваць Laravel",
           "es": "Instalar Laravel",
           "uk": "Встановити Laravel",
-          "ar": "تثبيت Laravel"
+          "ar": "ثبّت Laravel"
         },
         "ready": {
           "en": "Laravel is installed. Open the project domain to view the application.",

@@ -290,6 +290,11 @@ fn inventory(dir: &Path) -> Result<PythonVersions, CommandError> {
     Ok(state)
 }
 
+pub(crate) fn configured(root: &Path) -> Result<bool, CommandError> {
+    let dir = child(&child(root, "addons")?, "Python")?;
+    Ok(inventory(&dir)?.primary.is_some())
+}
+
 #[cfg(windows)]
 pub(crate) fn console_directory(root: &Path, version: &str) -> Result<PathBuf, CommandError> {
     let dir = child(&child(root, "addons")?, "Python")?;

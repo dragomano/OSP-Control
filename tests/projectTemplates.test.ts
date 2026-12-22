@@ -45,6 +45,7 @@ describe('project template catalog', () => {
       'node',
       'rust',
       'go',
+      'python',
     ]);
     expect(DEFAULT_STARTERS.map(({ manifest }) => manifest.id)).toEqual([
       'laravel',

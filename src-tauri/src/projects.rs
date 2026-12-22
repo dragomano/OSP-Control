@@ -1085,6 +1085,12 @@ fn create_project_with_modules(
     if let Some((_, install)) = &example_install {
         template.starter.manifest.web_root = Some(crate::example_install::web_root(&install.web_root));
         template.starter.manifest.settings.extend(install.settings.clone());
+        let settings = &mut template.starter.manifest.settings;
+        if let Some(command) = settings.get("app_start_command").filter(|command| command.contains("{url}")) {
+            let url = crate::composer_installer::site_url(&root, &domain, settings)?;
+            let command = command.replace("{url}", &url);
+            settings.insert("app_start_command".into(), command);
+        }
     }
     if template.database.required {
         if params.database.is_none() && template.database.default_engine == "sqlite" {
@@ -2245,7 +2251,7 @@ mod tests {
                 custom.clone(),
             )
         };
-        for (starter, addon) in [("go", "Go"), ("rust", "Rust")] {
+        for (starter, addon) in [("go", "Go"), ("rust", "Rust"), ("python", "Python")] {
             let directory = root.join("addons").join(addon).join("ospanel_data");
             fs::create_dir_all(&directory).unwrap();
             fs::write(directory.join("addon.ini"), "[main]\nenabled = on\n[environment]\n").unwrap();
@@ -2359,6 +2365,80 @@ mod tests {
         fs::remove_file(go.join("bin/go.exe")).unwrap();
         assert_eq!(create("go", "stale.test").unwrap_err().code, "err.projectTemplateAddon");
         assert!(!root.join("home/stale.test").exists());
+    }
+
+    #[test]
+    fn creates_python_examples_and_resolves_the_project_interpreter() {
+        let fixture = RenameFixture::empty();
+        let root = &fixture.0;
+        let addon = root.join("addons/Python");
+        fs::create_dir_all(addon.join("ospanel_data")).unwrap();
+        fs::create_dir_all(addon.join("versions/3.14.7")).unwrap();
+        fs::write(addon.join("versions/3.14.7/python.exe"), "").unwrap();
+        fs::write(
+            addon.join("ospanel_data/addon.ini"),
+            concat!(
+                "; OSP Control: portable Python\n[main]\nenabled = on\nversion = 3.14.7\n",
+                "[environment]\nPATH = {root_dir}\\addons\\{addon_name}\\versions\\3.14.7;%PATH%\n",
+            ),
+        )
+        .unwrap();
+        let custom = Some(external_path(root).to_string_lossy().into_owned());
+        assert_eq!(project_module_options(custom.clone()).unwrap().runtime_addons, [RuntimeAddon::Python]);
+
+        for (example, web_root, entry) in [
+            ("app", None, "main.py"),
+            ("zensical", Some("{base_dir}\\application\\site"), "serve"),
+        ] {
+            let domain = format!("{example}.test");
+            let created = create_project_on_disk(
+                CreateProjectParams {
+                    domain: domain.clone(),
+                    template: Some("python".into()),
+                    example: Some(example.into()),
+                    language: Some("ru".into()),
+                    ..Default::default()
+                },
+                custom.clone(),
+            )
+            .unwrap();
+            let project = Path::new(&created.path);
+            let settings = crate::project_workspace::sections_at(project).unwrap().remove(&domain).unwrap();
+            assert_eq!(settings["environment"], "Python");
+            assert!(project_database::read(project).unwrap().is_none());
+            let Some(web_root) = web_root else {
+                assert!(fs::read_to_string(project.join(entry)).unwrap().contains("Привет из Python!"));
+                assert!(crate::example_install::view(project).is_none());
+                continue;
+            };
+            let readme = fs::read_to_string(project.join("README.md")).unwrap();
+            assert!(readme.contains("Откройте настройки проекта"));
+            assert!(!project.join("main.py").exists());
+            assert_eq!(settings["web_root"], web_root);
+            let port = settings["backend_port"].parse::<u16>().unwrap();
+            assert_ne!(port, 0);
+            assert_eq!(
+                crate::example_install::health_check(project, &domain).unwrap(),
+                Some((port, "/".into()))
+            );
+            assert!(crate::example_install::application_command(root, project, &domain).unwrap().is_err());
+
+            fs::create_dir(project.join("application")).unwrap();
+            fs::create_dir_all(project.join(".venv/Scripts")).unwrap();
+            let program = "zensical.exe";
+            fs::write(project.join(".venv/Scripts").join(program), "").unwrap();
+            let command = crate::example_install::application_command(root, project, &domain).unwrap().unwrap();
+            assert_eq!(
+                Path::new(command.get_program()),
+                project.join(".venv").join("Scripts").join(program)
+            );
+            assert_eq!(command.get_current_dir(), Some(project.join("application").as_path()));
+            let args: Vec<_> = command.get_args().map(|arg| arg.to_string_lossy()).collect();
+            assert!(args.iter().any(|arg| arg == entry));
+            assert!(args.iter().any(|arg| arg.ends_with(&port.to_string())));
+            assert!(args.iter().any(|arg| arg == "https://zensical.test"));
+            assert!(settings["app_start_command"].contains("https://zensical.test"));
+        }
     }
 
     // Creating a project: directory structure, ini format, duplicates and junk engines.

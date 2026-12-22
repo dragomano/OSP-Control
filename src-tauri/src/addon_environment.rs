@@ -87,15 +87,17 @@ pub(crate) fn add_metadata_defaults(content: &str, section: &str, defaults: &str
 #[serde(rename_all = "lowercase")]
 pub(crate) enum RuntimeAddon {
     Go,
+    Python,
     Rust,
 }
 
 impl RuntimeAddon {
-    pub(crate) const ALL: [Self; 2] = [Self::Go, Self::Rust];
+    pub(crate) const ALL: [Self; 3] = [Self::Go, Self::Python, Self::Rust];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Go => "Go",
+            Self::Python => "Python",
             Self::Rust => "Rust",
         }
     }
@@ -103,6 +105,7 @@ impl RuntimeAddon {
     pub(crate) fn available(self, root: &Path) -> bool {
         match self {
             Self::Go => crate::go_versions::configured(root),
+            Self::Python => crate::python_addon::configured(root),
             Self::Rust => crate::rust_addon::configured(root),
         }
         .unwrap_or(false)

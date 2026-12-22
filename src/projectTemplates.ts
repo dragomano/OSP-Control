@@ -1,6 +1,6 @@
 export type ProjectTemplateId = string;
 export type StarterText = string | Record<string, string>;
-export const RUNTIME_ADDONS = ['go', 'rust'] as const;
+export const RUNTIME_ADDONS = ['go', 'python', 'rust'] as const;
 export type RuntimeAddon = (typeof RUNTIME_ADDONS)[number];
 export type StarterDatabase = {
   enabled: boolean;
@@ -24,6 +24,9 @@ export type ExampleInstaller = {
   recipe: string;
   directory: string;
   executable: string;
+  environmentDirectory?: string;
+  arguments?: string[];
+  buildArguments?: string[];
   webRoot: string;
   previousWebRoot?: string;
   healthPath?: string;

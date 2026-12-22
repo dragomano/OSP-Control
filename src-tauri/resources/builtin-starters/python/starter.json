@@ -1,0 +1,144 @@
+{
+  "schemaVersion": 1,
+  "id": "python",
+  "domainAliases": ["python", "pt"],
+  "order": 90,
+  "name": {
+    "en": "Python application",
+    "ar": "تطبيق Python",
+    "ru": "Приложение на Python",
+    "uk": "Застосунок на Python",
+    "be": "Праграма на Python",
+    "es": "Aplicación en Python"
+  },
+  "description": {
+    "en": "Project examples with an isolated Python environment.",
+    "ar": "أمثلة مشاريع ببيئة Python معزولة.",
+    "ru": "Примеры проектов с отдельным виртуальным окружением Python.",
+    "uk": "Приклади проєктів з окремим віртуальним середовищем Python.",
+    "be": "Прыклады праектаў з асобным віртуальным асяроддзем Python.",
+    "es": "Ejemplos de proyectos con un entorno virtual de Python aislado."
+  },
+  "nextStep": {
+    "en": "Open the project console and run run.cmd.",
+    "ar": "افتح طرفية المشروع وشغّل run.cmd.",
+    "ru": "Откройте консоль проекта и выполните run.cmd.",
+    "uk": "Відкрийте консоль проєкту й виконайте run.cmd.",
+    "be": "Адкрыйце кансоль праекта і выканайце run.cmd.",
+    "es": "Abre la consola del proyecto y ejecuta run.cmd."
+  },
+  "messages": {
+    "PROJECT_READY_JSON": {
+      "en": "Hello from Python!",
+      "ar": "مرحبًا من Python!",
+      "ru": "Привет из Python!",
+      "uk": "Привіт із Python!",
+      "be": "Вітанне з Python!",
+      "es": "¡Hola desde Python!"
+    }
+  },
+  "httpPreference": "any",
+  "php": false,
+  "node": false,
+  "inheritEngines": true,
+  "requiredAddons": [
+    "python"
+  ],
+  "readmePath": "README.md",
+  "database": {
+    "enabled": false,
+    "engines": [],
+    "defaultEngine": "none"
+  },
+  "projectRoot": "{base_dir}",
+  "webRoot": null,
+  "settings": {},
+  "directories": [],
+  "examples": [
+    {
+      "id": "app",
+      "label": {
+        "en": "Application example",
+        "ar": "تطبيق تجريبي",
+        "ru": "Простой пример",
+        "uk": "Простий приклад",
+        "be": "Просты прыклад",
+        "es": "Aplicación de ejemplo"
+      }
+    },
+    {
+      "id": "zensical",
+      "label": {
+        "en": "Zensical setup example",
+        "ar": "مثال على تثبيت Zensical",
+        "ru": "Пример с установкой Zensical",
+        "uk": "Приклад зі встановленням Zensical",
+        "be": "Прыклад з усталяваннем Zensical",
+        "es": "Ejemplo de instalación de Zensical"
+      },
+      "description": {
+        "en": "Installs Zensical and builds a sample documentation site.",
+        "ar": "يثبّت Zensical ويبني موقع توثيق تجريبيًا.",
+        "ru": "Устанавливает Zensical и собирает пример сайта документации.",
+        "uk": "Встановлює Zensical і збирає приклад сайту документації.",
+        "be": "Усталёўвае Zensical і збірае прыклад сайта дакументацыі.",
+        "es": "Instala Zensical y genera un sitio de documentación de ejemplo."
+      },
+      "nextStep": {
+        "en": "Open the project workspace and select Install Zensical.",
+        "ar": "افتح إعدادات المشروع واختر تثبيت Zensical.",
+        "ru": "Откройте настройки проекта и нажмите «Установить Zensical».",
+        "uk": "Відкрийте налаштування проєкту й натисніть «Встановити Zensical».",
+        "be": "Адкрыйце налады праекта і націсніце «Усталяваць Zensical».",
+        "es": "Abre la configuración del proyecto y selecciona Instalar Zensical."
+      },
+      "installer": {
+        "title": {
+          "en": "Zensical installation",
+          "ar": "تثبيت Zensical",
+          "ru": "Установка Zensical",
+          "uk": "Встановлення Zensical",
+          "be": "Усталяванне Zensical",
+          "es": "Instalación de Zensical"
+        },
+        "button": {
+          "en": "Install Zensical",
+          "ar": "ثبّت Zensical",
+          "ru": "Установить Zensical",
+          "uk": "Встановити Zensical",
+          "be": "Усталяваць Zensical",
+          "es": "Instalar Zensical"
+        },
+        "ready": {
+          "en": "Zensical is installed. Open the project domain to view the documentation.",
+          "ar": "تم تثبيت Zensical. افتح نطاق المشروع لعرض التوثيق.",
+          "ru": "Zensical установлен. Откройте домен проекта, чтобы увидеть документацию.",
+          "uk": "Zensical встановлено. Відкрийте домен проєкту, щоб переглянути документацію.",
+          "be": "Zensical усталяваны. Адкрыйце дамен праекта, каб паглядзець дакументацыю.",
+          "es": "Zensical está instalado. Abre el dominio del proyecto para ver la documentación."
+        },
+        "recipe": "examples/zensical/install.ps1",
+        "directory": "application",
+        "executable": "Scripts/zensical.exe",
+        "environmentDirectory": ".venv",
+        "arguments": ["serve", "-a", "127.0.0.1:{port}", "--external-origin", "{url}"],
+        "buildArguments": ["build"],
+        "webRoot": "application/site",
+        "healthPath": "/",
+        "settings": {
+          "backend_enabled": "on",
+          "backend_ip": "127.0.0.1",
+          "backend_port": "{port}",
+          "app_start_command": "\"{base_dir}\\.venv\\Scripts\\zensical.exe\" serve -f \"{base_dir}\\application\\zensical.toml\" -a 127.0.0.1:{port} --external-origin \"{url}\""
+        }
+      }
+    }
+  ],
+  "applicationFiles": [
+    "main.py",
+    "run.cmd",
+    "application/zensical.toml",
+    "application/docs/index.md",
+    "application/requirements.txt"
+  ]
+}

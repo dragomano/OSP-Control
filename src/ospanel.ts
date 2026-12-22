@@ -2175,9 +2175,16 @@ export async function createProject(params: CreateProjectParams): Promise<Create
       throw new Error('err.invalidSettingValue');
     const starter = template.starter;
     if (template.exampleInstaller) {
-      const { title, button, ready, directory, tool } = template.exampleInstaller;
+      const { title, button, ready, directory, tool, buildArguments } = template.exampleInstaller;
       demoExampleInstallers.set(projectPath, {
-        view: { title, button, ready, installed: false, webRoot: template.webRoot ?? '' },
+        view: {
+          title,
+          button,
+          ready,
+          installed: false,
+          canBuild: !!buildArguments?.length,
+          webRoot: template.webRoot ?? '',
+        },
         files: starter?.manifest.applicationFiles?.filter((file) => file.startsWith(`${directory}/`)) ?? [],
         tool,
       });
@@ -2230,7 +2237,7 @@ export async function createProject(params: CreateProjectParams): Promise<Create
     };
     const databaseEngine = params.database?.engine;
     const extraEnvironments = [
-      ...(starter?.manifest.requiredAddons ?? []).map((addon) => (addon === 'go' ? 'Go' : 'Rust')),
+      ...(starter?.manifest.requiredAddons ?? []).map((addon) => addon[0].toUpperCase() + addon.slice(1)),
       ...(databaseEngine && !['none', 'sqlite'].includes(databaseEngine) ? [databaseEngine] : []),
     ];
     if (extraEnvironments.length) {
@@ -2247,7 +2254,10 @@ export async function createProject(params: CreateProjectParams): Promise<Create
     demoProjectFiles.set(
       `${projectPath}/project.ini`,
       `[${domain}]\n${Object.entries(settings)
-        .map(([key, value]) => `${key} = ${value.replace(/\{port\}/g, String(port))}`)
+        .map(
+          ([key, value]) =>
+            `${key} = ${value.replace(/\{port\}/g, String(port)).replace(/\{url\}/g, `http://${domain}`)}`,
+        )
         .join('\n')}\n`,
     );
   }
@@ -2271,6 +2281,7 @@ export type StarterInstallProgress = {
     | 'extracting'
     | 'database'
     | 'configuring'
+    | 'building'
     | 'frontend'
     | 'publishing';
   output: string;
@@ -2319,6 +2330,21 @@ export async function installProjectExampleTool(
   if (!tool) throw new Error('err.installNotPrepared');
   onProgress({ phase: 'installing', output: '' });
   demoExampleTools.add(tool.executable);
+}
+
+export async function buildProjectExample(
+  project: ProjectApplicationTarget,
+  onProgress: (progress: StarterInstallProgress) => void,
+): Promise<void> {
+  if (isTauri()) {
+    const { Channel } = await import('@tauri-apps/api/core');
+    const channel = new Channel<StarterInstallProgress>();
+    channel.onmessage = onProgress;
+    return invoke('build_project_example', { ...projectFileArgs(project), onProgress: channel });
+  }
+  const example = demoExampleInstallers.get(project.path)?.view;
+  if (!example?.installed || !example.canBuild) throw new Error('err.projectApplicationUnavailable');
+  onProgress({ phase: 'building', output: '' });
 }
 
 export async function getProjectStarterModuleStatuses(

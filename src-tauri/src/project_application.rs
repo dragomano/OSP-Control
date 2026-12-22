@@ -67,7 +67,7 @@ pub(crate) fn application_command(
     project: &Path,
     domain: &str,
 ) -> Result<Command, CommandError> {
-    if let Some(command) = crate::example_install::application_command(project) {
+    if let Some(command) = crate::example_install::application_command(root, project, domain) {
         return command;
     }
     let sections = sections_at(project)?;

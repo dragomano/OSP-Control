@@ -25,6 +25,7 @@ import { errorText, horizontalKeyStep, useI18n } from '../../i18n';
 import { type NodePackageManager, nodePackageManagerScript } from '../../nodePackageManagers';
 import {
   askConfirm,
+  buildProjectExample,
   type GlobalProjectEngines,
   getGlobalProjectEngines,
   getProjectModuleOptions,
@@ -360,13 +361,19 @@ export function ProjectWorkspace({
       if (current === request.current) setBusy(false);
     }
   };
-  const runExampleInstaller = async (
+  const runExampleAction = async (
     operation: (onProgress: (progress: StarterInstallProgress) => void) => Promise<void>,
-    restart = false,
+    action: 'tool' | 'install' | 'build',
   ) => {
-    if (!exampleInstaller || exampleInstaller.installed || locked || dirty) return;
+    if (!exampleInstaller || locked || dirty) return;
+    if (
+      action === 'build'
+        ? !exampleInstaller.installed || !exampleInstaller.canBuild
+        : exampleInstaller.installed
+    )
+      return;
     setInstallingApplication(true);
-    setExampleProgress(null);
+    setExampleProgress(action === 'build' ? { phase: 'building', output: '' } : null);
     setExampleInstallOutput('');
     setExampleInstallError(null);
     try {
@@ -374,7 +381,8 @@ export function ProjectWorkspace({
         setExampleProgress(progress);
         if (progress.output) setExampleInstallOutput((current) => (current + progress.output).slice(-20000));
       });
-      if (restart) setRestartNeeded(true);
+      if (action === 'install') setRestartNeeded(true);
+      if (action === 'build') notify(t('projectApplication.built'));
     } catch (error) {
       setExampleInstallError(error);
     } finally {
@@ -1220,8 +1228,9 @@ export function ProjectWorkspace({
                                 className="secondary-button"
                                 disabled={locked || dirty}
                                 onClick={() =>
-                                  void runExampleInstaller((progress) =>
-                                    installProjectExampleTool(project, progress),
+                                  void runExampleAction(
+                                    (progress) => installProjectExampleTool(project, progress),
+                                    'tool',
                                   )
                                 }
                               >
@@ -1239,6 +1248,22 @@ export function ProjectWorkspace({
                                 {t('projectApplication.repairWebRoot')}
                               </Button>
                             )}
+                            {exampleInstaller.installed && exampleInstaller.canBuild && (
+                              <Button
+                                type="button"
+                                className="secondary-button"
+                                variant="secondary"
+                                disabled={locked || dirty}
+                                onClick={() =>
+                                  void runExampleAction(
+                                    (progress) => buildProjectExample(project, progress),
+                                    'build',
+                                  )
+                                }
+                              >
+                                {t('projectApplication.build')}
+                              </Button>
+                            )}
                             {exampleInstaller.installed ? (
                               <ProjectApplicationButton
                                 application={application}
@@ -1251,10 +1276,10 @@ export function ProjectWorkspace({
                                 className="primary-button"
                                 disabled={locked || dirty || exampleInstaller.tool?.installed === false}
                                 onClick={() =>
-                                  void runExampleInstaller(
+                                  void runExampleAction(
                                     (progress) =>
                                       installProjectExample(project, progress, exampleModulesToStart),
-                                    true,
+                                    'install',
                                   )
                                 }
                               >
@@ -1276,9 +1301,11 @@ export function ProjectWorkspace({
                               label={t(
                                 exampleProgress?.phase === 'startingModules'
                                   ? 'projectModules.starting'
-                                  : exampleProgress?.phase === 'frontend'
-                                    ? 'nodeManager.building'
-                                    : `starter.phase.${exampleProgress?.phase ?? 'installing'}`,
+                                  : exampleProgress?.phase === 'building'
+                                    ? 'projectApplication.building'
+                                    : exampleProgress?.phase === 'frontend'
+                                      ? 'nodeManager.building'
+                                      : `starter.phase.${exampleProgress?.phase ?? 'installing'}`,
                               )}
                               received={exampleProgress?.downloaded}
                               total={exampleProgress?.total}
@@ -1297,7 +1324,11 @@ export function ProjectWorkspace({
                           <ProjectApplicationNotice application={application} />
                           {exampleInstallOutput && (
                             <InstallationLog
-                              label={t('installation.log')}
+                              label={t(
+                                exampleProgress?.phase === 'building'
+                                  ? 'projectApplication.output'
+                                  : 'installation.log',
+                              )}
                               output={exampleInstallOutput}
                               open={installingApplication || exampleInstallError != null}
                             />

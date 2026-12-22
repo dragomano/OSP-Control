@@ -12,6 +12,7 @@ import {
   getGlobalProjectEngines,
   getGoVersions,
   getProjectModuleOptions,
+  getPythonVersions,
   getRustAddon,
   type ImportedDockerProject,
   importDockerProject,
@@ -82,6 +83,7 @@ import './createProject.css';
 const DOCKER_IMPORT = dockerComposeImporter.id;
 
 async function readRuntimeAddonVersion(addon: RuntimeAddon): Promise<string | undefined> {
+  if (addon === 'python') return (await getPythonVersions()).primary ?? undefined;
   if (addon === 'go') return (await getGoVersions()).activeVersion ?? undefined;
 
   const rust = await getRustAddon();

@@ -776,6 +776,7 @@ export async function getProjectModuleOptions() {
     .map(nodeEngine)
     .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   const runtimeAddons: RuntimeAddon[] = [];
+  if (demoPython.primary) runtimeAddons.push('python');
   if (demoGo.primary || demoGo.systemPrimary) runtimeAddons.push('go');
   if (demoRust.installed.length || demoRust.systemPrimary) runtimeAddons.push('rust');
   return { ...options, phpEngines, nodeEngines, moduleStatuses, runtimeAddons };

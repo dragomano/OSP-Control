@@ -457,6 +457,7 @@ fn main() {
             starter_install::project_starter_module_statuses,
             starter_install::install_project_starter,
             example_install::install_project_example,
+            example_install::build_project_example,
             example_install::install_project_example_tool,
             projects::delete_project,
             projects::preview_project_deletion,

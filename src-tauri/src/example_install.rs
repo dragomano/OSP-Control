@@ -33,6 +33,7 @@ pub(crate) struct View {
     button: Text,
     ready: Text,
     installed: bool,
+    can_build: bool,
     web_root: String,
     previous_web_root: Option<String>,
     tool: Option<ToolView>,
@@ -93,9 +94,9 @@ fn available_tool(tool: &ExampleTool) -> Option<PathBuf> {
 
 pub(crate) fn view(project: &Path) -> Option<View> {
     let (_, install) = selection(project)?;
-    let installed = child(project, &install.directory)
-        .and_then(|path| inside(&path, &install.executable))
-        .is_ok_and(|path| path.is_file());
+    let installed = child(project, &install.directory).is_ok_and(|directory| {
+        directory.is_dir() && executable(project, &directory, &install).is_ok_and(|path| path.is_file())
+    });
     let tool = install.tool.filter(|_| !installed).map(|tool| {
         let installed = available_tool(&tool).is_some();
         ToolView { button: if installed { tool.update_button } else { tool.install_button }, installed }
@@ -105,8 +106,13 @@ pub(crate) fn view(project: &Path) -> Option<View> {
         button: install.button,
         ready: install.ready,
         installed,
+        can_build: installed && !install.build_arguments.is_empty(),
         web_root: web_root(&install.web_root),
-        previous_web_root: install.previous_web_root.as_deref().map(web_root),
+        previous_web_root: install
+            .previous_web_root
+            .as_deref()
+            .filter(|_| inside(project, &install.web_root).is_ok_and(|path| path.is_dir()))
+            .map(web_root),
         tool,
     })
 }
@@ -144,18 +150,76 @@ fn database_environment(command: &mut Command, connection: &Connection) -> Resul
     Ok(())
 }
 
-pub(crate) fn application_command(project: &Path) -> Option<Result<Command, CommandError>> {
+fn executable(project: &Path, directory: &Path, install: &ExampleInstaller) -> Result<PathBuf, CommandError> {
+    let environment =
+        install.environment_directory.as_ref().map(|name| child(project, name)).transpose()?;
+    inside(environment.as_deref().unwrap_or(directory), &install.executable)
+}
+
+fn example_command(project: &Path, install: &ExampleInstaller) -> Result<Command, CommandError> {
+    let directory = child(project, &install.directory)?;
+    let path = executable(project, &directory, install)?;
+    if !directory.is_dir() || !path.is_file() {
+        return Err(CommandError::new("err.projectApplicationUnavailable"));
+    }
+    let mut command = hidden_command(external_path(&path));
+    command.current_dir(external_path(&directory));
+    Ok(command)
+}
+
+pub(crate) fn application_command(
+    root: &Path,
+    project: &Path,
+    domain: &str,
+) -> Option<Result<Command, CommandError>> {
     let (_, install) = selection(project)?;
     Some((|| {
-        let directory = child(project, &install.directory)?;
-        let path = inside(&directory, &install.executable)?;
-        if !path.is_file() {
-            return Err(CommandError::new("err.projectApplicationUnavailable"));
+        let mut command = example_command(project, &install)?;
+        if install.arguments.iter().any(|arg| arg.contains("{port}") || arg.contains("{url}")) {
+            let sections = sections_at(project)?;
+            let settings = sections.get(domain).ok_or_else(project_starters::invalid)?;
+            let port = backend(settings)?.to_string();
+            let url = if install.arguments.iter().any(|arg| arg.contains("{url}")) {
+                composer_installer::site_url(root, domain, settings)?
+            } else {
+                String::new()
+            };
+            command.args(
+                install.arguments.iter().map(|arg| arg.replace("{port}", &port).replace("{url}", &url)),
+            );
+        } else {
+            command.args(install.arguments);
         }
-        let mut command = hidden_command(external_path(&path));
-        command.current_dir(external_path(&directory));
         Ok(command)
     })())
+}
+
+#[tauri::command]
+pub(crate) async fn build_project_example(
+    domain: String,
+    base_dir: String,
+    custom_path: Option<String>,
+    on_progress: Channel<Progress>,
+) -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = crate::module_updates::mutation()?;
+        let domain = normalize_project_domain(&domain)?;
+        let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+        let project = base(&root, &domain, &base_dir)?;
+        let (_, install) = selection(&project)
+            .filter(|(_, install)| !install.build_arguments.is_empty())
+            .ok_or_else(|| CommandError::new("err.projectApplicationUnavailable"))?;
+        let mut command = example_command(&project, &install)?;
+        command.args(&install.build_arguments);
+        let codes = composer_installer::Codes {
+            install: "err.projectApplicationBuild",
+            timeout: "err.projectApplicationBuild",
+            ..crate::starter_install::CODES
+        };
+        composer_installer::run_phase(&codes, &mut command, &on_progress, "building")
+    })
+    .await
+    .map_err(|_| CommandError::new("err.projectApplicationBuild"))?
 }
 
 #[cfg(windows)]
@@ -210,8 +274,22 @@ fn install(
     let osp = child(project, ".osp")?;
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     let stage = child(&osp, &format!("example-build-{}-{stamp}", std::process::id()))?;
+    let environment =
+        install.environment_directory.as_ref().map(|name| child(project, name)).transpose()?;
     fs::create_dir(&stage)?;
+    let mut created_environment = None;
     let result = (|| {
+        if let Some(environment) = &environment {
+            // Environment launchers can embed absolute paths, so create this directory in place.
+            fs::create_dir(environment).map_err(|error| {
+                if error.kind() == std::io::ErrorKind::AlreadyExists {
+                    CommandError::new("err.installConflict")
+                } else {
+                    error.into()
+                }
+            })?;
+            created_environment = install.environment_directory.as_deref();
+        }
         let database = project_database::read(project)?;
         if let Some(db) = database.as_ref().filter(|db| !matches!(db.engine.as_str(), "none" | "sqlite")) {
             composer_installer::progress(channel, "startingModules", String::new());
@@ -241,6 +319,10 @@ fn install(
             .env("OSP_EXAMPLE_BINARY", &install.executable)
             .env("OSP_EXAMPLE_URL", url)
             .env("OSP_EXAMPLE_PORT", port.to_string());
+        command.env_remove("OSP_EXAMPLE_ENVIRONMENT");
+        if let Some(environment) = &environment {
+            command.env("OSP_EXAMPLE_ENVIRONMENT", external_path(environment));
+        }
         if let Some(connection) = &connection {
             database_environment(&mut command, connection)?;
         } else {
@@ -251,7 +333,7 @@ fn install(
         }
         composer_installer::run(&crate::starter_install::CODES, &mut command, channel)?;
         let application = child(&stage, &install.directory)?;
-        if !inside(&application, &install.executable)?.is_file() {
+        if !application.is_dir() || !executable(project, &application, &install)?.is_file() {
             return Err(CommandError::new("err.installPayloadFile").with("path", &install.executable));
         }
         if let Some(path) = install.web_root.strip_prefix(&format!("{}/", install.directory)) {
@@ -271,6 +353,10 @@ fn install(
         Ok(())
     })();
     let _ = fs::remove_dir_all(&stage);
+    if let Some(name) = created_environment.filter(|_| result.is_err()) {
+        let environment = child(project, name)?;
+        fs::remove_dir_all(environment)?;
+    }
     result
 }
 

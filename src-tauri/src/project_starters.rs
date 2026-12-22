@@ -413,6 +413,12 @@ pub(crate) struct ExampleInstaller {
     pub(crate) recipe: String,
     pub(crate) directory: String,
     pub(crate) executable: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) environment_directory: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) arguments: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) build_arguments: Vec<String>,
     pub(crate) web_root: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) previous_web_root: Option<String>,
@@ -950,10 +956,20 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                         || !relative(&install.directory)
                         || !relative(&install.executable)
                         || !install.executable.ends_with(".exe")
+                        || install.environment_directory.as_ref().is_some_and(|path| {
+                            !relative(path)
+                                || path.contains('/')
+                                || path.eq_ignore_ascii_case(&install.directory)
+                        })
+                        || install.arguments.len() > 16
+                        || install.build_arguments.len() > 16
+                        || install.arguments.iter().chain(&install.build_arguments).any(|arg| {
+                            arg.len() > 512 || arg.chars().any(char::is_control)
+                        })
                         || !relative(&install.web_root)
                         || install.previous_web_root.as_ref().is_some_and(|path| !relative(path))
                         || install.health_path.as_ref().is_some_and(|path| {
-                            !path.strip_prefix('/').is_some_and(|part| {
+                            path != "/" && !path.strip_prefix('/').is_some_and(|part| {
                                 relative(part)
                                     && part
                                         .bytes()

@@ -8,6 +8,7 @@ export const PROJECT_ENGINES_UPDATED_EVENT = 'osp-project-engines-updated';
 export type WorkspaceDatabase = { engine: string; name: string };
 export type WorkspaceExampleInstaller = Pick<ExampleInstaller, 'title' | 'button' | 'ready'> & {
   installed: boolean;
+  canBuild?: boolean;
   webRoot: string;
   previousWebRoot?: string | null;
   tool?: { button: ExampleInstaller['button']; installed: boolean } | null;

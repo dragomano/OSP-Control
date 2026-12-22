@@ -15,6 +15,7 @@ import { selectOption } from './selectOption';
 const mocks = vi.hoisted(() => ({
   getProjectModuleOptions: vi.fn(),
   getGoVersions: vi.fn(),
+  getPythonVersions: vi.fn(),
   getRustAddon: vi.fn(),
   createProject: vi.fn(),
   cancelDockerImport: vi.fn(),
@@ -232,6 +233,14 @@ describe('CreateProjectDialog', () => {
     expect(screen.getByRole('combobox', { name: 'Project template' })).toHaveValue(id);
   });
 
+  it.each(['python.test', 'pt.test'])('selects the Python starter for %s', async (name) => {
+    mocks.getProjectModuleOptions.mockResolvedValue({ ...moduleOptions, runtimeAddons: ['python'] });
+    mocks.getPythonVersions.mockResolvedValue({ primary: '3.14.7', installed: ['3.14.7'] });
+    renderDialog();
+    fireEvent.change(await screen.findByLabelText('Domain name'), { target: { value: name } });
+    expect(screen.getByRole('combobox', { name: 'Project template' })).toHaveValue('python');
+  });
+
   it('prefers matching IDs and updates the choice until a template is chosen manually', async () => {
     mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
     renderDialog();
@@ -280,10 +289,15 @@ describe('CreateProjectDialog', () => {
   });
 
   it.each([
-    { runtimeAddons: [], visible: [], hidden: ['Go application', 'Rust application'] },
+    { runtimeAddons: [], visible: [], hidden: ['Go application', 'Rust application', 'Python application'] },
     { runtimeAddons: ['go'], visible: ['Go application'], hidden: ['Rust application'] },
     { runtimeAddons: ['rust'], visible: ['Rust application'], hidden: ['Go application'] },
     { runtimeAddons: ['go', 'rust'], visible: ['Go application', 'Rust application'], hidden: [] },
+    {
+      runtimeAddons: ['python'],
+      visible: ['Python application'],
+      hidden: ['Go application', 'Rust application'],
+    },
   ])(
     'offers only starters with configured runtime add-ons ($runtimeAddons)',
     async ({ runtimeAddons, visible, hidden }) => {
@@ -295,6 +309,34 @@ describe('CreateProjectDialog', () => {
       for (const name of hidden) expect(menu.queryByRole('option', { name })).not.toBeInTheDocument();
     },
   );
+
+  it('offers the console and Zensical examples for the Python starter', async () => {
+    mocks.getProjectModuleOptions.mockResolvedValue({ ...moduleOptions, runtimeAddons: ['python'] });
+    mocks.getPythonVersions.mockResolvedValue({ primary: '3.14.7', installed: ['3.14.7'] });
+    mocks.createProject.mockResolvedValue(createdProject);
+    renderDialog();
+    const domain = await screen.findByLabelText('Domain name');
+    pickMenu('Project template', 'Python application');
+    await within(screen.getByRole('combobox', { name: 'Python version' })).findByRole('option', {
+      name: 'Default (3.14.7)',
+      selected: true,
+    });
+    const example = screen.getByRole('combobox', { name: 'Example' });
+    expect(example).toHaveValue('app');
+    expect(
+      within(example)
+        .getAllByRole('option')
+        .map((option) => option.getAttribute('value')),
+    ).toEqual(['app', 'zensical']);
+    pickMenu('Example', 'Zensical setup example');
+    fireEvent.change(domain, { target: { value: 'shop.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    await waitFor(() =>
+      expect(mocks.createProject).toHaveBeenCalledWith(
+        expect.objectContaining({ template: 'python', example: 'zensical' }),
+      ),
+    );
+  });
 
   it('offers the default Rust or Go version in place of the PHP choice', async () => {
     mocks.getProjectModuleOptions.mockResolvedValue({ ...moduleOptions, runtimeAddons: ['rust', 'go'] });

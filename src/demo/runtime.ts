@@ -17,6 +17,7 @@ const demoProjectTags: Record<string, (keyof typeof projectTagColors)[]> = {
   'laravel.test': ['Client', 'Development'],
   'node.test': ['Backend', 'API'],
   'php.test': ['Prototype'],
+  'python.test': ['Backend', 'Development'],
   'rust.test': ['Development', 'Sandbox'],
   'smf.test': ['Forum', 'Maintenance'],
   'static.test': ['Landing page'],

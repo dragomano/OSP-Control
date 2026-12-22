@@ -314,6 +314,28 @@ mod tests {
     }
 
     #[test]
+    fn preserves_example_launch_options_in_a_renamed_editable_starter() {
+        let mut template = template("python").unwrap();
+        let doc = &mut template.starter;
+        doc.builtin = false;
+        doc.manifest.id = "example-documentation".into();
+        crate::project_starters::validate(doc).unwrap();
+        let json = serde_json::to_string(doc).unwrap();
+        let saved: crate::project_starters::Document = serde_json::from_str(&json).unwrap();
+        crate::project_starters::validate(&saved).unwrap();
+        let install = saved.manifest.examples[1].installer.as_ref().unwrap();
+        assert!(saved.example_recipe(install).is_some());
+        assert_eq!(install.environment_directory.as_deref(), Some(".venv"));
+        assert!(install.arguments.iter().any(|arg| arg.contains("{port}")));
+        assert_eq!(install.build_arguments, ["build"]);
+
+        let mut invalid = saved;
+        invalid.manifest.examples[1].installer.as_mut().unwrap().environment_directory =
+            Some("../venv".into());
+        assert!(crate::project_starters::validate(&invalid).is_err());
+    }
+
+    #[test]
     fn renders_required_addons_for_an_editable_starter_alongside_other_environments() {
         use crate::addon_environment::RuntimeAddon;
 
@@ -335,6 +357,14 @@ mod tests {
 
     #[test]
     fn renders_every_bundled_file_with_crlf_and_no_unresolved_markers() {
+        let has_marker = |text: &str| {
+            text.match_indices("__").any(|(position, _)| {
+                text[position + 2..].split_once("__").is_some_and(|(token, _)| {
+                    token.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+                        && token.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
+                })
+            })
+        };
         for language in crate::project_starter_locale::LANGUAGES {
             for id in [
                 "empty",
@@ -349,6 +379,7 @@ mod tests {
                 "codeigniter",
                 "bitrix",
                 "node",
+                "python",
                 "rust",
                 "go",
                 "vitepress",
@@ -362,7 +393,7 @@ mod tests {
                 let created = template.create(&home.0, "example.test", &files).unwrap();
                 for (path, text) in &files {
                     assert!(relative(path), "{id}: {path}");
-                    assert!(!text.contains("__"), "unresolved marker in {language}/{id}/{path}");
+                    assert!(!has_marker(text), "unresolved marker in {language}/{id}/{path}");
                     assert!(!text.contains("\r\r\n"));
                     assert!(!text.replace("\r\n", "").contains('\n'));
                     assert_eq!(fs::read_to_string(created.join(path)).unwrap(), *text);
