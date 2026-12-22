@@ -136,7 +136,7 @@
   "appUpdates.phase.download": "Descargando…",
   "appUpdates.phase.restart": "Reiniciando…",
   "appUpdates.phase.verify": "Verificando…",
-  "appUpdates.preserve": "La aplicación se reiniciará. Se reemplazarán el ejecutable y toda la carpeta locales; su copia se conservará en .osp-control-backups junto a la aplicación. Puede recuperar sus traducciones de esa copia. Se conservan los ajustes. Se verifica el SHA-256 de GitHub.",
+  "appUpdates.preserve": "La aplicación se reiniciará. Se actualizarán el ejecutable, las traducciones, la documentación y las plantillas incluidas. Se conservarán los paquetes de plantillas personalizados y los ajustes. Las traducciones personalizadas y los cambios en las plantillas incluidas se pueden recuperar desde .osp-control-backups. Se verifica el SHA-256 de GitHub.",
   "appUpdates.progress": "Progreso de descarga",
   "appUpdates.rollback": "La actualización falló. Se restauraron el ejecutable anterior y los recursos de la aplicación.",
   "appUpdates.startup": "Buscar actualizaciones de la aplicación al iniciar",

@@ -136,7 +136,7 @@
   "appUpdates.phase.download": "Downloading archive…",
   "appUpdates.phase.restart": "Restarting application…",
   "appUpdates.phase.verify": "Verifying archive…",
-  "appUpdates.preserve": "The application will restart. The executable and entire locales folder will be replaced; their backup is retained in .osp-control-backups beside the application. Custom translations can be recovered from it. Settings are preserved. The archive is verified against GitHub's SHA-256 digest.",
+  "appUpdates.preserve": "The application will restart. The executable, translations, documentation and bundled starters will be updated. Custom starter packages and settings are kept. Custom translations and edits to bundled starters can be recovered from .osp-control-backups. The archive is verified against GitHub's SHA-256 digest.",
   "appUpdates.progress": "Archive download progress",
   "appUpdates.rollback": "The update failed. The previous executable and bundled resources were restored.",
   "appUpdates.startup": "Check application updates at startup",

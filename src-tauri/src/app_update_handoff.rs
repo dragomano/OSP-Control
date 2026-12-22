@@ -1,6 +1,9 @@
 //! The same executable runs this mode before creating a webview or tray.
 use crate::{app_updates::Handoff, error::CommandError, update_files};
 use std::{fs, path::Path, process::Command, time::Duration};
+
+const RESOURCE_DIRS: [&str; 3] = ["locales", "docs", "starters"];
+
 fn invalid() -> CommandError {
     CommandError::new("err.appUpdateHandoff")
 }
@@ -54,7 +57,7 @@ fn snapshot(target: &Path, stage: &Path) -> Result<(), CommandError> {
     let result = (|| {
         // Copy and verify the complete backup before moving any installed file.
         fs::copy(target, backup.join("osp-control.exe"))?;
-        for name in ["locales", "docs"] {
+        for name in RESOURCE_DIRS {
             let source = parent.join(name);
             match fs::symlink_metadata(&source) {
                 Ok(_) => {
@@ -87,13 +90,32 @@ fn snapshot(target: &Path, stage: &Path) -> Result<(), CommandError> {
     result
 }
 
+fn keep_custom_starters(previous: &Path, shipped: &Path) -> Result<(), CommandError> {
+    update_files::safe_tree(previous)?;
+    for entry in fs::read_dir(previous)? {
+        let entry = entry?;
+        let destination = shipped.join(entry.file_name());
+        // A release replaces each matching package as a unit so obsolete files cannot linger.
+        if destination.try_exists()? {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            fs::create_dir(&destination)?;
+            update_files::overlay(&entry.path(), &destination)?;
+        } else {
+            fs::copy(entry.path(), destination)?;
+        }
+    }
+    Ok(())
+}
+
 struct Replacement<'a> {
     target: &'a Path,
     stage: &'a Path,
     payload: &'a Path,
     old_exe: bool,
     new_exe: bool,
-    resources: [ResourceReplacement; 2],
+    resources: [ResourceReplacement; RESOURCE_DIRS.len()],
 }
 
 struct ResourceReplacement {
@@ -109,7 +131,7 @@ impl<'a> Replacement<'a> {
             payload,
             old_exe: false,
             new_exe: false,
-            resources: ["locales", "docs"].map(|name| ResourceReplacement {
+            resources: RESOURCE_DIRS.map(|name| ResourceReplacement {
                 name,
                 moved_previous: false,
                 installed: false,
@@ -129,23 +151,21 @@ impl<'a> Replacement<'a> {
         for resource in &mut self.resources {
             let name = resource.name;
             let shipped = self.payload.join(name);
-            // Older archives only ship locales, so they leave an existing docs folder in place.
-            if name == "docs" && !shipped.exists() {
+            // Some archives omit optional resource directories.
+            if name != "locales" && !shipped.try_exists()? {
                 continue;
             }
             let installed = parent.join(name);
-            if installed.exists() {
-                move_file(&installed, &self.stage.join(format!("previous-{name}")))?;
+            if installed.try_exists()? {
+                let previous = self.stage.join(format!("previous-{name}"));
+                move_file(&installed, &previous)?;
                 resource.moved_previous = true;
+                if name == "starters" {
+                    keep_custom_starters(&previous, &shipped)?;
+                }
             }
             move_file(&shipped, &installed)?;
             resource.installed = true;
-        }
-        // Preserve the installed catalog when it exists. An update of an installation
-        // without a starters folder receives the catalog from the release.
-        let starters = parent.join("starters");
-        if !starters.exists() && self.payload.join("starters").exists() {
-            move_file(&self.payload.join("starters"), &starters)?;
         }
         Ok(())
     }
@@ -313,8 +333,8 @@ mod tests {
         }
         fs::write(payload.join("osp-control.exe"), b"new exe").unwrap();
         fs::write(payload.join("locales/ru.json"), b"new translation").unwrap();
-        fs::create_dir_all(payload.join("starters/wordpress")).unwrap();
-        fs::write(payload.join("starters/wordpress/starter.json"), b"shipped manifest").unwrap();
+        fs::create_dir_all(payload.join("starters/example")).unwrap();
+        fs::write(payload.join("starters/example/starter.json"), b"shipped manifest").unwrap();
         (root, target, stage, payload)
     }
 
@@ -342,49 +362,64 @@ mod tests {
     }
 
     #[test]
-    fn updates_never_touch_existing_starter_folders_but_seed_fresh_installs() {
-        // An existing folder keeps user edits and custom packages; deleted shipped
-        // packages stay deleted (the payload copy is ignored on updates).
-        let (root, target, stage, payload) = fixture("starters-keep", true);
-        fs::create_dir_all(root.join("starters/wordpress")).unwrap();
-        fs::write(root.join("starters/wordpress/starter.json"), b"user-edited manifest").unwrap();
-        fs::create_dir_all(root.join("starters/my-app")).unwrap();
-        fs::write(root.join("starters/my-app/starter.json"), b"custom starter").unwrap();
-        let mut transaction = Replacement::new(&target, &stage, &payload);
-        transaction.install(|a, b| fs::rename(a, b).map_err(Into::into)).unwrap();
-        assert_eq!(
-            fs::read_to_string(root.join("starters/wordpress/starter.json")).unwrap(),
-            "user-edited manifest"
-        );
-        assert_eq!(fs::read_to_string(root.join("starters/my-app/starter.json")).unwrap(), "custom starter");
-        assert!(!stage.join("previous-starters").exists());
-        fs::remove_dir_all(root).unwrap();
+    fn updates_replace_shipped_packages_and_preserve_custom_packages_and_edits() {
+        let (root, target, stage, payload) = fixture("starters-update", true);
+        let catalog = root.join("starters");
+        fs::create_dir_all(catalog.join("example/files")).unwrap();
+        fs::write(catalog.join("example/starter.json"), b"user-edited manifest").unwrap();
+        fs::write(catalog.join("example/files/old.txt"), b"old template").unwrap();
+        fs::create_dir_all(catalog.join("my-app/files")).unwrap();
+        fs::write(catalog.join("my-app/starter.json"), b"custom starter").unwrap();
+        fs::write(catalog.join("my-app/files/index.html"), b"custom template").unwrap();
+        fs::write(catalog.join("notes.md"), b"user notes").unwrap();
+        fs::create_dir(payload.join("starters/new-example")).unwrap();
+        fs::write(payload.join("starters/new-example/starter.json"), b"new starter").unwrap();
+        let original = update_files::manifest(&catalog).unwrap();
+        let custom = update_files::manifest(&catalog.join("my-app")).unwrap();
 
-        // A fresh installation without the folder receives the shipped set.
-        let (root, target, stage, payload) = fixture("starters-seed", true);
-        assert!(!root.join("starters").exists());
+        snapshot(&target, &stage).unwrap();
+        let backup = PathBuf::from(fs::read_to_string(stage.join("backup-path.txt")).unwrap());
         let mut transaction = Replacement::new(&target, &stage, &payload);
         transaction.install(|a, b| fs::rename(a, b).map_err(Into::into)).unwrap();
-        assert_eq!(
-            fs::read_to_string(root.join("starters/wordpress/starter.json")).unwrap(),
-            "shipped manifest"
-        );
+        assert_eq!(fs::read(catalog.join("example/starter.json")).unwrap(), b"shipped manifest");
+        assert!(!catalog.join("example/files/old.txt").exists());
+        assert_eq!(fs::read(catalog.join("new-example/starter.json")).unwrap(), b"new starter");
+        assert_eq!(update_files::manifest(&catalog.join("my-app")).unwrap(), custom);
+        assert_eq!(fs::read(catalog.join("notes.md")).unwrap(), b"user notes");
+        fs::remove_dir_all(&stage).unwrap();
+        assert_eq!(update_files::manifest(&backup.join("starters")).unwrap(), original);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn archives_without_starters_keep_the_installed_catalog() {
+        let (root, target, stage, payload) = fixture("starters-omitted", true);
+        fs::rename(payload.join("starters"), root.join("starters")).unwrap();
+        let original = update_files::manifest(&root.join("starters")).unwrap();
+        snapshot(&target, &stage).unwrap();
+        let mut transaction = Replacement::new(&target, &stage, &payload);
+        transaction.install(|a, b| fs::rename(a, b).map_err(Into::into)).unwrap();
+        assert_eq!(update_files::manifest(&root.join("starters")).unwrap(), original);
+        assert!(!stage.join("previous-starters").exists());
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn every_failed_move_and_failed_startup_restore_the_original_installation() {
-        for had_locales in [false, true] {
-            // Exe, locales and docs are replaced, then the starter folder is seeded.
-            let count = if had_locales { 7 } else { 5 };
+        for had_resources in [false, true] {
+            // Moving aside each existing directory adds a rename before installing its replacement.
+            let count = if had_resources { 8 } else { 5 };
+            let starter_file = "starters/example/starter.json";
             // The last iteration represents a fully installed release that failed startup.
             for fail_at in 0..=count {
-                let (root, target, stage, payload) = fixture("rollback", had_locales);
+                let (root, target, stage, payload) = fixture("rollback", had_resources);
                 fs::create_dir(payload.join("docs")).unwrap();
                 fs::write(payload.join("docs/index.html"), "new site").unwrap();
-                if had_locales {
+                if had_resources {
                     fs::create_dir(root.join("docs")).unwrap();
                     fs::write(root.join("docs/index.html"), "old site").unwrap();
+                    fs::create_dir_all(root.join("starters/example")).unwrap();
+                    fs::write(root.join(starter_file), "edited starter").unwrap();
                 }
                 snapshot(&target, &stage).unwrap();
                 let backup = PathBuf::from(fs::read_to_string(stage.join("backup-path.txt")).unwrap());
@@ -401,18 +436,23 @@ mod tests {
                 assert_eq!(result.is_ok(), fail_at == count);
                 if result.is_ok() {
                     assert_eq!(fs::read(root.join("docs/index.html")).unwrap(), b"new site");
+                    assert_eq!(fs::read(root.join(starter_file)).unwrap(), b"shipped manifest");
                 }
                 transaction.rollback().unwrap();
                 assert_eq!(fs::read(&target).unwrap(), b"old exe");
-                assert_eq!(root.join("locales").exists(), had_locales);
-                if had_locales {
+                assert_eq!(root.join("locales").exists(), had_resources);
+                assert_eq!(root.join("starters").exists(), had_resources);
+                if had_resources {
                     assert_eq!(fs::read(root.join("locales/ru.json")).unwrap(), b"custom translation");
                     assert_eq!(fs::read(root.join("locales/de.json")).unwrap(), b"custom language");
                     assert_eq!(fs::read(root.join("docs/index.html")).unwrap(), b"old site");
                     assert_eq!(fs::read(backup.join("docs/index.html")).unwrap(), b"old site");
+                    assert_eq!(fs::read(root.join(starter_file)).unwrap(), b"edited starter");
+                    assert_eq!(fs::read(backup.join(starter_file)).unwrap(), b"edited starter");
                 } else {
                     assert!(!root.join("docs").exists());
                     assert!(backup.join("no-docs").is_file());
+                    assert!(backup.join("no-starters").is_file());
                 }
                 assert_eq!(fs::read(root.join("settings.ini")).unwrap(), b"user settings");
                 fs::remove_dir_all(root).unwrap();
