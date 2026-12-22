@@ -5,15 +5,20 @@
 .addons-page .page-header {
   margin-bottom: 14px;
 }
-.addons-page :is(.page-header, .addons-default) > .secondary-button {
+.addons-page .page-header > .secondary-button {
   min-height: 36px;
+}
+.addon-tab-content {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.addon-tab-content > .notice {
+  margin-block-end: 0;
 }
 .addons-page small {
   color: var(--muted);
   font-size: 11px;
-}
-.addons-default b {
-  font-size: 13px;
 }
 .addon-node-icon,
 .addon-go-icon,
@@ -35,10 +40,6 @@
 .addon-python-icon {
   mask-image: url("@fortawesome/fontawesome-free/svgs/brands/python.svg");
 }
-.addons-default > :is(.addon-node-icon, .addon-go-icon, .addon-python-icon) {
-  margin: 0;
-  color: inherit;
-}
 .addon-row :is(.addon-node-icon, .addon-go-icon, .addon-python-icon, .addon-rust-icon) {
   --addon-node-icon-size: 19px;
 }
@@ -49,6 +50,43 @@
   padding: 12px 15px;
   margin: 0;
   font-size: 14px;
+}
+.addon-primary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 15px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel2);
+}
+.addon-primary-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.addon-primary-status > svg {
+  flex: none;
+  color: var(--accent);
+}
+.addon-primary-status > div {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.addons-page .addon-primary > .secondary-button {
+  white-space: normal;
+}
+.addon-primary strong {
+  color: var(--text);
+  font-size: 12px;
+}
+.addon-primary code {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 .addons-panel > .empty-note {
   padding-inline: 15px;
@@ -84,7 +122,7 @@
 .node-version-grid code {
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .node-version-grid small,
 .addon-row small {
@@ -106,8 +144,7 @@
 .app-shell :is(.node-version-actions, .rust-controls) .secondary-button:not(:hover) {
   background: var(--panel2);
 }
-.node-version-actions button > svg,
-.addons-default button > svg {
+.node-version-actions button > svg {
   flex-shrink: 0;
 }
 .node-version-actions button > span {
@@ -161,6 +198,21 @@
 .system-runtime > div {
   min-inline-size: min(100%, 200px);
 }
+.addons-page .notice.system-runtime {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--text);
+}
+.addons-page .system-runtime b {
+  color: var(--text);
+  font-size: 12px;
+}
+.addons-page .system-runtime > div > span {
+  color: var(--muted);
+}
+.system-runtime button {
+  white-space: normal;
+}
 .rust-tools-notice :is(.system-runtime-name, .system-runtime-actions) {
   display: flex;
   flex-wrap: wrap;
@@ -171,28 +223,19 @@
 .system-runtime-name > .ui-badge {
   margin-block-start: 0;
 }
-.rust-version :is(code, small) {
-  white-space: normal;
+.node-version-grid small {
   overflow-wrap: anywhere;
 }
-.rust-activation {
-  margin: 12px 0 8px;
-  color: var(--muted);
+.addon-version-footer {
+  display: grid;
+  gap: 8px;
+  padding: 10px 15px;
+  border-top: 1px solid var(--line);
 }
-.addon-footer-actions {
-  margin-block-start: 8px;
+.addon-footer-hint {
+  overflow-wrap: anywhere;
 }
-@container (max-width: 520px) {
-  .addons-default {
-    flex-wrap: wrap;
-  }
-  .notice.addons-default > div {
-    flex-basis: calc(100% - var(--addon-node-icon-size) - 12px);
-  }
-  .addons-default > button {
-    margin-inline-start: auto;
-    white-space: normal;
-  }
+@container (max-width: 600px) {
   .node-version-grid {
     grid-template-columns: minmax(43px, 0.55fr) repeat(2, minmax(0, 1fr));
     align-items: start;
@@ -209,10 +252,6 @@
     grid-column: 1 / -1;
   }
 }
-.node-package-managers {
-  margin-block-start: 16px;
-}
-
 .node-manager-hint {
   color: var(--muted);
   margin: 0;

@@ -38,6 +38,7 @@ import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i1
 import {
   getSystemRuntime,
   openAddonFolder,
+  openAddonTerminal,
   openInBrowser,
   openPythonTerminal,
   openRustAddon,
@@ -63,7 +64,12 @@ vi.mock('../src/ospanel', async (importOriginal) => {
     ...actual,
     askConfirm: actual.requestAppConfirm,
     getAddons: async () => (await import('../src/demo/adapter')).getAddons(),
+    getConsoleRuntime: async (...args: Parameters<typeof actual.getConsoleRuntime>) =>
+      (await import('../src/demo/adapter')).getConsoleRuntime(...args),
+    setConsoleRuntime: async (...args: Parameters<typeof actual.setConsoleRuntime>) =>
+      (await import('../src/demo/adapter')).setConsoleRuntime(...args),
     openAddonFolder: vi.fn(),
+    openAddonTerminal: vi.fn().mockResolvedValue(undefined),
     openInBrowser: vi.fn().mockResolvedValue(undefined),
     getNodeReleases: async () => (await import('../src/demo/adapter')).getNodeReleases(),
     getNodePackageManagerDetails: async () =>
@@ -228,6 +234,19 @@ describe('demo isolation and navigation', () => {
     expect(openInBrowser).toHaveBeenLastCalledWith('https://doc.rust-lang.org/book/');
   });
 
+  it('selects and clears a Windows Python version independently of the OSPanel default', async () => {
+    renderAddons();
+    fireEvent.click(screen.getByRole('tab', { name: 'Python' }));
+    const select = await screen.findByRole('button', { name: 'Set as Windows default 3.13.17' });
+    fireEvent.click(select);
+    const clear = await screen.findByRole('button', { name: 'Clear Windows default 3.13.17' });
+    expect(screen.getByText(/^Default version ·/)).toHaveTextContent('3.14.9');
+    expect(screen.getByRole('button', { name: 'Remove 3.13.17' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Set as Windows default 3.15.3' })).not.toBeInTheDocument();
+    fireEvent.click(clear);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove 3.13.17' })).toBeEnabled());
+  });
+
   it('keeps older portable Python versions when updating or switching the default', async () => {
     renderAddons();
     fireEvent.click(screen.getByRole('button', { name: 'Manage Python versions' }));
@@ -271,6 +290,19 @@ describe('demo isolation and navigation', () => {
       await screen.findByRole('button', { name: embeddedDict(lang)['services.documentation'] }),
     );
     expect(openInBrowser).toHaveBeenLastCalledWith(url);
+  });
+
+  it.each([
+    ['Go', 'go'],
+    ['Node.js', 'node'],
+  ] as const)('opens the %s console from the version table footer', async (tab, runtime) => {
+    renderAddons();
+    fireEvent.click(screen.getByRole('tab', { name: tab }));
+    const terminal = await screen.findByRole('button', { name: 'Open terminal' });
+    await waitFor(() => expect(terminal).toBeEnabled());
+    expect(terminal.nextElementSibling).toBe(screen.getByRole('button', { name: 'Documentation' }));
+    fireEvent.click(terminal);
+    expect(openAddonTerminal).toHaveBeenCalledWith(runtime);
   });
 
   it('opens the Python console from the footer before the documentation button', async () => {

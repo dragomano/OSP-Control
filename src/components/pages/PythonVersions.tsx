@@ -1,4 +1,3 @@
-import { Download, RefreshCw, Star, Terminal, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
 import {
@@ -12,8 +11,8 @@ import {
   type PythonAction,
 } from '../../ospanel';
 import { documentationEntry, type Notify } from '../shared';
-import { Actions, Aura, Button, cx, EmptyState, Notice, OperationProgress, Panel } from '../ui';
-import { AvailableVersion, InstalledVersion, VersionTableHeader } from './VersionTable';
+import { EmptyState, Notice, OperationProgress } from '../ui';
+import { VersionAction, VersionLinks, VersionRow, VersionTable } from './VersionTable';
 
 export const PYTHON_DOCS = {
   english: 'https://docs.python.org/3/',
@@ -120,14 +119,14 @@ export function usePythonVersions(enabled: boolean, notify: Notify, onChange: ()
   };
 }
 
-const icons = { install: Download, update: RefreshCw, primary: Star, remove: Trash2 };
-
 export function PythonVersions({
   state,
   blocked,
+  onOpenFolder,
 }: {
   state: ReturnType<typeof usePythonVersions>;
   blocked: boolean;
+  onOpenFolder?: () => void;
 }) {
   const { t } = useI18n();
   const {
@@ -154,132 +153,82 @@ export function PythonVersions({
 
   const { installed, primary } = inventory;
   const runtime = t('addons.python.title');
-  const versionsTitle = t('addons.runtimeVersions', { runtime });
   const latest = new Map(catalog.map((release) => [branchOf(release), release]));
   const branches = [...new Set([...installed.map(branchOf), ...latest.keys()])].sort((a, b) => compare(b, a));
   const disabled = loading || !!working || blocked;
 
   function button(action: PythonAction, version: string, previous?: string) {
-    const Icon = icons[action];
-    const label = t(`addons.action.${action}`);
-    const downloadAction = action === 'install' || action === 'update';
-    const protectedVersion = action === 'remove' && version === primary;
-    const control = (
-      <Button
-        type="button"
-        variant={downloadAction ? 'primary' : 'secondary'}
-        className={cx(
-          downloadAction ? 'primary-button' : 'secondary-button',
-          action === 'primary' && 'accent-border-button',
-        )}
-        aria-label={`${label} ${version}`}
-        title={protectedVersion ? t('addons.primarySwitchRequired') : undefined}
-        disabled={disabled || protectedVersion}
+    return (
+      <VersionAction
+        action={action}
+        version={version}
+        disabled={disabled}
+        reason={action === 'remove' && version === primary ? t('addons.primarySwitchRequired') : undefined}
         onClick={() => void run(action, version, previous)}
-      >
-        <Icon size={15} aria-hidden="true" />
-        <span>{label}</span>
-      </Button>
-    );
-    return action === 'remove' ? (
-      <Aura variant="dual" tone="error">
-        {control}
-      </Aura>
-    ) : (
-      control
+      />
     );
   }
 
   return (
     <>
-      {primary && (
-        <Notice className="notice addons-default">
-          <span className="addon-python-icon" aria-hidden="true" />
-          <div>
-            <b>
-              {t('addons.primary')} · <code>{primary}</code>
-            </b>
-            <span>{t('addons.python.primaryDescription')}</span>
-          </div>
-        </Notice>
-      )}
       {catalogError != null && (
         <Notice className="notice" role="alert">
           {errorText(t, catalogError, 'err.pythonCatalog')}
         </Notice>
       )}
-      <Panel className="service-list addons-panel" aria-busy={loading && !working}>
-        <h2>{versionsTitle}</h2>
-        {working && (
-          <OperationProgress
-            className="addons-progress"
-            label={t(`addons.progress.${working.action}`, {
-              runtime,
-              version: working.version,
-            })}
-            detail={download ? t('starter.phase.downloading') : undefined}
-            {...download}
+      <VersionTable
+        title={t('addons.runtimeVersions', { runtime })}
+        loading={loading && !working}
+        primary={{
+          version: primary,
+          description: primary ? t('addons.python.primaryDescription') : undefined,
+        }}
+        progress={
+          working && (
+            <OperationProgress
+              className="addons-progress"
+              label={t(`addons.progress.${working.action}`, { runtime, version: working.version })}
+              detail={download ? t('starter.phase.downloading') : undefined}
+              {...download}
+            />
+          )
+        }
+        rows={branches.flatMap((branch) => {
+          const local = installed.filter((version) => branchOf(version) === branch);
+          if (primary && branchOf(primary) === branch) {
+            local.splice(local.indexOf(primary), 1);
+            local.unshift(primary);
+          }
+          return (local.length ? local : [undefined]).map((version, index) => {
+            const available = index === 0 ? latest.get(branch) : undefined;
+            const offer =
+              available && !installed.includes(available) && (!version || compare(available, version) > 0);
+            return (
+              <VersionRow
+                key={version ?? branch}
+                branch={`${branch}.x`}
+                installed={version}
+                available={available}
+                primary={version === primary}
+                update={Boolean(offer && version)}
+              >
+                {offer && button(version ? 'update' : 'install', available, version)}
+                {version && version !== primary && button('primary', version)}
+                {version && button('remove', version)}
+              </VersionRow>
+            );
+          });
+        })}
+        footer={
+          <VersionLinks
+            onOpenFolder={onOpenFolder}
+            terminal={
+              primary ? { onSelect: () => void openTerminal(), disabled: blocked || !!working } : undefined
+            }
+            documentation={docs}
           />
-        )}
-        {loading && !branches.length && <EmptyState className="empty-note">{t('common.loading')}</EmptyState>}
-        {branches.length > 0 && (
-          <>
-            <VersionTableHeader />
-            <ul className="node-versions" aria-label={versionsTitle}>
-              {branches.flatMap((branch) => {
-                const local = installed.filter((version) => branchOf(version) === branch);
-                if (primary && branchOf(primary) === branch) {
-                  local.splice(local.indexOf(primary), 1);
-                  local.unshift(primary);
-                }
-                return (local.length ? local : [undefined]).map((version, index) => {
-                  const available = index === 0 ? latest.get(branch) : undefined;
-                  const offer =
-                    available &&
-                    !installed.includes(available) &&
-                    (!version || compare(available, version) > 0);
-                  return (
-                    <li className="node-version-grid" key={version ?? branch}>
-                      <div className="node-version-tags">
-                        <code>{branch}.x</code>
-                      </div>
-                      <InstalledVersion version={version} primary={version === primary} />
-                      <AvailableVersion version={available} update={Boolean(offer && version)} />
-                      <Actions className="row-actions node-version-actions">
-                        {offer && button(version ? 'update' : 'install', available, version)}
-                        {version && version !== primary && button('primary', version)}
-                        {version && button('remove', version)}
-                      </Actions>
-                    </li>
-                  );
-                });
-              })}
-            </ul>
-          </>
-        )}
-      </Panel>
-      {(primary || docs) && (
-        <Actions className="addon-footer-actions">
-          {primary && (
-            <Button
-              type="button"
-              variant="secondary"
-              className="secondary-button"
-              disabled={blocked || !!working}
-              onClick={() => void openTerminal()}
-            >
-              <Terminal size={15} aria-hidden="true" />
-              {t('common.openTerminal')}
-            </Button>
-          )}
-          {docs && (
-            <Button type="button" variant="secondary" className="secondary-button" onClick={docs.onSelect}>
-              <docs.icon size={15} aria-hidden="true" />
-              {docs.label}
-            </Button>
-          )}
-        </Actions>
-      )}
+        }
+      />
     </>
   );
 }

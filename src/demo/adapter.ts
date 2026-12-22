@@ -18,6 +18,8 @@ import {
   type BackupEntry,
   type BackupKind,
   type ConsolePhp,
+  type ConsoleRuntime,
+  type ConsoleRuntimeId,
   createProject as createBrowserProject,
   type DockerImportPreview,
   type DockerImportProgress,
@@ -159,6 +161,32 @@ export async function setConsolePhp(name: string | null): Promise<ConsolePhp> {
   return demoConsolePhp;
 }
 
+const consoleVersions: Partial<Record<ConsoleRuntimeId, string>> = {};
+
+export async function getConsoleRuntime(runtime: ConsoleRuntimeId): Promise<ConsoleRuntime> {
+  const selected = consoleVersions[runtime] ?? null;
+  return { configured: selected !== null, selected, conflict: null };
+}
+
+export async function setConsoleRuntime(
+  runtime: ConsoleRuntimeId,
+  version: string | null,
+): Promise<ConsoleRuntime> {
+  if (version === null) {
+    delete consoleVersions[runtime];
+  } else {
+    const installed = {
+      go: demoGo.installed,
+      nvm: Object.values(getDemoNodeVersions().installed),
+      python: demoPython.installed,
+      rust: demoRust.installed,
+    }[runtime];
+    if (!installed.includes(version)) throw new Error('err.consoleRuntimeMissing');
+    consoleVersions[runtime] = version;
+  }
+  return getConsoleRuntime(runtime);
+}
+
 let demoRust: RustAddon = {
   ready: false,
   installed: [],
@@ -267,6 +295,8 @@ export async function changeRustAddon(
 }
 
 export async function openRustAddon(_terminal: boolean): Promise<void> {}
+
+export async function openAddonTerminal(_runtime: SystemRuntimeId): Promise<void> {}
 
 const demoSystem: Record<SystemRuntimeId, SystemRuntime> = {
   go: { version: '1.26.1', updater: 'msi', herd: false, canMakePrimary: true, primary: false },
@@ -705,6 +735,7 @@ export async function changeNodeVersion(action: NodeVersionAction, version: stri
   )
     throw new Error('err.nodeChanged');
   if (action === 'install' || action === 'update') await wait(450);
+  if (action === 'update' && consoleVersions.nvm === previous) consoleVersions.nvm = version;
   if (action === 'primary') {
     demoSystem.node = { ...demoSystem.node, primary: false };
     demoHerd = { ...demoHerd, primary: false };

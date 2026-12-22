@@ -41,7 +41,7 @@ const ACTIVATE: &str = concat!(
     "set \"RUSTUP_TOOLCHAIN=\"\r\n",
     "set \"PATH=%CARGO_HOME%\\bin;%PATH%\"\r\n",
 );
-static OPERATIONS: Mutex<()> = Mutex::new(());
+pub(crate) static OPERATIONS: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -241,10 +241,16 @@ fn system_rust(store: &Path) -> Option<SystemToolchain> {
     let path = env::var_os("PATH").unwrap_or_default();
     let profile = fs::canonicalize(env::var_os("USERPROFILE")?).ok()?;
     let external_home = |key, default| {
-        env::var_os(key)
+        let inherited = env::var_os(key)
             .and_then(|home| fs::canonicalize(home).ok())
-            .filter(|home| !home.starts_with(addons))
-            .unwrap_or_else(|| profile.join(default))
+            .filter(|home| !home.starts_with(addons));
+        #[cfg(windows)]
+        let inherited = inherited.or_else(|| {
+            crate::console_runtime::previous_rust_home(key)
+                .and_then(|home| fs::canonicalize(home).ok())
+                .filter(|home| !home.starts_with(addons))
+        });
+        inherited.unwrap_or_else(|| profile.join(default))
     };
     let default_cargo = external_home("CARGO_HOME", ".cargo");
     let rustup_home = external_home("RUSTUP_HOME", ".rustup");
@@ -303,6 +309,29 @@ fn qualified(value: &str) -> bool {
     ["-x86_64-pc-windows-msvc", "-i686-pc-windows-msvc", "-aarch64-pc-windows-msvc"]
         .iter()
         .any(|suffix| value.strip_suffix(suffix).is_some_and(channel))
+}
+
+fn toolchain_bin(store: &Path, name: &str) -> Result<PathBuf, CommandError> {
+    if !qualified(name) {
+        return Err(toolchain_error());
+    }
+    let toolchains = child(&child(store, "rustup")?, "toolchains")?;
+    child(&child(&toolchains, name)?, "bin")
+}
+
+#[cfg(windows)]
+pub(crate) fn console_directories(root: &Path, name: &str) -> Result<[PathBuf; 3], CommandError> {
+    let store = child(&child(root, "addons")?, DIRECTORY)?;
+    let bin = toolchain_bin(&store, name)?;
+    if rustup(&store)?.is_none()
+        || !child(&bin, "rustc.exe")?.is_file()
+        || !child(&bin, "cargo.exe")?.is_file()
+    {
+        return Err(crate::console_runtime::unavailable());
+    }
+    let cargo = child(&store, "cargo")?;
+    let home = child(&store, "rustup")?;
+    Ok([child(&cargo, "bin")?, home, cargo])
 }
 
 fn parse_list(output: &str) -> RustAddon {
@@ -403,6 +432,7 @@ fn package_metadata(architecture: &str, version: &str, timestamp: u64, enabled: 
             "[environment]\r\n\r\n",
             "RUSTUP_HOME = {root_dir}\\addons\\{addon_name}\\rustup\r\n",
             "CARGO_HOME = {root_dir}\\addons\\{addon_name}\\cargo\r\n",
+            "RUSTUP_TOOLCHAIN =\r\n",
             "PATH = {root_dir}\\addons\\{addon_name}\\cargo\\bin;%PATH%\r\n",
         ),
         addon_environment::PANEL_CONSOLE,
@@ -499,6 +529,7 @@ fn change_system_primary(
 fn console_metadata(content: &str) -> String {
     let main = format!("category = Rust\r\nenabled = on\r\n{PANEL_LICENSE}");
     let updated = addon_environment::add_metadata_defaults(content, "main", &main);
+    let updated = addon_environment::add_metadata_defaults(&updated, "environment", "RUSTUP_TOOLCHAIN =\r\n");
     let updated =
         addon_environment::add_metadata_defaults(&updated, "addon_env.bat", addon_environment::PANEL_CONSOLE);
     addon_environment::align_metadata(&updated)
@@ -518,8 +549,7 @@ fn repair_console_metadata(store: &Path) -> Result<(), CommandError> {
 }
 
 fn compiler_release(store: &Path, name: &str) -> Result<String, CommandError> {
-    let toolchains = child(&child(store, "rustup")?, "toolchains")?;
-    let compiler = child(&child(&child(&toolchains, name)?, "bin")?, "rustc.exe")?;
+    let compiler = child(&toolchain_bin(store, name)?, "rustc.exe")?;
     let actual = run(&compiler, store, &["--version"])?;
     actual
         .strip_prefix("rustc ")
@@ -711,6 +741,8 @@ pub(crate) async fn change_rust_addon(
                 }
             }
             RustAction::Remove if installed && state.primary.as_deref() != Some(name) => {
+                #[cfg(windows)]
+                crate::console_runtime::protect_rust_selection(&store, name, &toolchain_bin(&store, name)?)?;
                 run(&exe, &store, &["toolchain", "uninstall", name])?;
             }
             RustAction::Update => {
@@ -739,7 +771,7 @@ pub(crate) fn open_rust_addon(terminal: bool, custom_path: Option<String>) -> Re
                 toolchain_error()
             });
         }
-        return open_addon_console(root, DIRECTORY);
+        return open_addon_console(root, DIRECTORY, &["RUSTUP_TOOLCHAIN"]);
     }
     if !system_primary(&store) && rustup(&store)?.is_none() {
         return Err(toolchain_error());

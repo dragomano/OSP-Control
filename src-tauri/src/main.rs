@@ -9,6 +9,7 @@ mod backups;
 mod code_fonts;
 mod composer_installer;
 mod console_php;
+mod console_runtime;
 mod database_update;
 mod db;
 mod db_profile_backup;
@@ -65,6 +66,8 @@ mod update_files;
 mod update_sources;
 mod window_backdrop;
 mod window_idle;
+#[cfg(windows)]
+mod windows_environment;
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -385,6 +388,8 @@ fn main() {
             console_php::get_console_php,
             console_php::set_console_php,
             console_php::clear_console_php_conflict,
+            console_runtime::get_console_runtime,
+            console_runtime::set_console_runtime,
             module_profiles::list_module_profiles,
             php_components::list_php_components,
             php_components::check_php_component_update,
@@ -419,6 +424,7 @@ fn main() {
             projects::write_project_settings,
             projects::global_project_engines,
             addons::get_addons,
+            module_actions::open_addon_terminal,
             go_versions::get_go_versions,
             system_runtimes::get_system_runtime,
             system_runtimes::update_system_runtime,

@@ -29,6 +29,13 @@ pub(crate) enum ModuleOpenAction {
     Shell,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum AddonTerminal {
+    Go,
+    Node,
+}
+
 fn checked_path(root: &Path, relative: &Path) -> Result<PathBuf, CommandError> {
     let path = fs::canonicalize(root.join(relative))?;
     if !path.starts_with(root) {
@@ -91,16 +98,25 @@ fn terminal_command(root: &Path, cli: &Path, name: &str, verb: &str, use_wt: boo
     command
 }
 
-fn open_console(root: &Path, name: &str, verb: &str) -> Result<(), CommandError> {
+fn open_console(root: &Path, name: &str, verb: &str, unset: &[&str]) -> Result<(), CommandError> {
     let cli = checked_path(root, Path::new("bin/osp.bat"))?;
     if !cli.is_file() {
         return Err(CommandError::new("err.operationNotAllowed"));
     }
-    terminal_command(root, &cli, name, verb, windows_terminal(root)).spawn().map_err(spawn_failed)?;
+    let mut command = terminal_command(root, &cli, name, verb, windows_terminal(root));
+    for key in unset {
+        command.env_remove(key);
+    }
+    command.spawn().map_err(spawn_failed)?;
     Ok(())
 }
 
-pub(crate) fn open_addon_console(root: &Path, name: &str) -> Result<(), CommandError> {
+pub(crate) fn open_addon_console(root: &Path, name: &str, unset: &[&str]) -> Result<(), CommandError> {
+    check_addon_environment(root, name)?;
+    open_console(root, name, "use", unset)
+}
+
+fn check_addon_environment(root: &Path, name: &str) -> Result<(), CommandError> {
     if !is_valid_module_name(name) {
         return Err(CommandError::new("err.invalidModuleName"));
     }
@@ -111,7 +127,51 @@ pub(crate) fn open_addon_console(root: &Path, name: &str) -> Result<(), CommandE
     if !checked_path(root, &relative)?.is_file() {
         return Err(CommandError::new("err.operationNotAllowed"));
     }
-    open_console(root, name, "use")
+    Ok(())
+}
+
+fn node_console_target(root: &Path) -> Result<(&'static str, String), CommandError> {
+    let (available, installed) = crate::projects::node_options(root);
+    if !available {
+        return Err(CommandError::new("err.nodeNvmMissing"));
+    }
+    let engine = crate::projects::read_global_project_engines(root)?.node_engine;
+    if engine.is_empty() {
+        return Ok(("use", "NVM".into()));
+    }
+    if engine == crate::system_runtimes::SYSTEM_NODE_ENGINE {
+        crate::system_runtimes::project_node_dir(root)?;
+        return Ok(("node use", "system".into()));
+    }
+    if !installed.contains(&engine) {
+        return Err(CommandError::new("err.nodeChanged"));
+    }
+    // node_options only returns installed engines with a checked numeric version.
+    Ok(("node use", engine[5..].into()))
+}
+
+#[tauri::command]
+pub(crate) fn open_addon_terminal(
+    runtime: AddonTerminal,
+    custom_path: Option<String>,
+) -> Result<(), CommandError> {
+    let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
+    match runtime {
+        AddonTerminal::Go => {
+            let _guard =
+                crate::go_versions::OPERATIONS.try_lock().map_err(|_| CommandError::new("err.updateBusy"))?;
+            if !crate::go_versions::configured(&root)? {
+                return Err(CommandError::new("err.goChanged"));
+            }
+            open_addon_console(&root, "Go", &[])
+        }
+        AddonTerminal::Node => {
+            let _guard = crate::module_updates::mutation()?;
+            let (verb, argument) = node_console_target(&root)?;
+            check_addon_environment(&root, "NVM")?;
+            open_console(&root, &argument, verb, &[])
+        }
+    }
 }
 
 // Recheck the live profile at click time: the panel may have changed since discovery.
@@ -153,7 +213,7 @@ pub fn open_module(
             return Err(CommandError::new("err.operationNotAllowed"));
         }
     }
-    open_console(&root, &name, if matches!(action, ModuleOpenAction::Shell) { "shell" } else { "use" })
+    open_console(&root, &name, if matches!(action, ModuleOpenAction::Shell) { "shell" } else { "use" }, &[])
 }
 
 fn project_directory(root: &Path, domain: &str, json: &serde_json::Value) -> Result<PathBuf, CommandError> {
@@ -176,7 +236,7 @@ pub fn open_project_console(domain: String, custom_path: Option<String>) -> Resu
     let json = api_json(&root, "/getprojects").ok_or_else(|| CommandError::new("err.panelNotReady"))?;
     project_directory(&root, &domain, &json)?;
     // Let OSPanel select the project's engines, environment and working directory.
-    open_console(&root, &domain, "project")
+    open_console(&root, &domain, "project", &[])
 }
 
 #[cfg(test)]
@@ -281,13 +341,40 @@ mod tests {
     fn addon_console_requires_a_generated_environment_and_uses_the_stock_cli() {
         let fixture = Fixture::new();
         let root = fixture.root();
-        assert_eq!(open_addon_console(&root, "Python & exit").unwrap_err().code, "err.invalidModuleName");
-        for addon in ["Python", "Rust"] {
-            assert_eq!(open_addon_console(&root, addon).unwrap_err().code, "err.panelNotReady");
+        assert_eq!(
+            open_addon_console(&root, "Python & exit", &[]).unwrap_err().code,
+            "err.invalidModuleName"
+        );
+        for addon in ["Go", "NVM", "Python", "Rust"] {
+            assert_eq!(open_addon_console(&root, addon, &[]).unwrap_err().code, "err.panelNotReady");
             assert_eq!(
                 terminal_script(addon, "use"),
                 format!(r#""%OSP_CONTROL_CLI%" reset init noprint & "%OSP_CONTROL_CLI%" use {addon}"#)
             );
+        }
+    }
+
+    #[test]
+    fn node_console_uses_the_panel_default_or_opens_the_nvm_environment() {
+        let fixture = Fixture::new();
+        let root = fixture.root();
+        let nvm = root.join("addons/NVM");
+        fs::create_dir_all(nvm.join("v24.1.0")).unwrap();
+        fs::write(nvm.join("nvm.exe"), []).unwrap();
+        fs::write(nvm.join("v24.1.0/node.exe"), []).unwrap();
+        let set_engine = |engine: &str| {
+            let content = json!({"_children": [{"key": "projects", "value": {"_children": [
+                {"key": "node_engine", "value": {"_value": engine}}
+            ]}}]});
+            fs::write(root.join("system/program.dat"), content.to_string()).unwrap();
+        };
+        set_engine("");
+        assert_eq!(node_console_target(&root).unwrap(), ("use", "NVM".into()));
+        set_engine("Node-24.1.0");
+        assert_eq!(node_console_target(&root).unwrap(), ("node use", "24.1.0".into()));
+        for missing in ["Node-25.0.0", "Node-24.1.0 & exit"] {
+            set_engine(missing);
+            assert_eq!(node_console_target(&root).unwrap_err().code, "err.nodeChanged");
         }
     }
 
@@ -355,9 +442,12 @@ mod tests {
         fs::create_dir(&bin).unwrap();
         let cli = bin.join("osp.bat");
         fs::write(&cli, "@echo %*\r\n@set OSP_CONTROL_CLI=\r\n").unwrap();
-        for (name, verb) in
-            [("Example-1.0", "use"), ("Example-1.0", "shell"), ("xn--caf-dma.test", "project")]
-        {
+        for (name, verb) in [
+            ("Example-1.0", "use"),
+            ("Example-1.0", "shell"),
+            ("xn--caf-dma.test", "project"),
+            ("24.1.0", "node use"),
+        ] {
             let output = Command::new("cmd.exe")
                 .args(["/D", "/V:OFF", "/C"])
                 .raw_arg(format!("\"{}\"", terminal_script(name, verb)))

@@ -39,7 +39,7 @@ const LICENSE: &str = concat!(
 );
 const VERSIONS: &str = "versions";
 const MAX_ARCHIVE: u64 = 128_000_000;
-static OPERATIONS: Mutex<()> = Mutex::new(());
+pub(crate) static OPERATIONS: Mutex<()> = Mutex::new(());
 
 type Version = (u32, u32, u32);
 
@@ -290,6 +290,20 @@ fn inventory(dir: &Path) -> Result<PythonVersions, CommandError> {
     Ok(state)
 }
 
+#[cfg(windows)]
+pub(crate) fn console_directory(root: &Path, version: &str) -> Result<PathBuf, CommandError> {
+    let dir = child(&child(root, "addons")?, "Python")?;
+    if python_version(version).is_none() || !inventory(&dir)?.installed.iter().any(|name| name == version) {
+        return Err(crate::console_runtime::unavailable());
+    }
+    let version = child(&child(&dir, VERSIONS)?, version)?;
+    let scripts = child(&version, "Scripts")?;
+    if scripts.try_exists()? && !scripts.is_dir() {
+        return Err(crate::console_runtime::unavailable());
+    }
+    Ok(version)
+}
+
 fn stage(parent: &Path) -> Result<tempfile::TempDir, CommandError> {
     Ok(tempfile::Builder::new().prefix(".osp-python-").tempdir_in(parent)?)
 }
@@ -453,6 +467,10 @@ pub(crate) async fn change_python_version(
             PythonAction::Remove => {
                 let scratch = stage(&addons)?;
                 let path = child(&child(&dir, VERSIONS)?, &target)?;
+                crate::console_runtime::protect_selection(
+                    crate::console_runtime::ConsoleRuntimeId::Python,
+                    &path,
+                )?;
                 fs::rename(path, scratch.path().join("removed"))?;
             }
             PythonAction::Primary => (),
@@ -605,5 +623,5 @@ pub(crate) fn open_python_terminal(custom_path: Option<String>) -> Result<(), Co
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
     let dir = child(&child(&root, "addons")?, "Python")?;
     inventory(&dir)?.primary.ok_or_else(changed)?;
-    open_addon_console(&root, "Python")
+    open_addon_console(&root, "Python", &[])
 }

@@ -1,18 +1,26 @@
 import { FolderOpen, Package, Puzzle, RefreshCw, Settings2 } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
 import { errorText, horizontalKeyStep, useI18n } from '../../i18n';
-import { type AddonsState, getAddons, openAddonFolder } from '../../ospanel';
+import {
+  type AddonsState,
+  getAddons,
+  openAddonFolder,
+  openAddonTerminal,
+  type SystemRuntimeId,
+} from '../../ospanel';
 import { PROJECT_ENGINES_UPDATED_EVENT } from '../../projectWorkspace';
 import { useWindowIdleBlock } from '../../windowIdle';
 import { documentationEntry, type Notify } from '../shared';
 import { Actions, Button, EmptyState, Notice, Panel, Tab, Tabs } from '../ui';
 import { PageHeader } from '../widgets/PageHeader';
+import { ConsoleRuntimeContext, ConsoleRuntimeNotice, useConsoleRuntime } from './ConsoleRuntime';
 import { GoVersions, useGoVersions } from './GoVersions';
 import { NodePackageManagers, useNodePackageManagerActions } from './NodePackageManagers';
 import { NodeVersions, useNodeVersions } from './NodeVersions';
 import { PYTHON_DOCS, PythonVersions, usePythonVersions } from './PythonVersions';
 import { RUSTUP_URL, RustVersions, useRustAddon } from './RustVersions';
 import { SystemRuntime, useSystemRuntime } from './SystemRuntime';
+import { VersionLinks } from './VersionTable';
 import './addons.css';
 
 const views = ['addons', 'go', 'node', 'python', 'rust'] as const;
@@ -120,7 +128,12 @@ export function Addons({
   });
   const otherPortableWorking = Boolean(node.working || managers.working || go.working || rust.working);
   const portableWorking = otherPortableWorking || !!python.working;
-  const working = portableWorking || !!system.working;
+  const consoleRuntime = useConsoleRuntime(
+    view === 'addons' ? null : view === 'node' ? 'nvm' : view,
+    Boolean(blocked || portableWorking || system.working),
+    notify,
+  );
+  const working = portableWorking || !!system.working || consoleRuntime.working;
   useWindowIdleBlock(working);
   const refreshing =
     system.loading ||
@@ -136,6 +149,29 @@ export function Addons({
     ({ name }) => !installedAddons.some((item) => item.name.toLowerCase() === name.toLowerCase()),
   );
   const addons = [...installedAddons, ...available];
+  const runtimeAddon = installedAddons.find(({ name }) => name.toLowerCase() === (isNode ? 'nvm' : view));
+  const openRuntimeFolder = runtimeAddon ? () => void openFolder(runtimeAddon.name) : undefined;
+  const terminalRuntime = isGo ? 'go' : isNode ? 'node' : null;
+  const runtimeLinks = terminalRuntime && (
+    <VersionLinks
+      onOpenFolder={openRuntimeFolder}
+      terminal={{
+        onSelect: () => void openTerminal(terminalRuntime),
+        disabled: Boolean(
+          blocked || working || (isGo ? go.loading || !go.inventory?.activeVersion : node.loading),
+        ),
+      }}
+      documentation={documentationEntry(runtimeAddon?.docs, i18n, notify, 'addons.documentationOpenFailed')}
+    />
+  );
+
+  async function openTerminal(runtime: SystemRuntimeId) {
+    try {
+      await openAddonTerminal(runtime);
+    } catch (error) {
+      notify(errorText(t, error, runtime === 'go' ? 'err.goOperation' : 'err.nodeOperation'));
+    }
+  }
 
   async function openFolder(name: string) {
     if (import.meta.env.VITE_UI_WORKSHOP === '1') {
@@ -160,6 +196,7 @@ export function Addons({
             type="button"
             className="secondary-button"
             onClick={() => {
+              void consoleRuntime.reload();
               if (isPython) {
                 void python.reload();
                 return;
@@ -227,33 +264,43 @@ export function Addons({
           </Tab>
         ))}
       </Tabs>
-      <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${view}`}>
-        {system.installations.map((installed) => (
-          <SystemRuntime
-            key={installed.herd ? 'herd' : 'system'}
-            installed={installed}
-            state={system}
-            blocked={Boolean(blocked || portableWorking)}
-          />
-        ))}
-        {view === 'addons' && inventoryError != null && (
-          <Notice className="notice" role="alert">
-            {errorText(t, inventoryError, 'err.nodeOperation')}
-          </Notice>
-        )}
-        {isPython ? (
-          <PythonVersions
-            state={python}
-            blocked={Boolean(blocked || otherPortableWorking || system.working)}
-          />
-        ) : isRust ? (
-          <RustVersions state={{ ...rust, blocked: rust.blocked || !!python.working }} />
-        ) : isGo ? (
-          <GoVersions
-            state={{ ...go, blocked: go.blocked || !!rust.working || !!python.working || !!system.working }}
-          />
-        ) : isNode ? (
-          <>
+      <ConsoleRuntimeContext.Provider value={consoleRuntime}>
+        <div
+          className="addon-tab-content"
+          role="tabpanel"
+          id={`${tabId}-panel`}
+          aria-labelledby={`${tabId}-${view}`}
+        >
+          <ConsoleRuntimeNotice />
+          {view === 'addons' && inventoryError != null && (
+            <Notice className="notice" role="alert">
+              {errorText(t, inventoryError, 'err.nodeOperation')}
+            </Notice>
+          )}
+          {isPython ? (
+            <PythonVersions
+              state={python}
+              blocked={Boolean(blocked || otherPortableWorking || system.working || consoleRuntime.working)}
+              onOpenFolder={openRuntimeFolder}
+            />
+          ) : isRust ? (
+            <RustVersions
+              state={{ ...rust, blocked: rust.blocked || !!python.working || consoleRuntime.working }}
+            />
+          ) : isGo ? (
+            <GoVersions
+              state={{
+                ...go,
+                blocked:
+                  go.blocked ||
+                  !!rust.working ||
+                  !!python.working ||
+                  !!system.working ||
+                  consoleRuntime.working,
+              }}
+              footer={runtimeLinks}
+            />
+          ) : isNode ? (
             <NodeVersions
               inventory={inventory}
               inventoryError={inventoryError}
@@ -262,123 +309,146 @@ export function Addons({
                 (installed) => installed.primary || installed.herdPrimaryVersion,
               )}
               blocked={Boolean(
-                blocked || managers.working || go.working || rust.working || python.working || system.working,
+                blocked ||
+                  managers.working ||
+                  go.working ||
+                  rust.working ||
+                  python.working ||
+                  system.working ||
+                  consoleRuntime.working,
               )}
+              footer={runtimeLinks}
             />
+          ) : (
+            <Panel className="service-list addons-panel">
+              <h2>{t('addons.all')}</h2>
+              {addons.map((addon) => {
+                const { name, version, docs } = addon;
+                const isNodeAddon = isNvm(name);
+                const kind = name.toLowerCase();
+                const isGoAddon = kind === 'go';
+                const isRustAddon = kind === 'rust';
+                const isPythonAddon = kind === 'python';
+                const target =
+                  isRustAddon || isGoAddon || isPythonAddon
+                    ? kind
+                    : isNodeAddon && inventory?.nvmAvailable && 'node';
+                const installed = installedAddons.includes(addon);
+                const documentation = documentationEntry(
+                  isPythonAddon
+                    ? {
+                        english: docs.english ?? PYTHON_DOCS.english,
+                        russian: docs.russian ?? PYTHON_DOCS.russian,
+                      }
+                    : docs,
+                  i18n,
+                  notify,
+                  'addons.documentationOpenFailed',
+                );
+                const docLabel =
+                  addon === availableRust ? t('addons.rust.documentation') : documentation?.label;
+                const manageLabel =
+                  target === 'rust'
+                    ? t('addons.rust.manage')
+                    : target === 'go' || target === 'python'
+                      ? t('addons.manageVersions', { runtime: titles[target] })
+                      : undefined;
+                return (
+                  <div className="addon-row" key={name}>
+                    <div className="service-row-icon" aria-hidden="true">
+                      {isNodeAddon ? (
+                        <span className="addon-node-icon" />
+                      ) : isGoAddon ? (
+                        <span className="addon-go-icon" />
+                      ) : isRustAddon ? (
+                        <span className="addon-rust-icon" />
+                      ) : isPythonAddon ? (
+                        <span className="addon-python-icon" />
+                      ) : (
+                        <Package size={19} />
+                      )}
+                    </div>
+                    <div>
+                      <strong>{isNodeAddon ? `${nodeTitle} (NVM)` : name}</strong>
+                      {version && (
+                        <small>
+                          <code>{version}</code>
+                        </small>
+                      )}
+                      {(isRustAddon || isPythonAddon) && <small>{t('addons.rust.source')}</small>}
+                    </div>
+                    <Actions className="row-actions addon-row-actions">
+                      {target && (
+                        <Button
+                          type="button"
+                          variant="primary"
+                          className="primary-button"
+                          aria-label={manageLabel}
+                          onClick={() => onViewChange(target)}
+                        >
+                          <Settings2 size={15} aria-hidden="true" />
+                          {t('addons.manage')}
+                        </Button>
+                      )}
+                      {documentation && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          square
+                          className="icon-button"
+                          aria-label={docLabel}
+                          title={docLabel}
+                          onClick={documentation.onSelect}
+                        >
+                          <documentation.icon size={16} aria-hidden="true" />
+                        </Button>
+                      )}
+                      {installed && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          square
+                          className="icon-button"
+                          aria-label={openFolderLabel}
+                          title={openFolderLabel}
+                          onClick={() => void openFolder(name)}
+                        >
+                          <FolderOpen size={16} aria-hidden="true" />
+                        </Button>
+                      )}
+                    </Actions>
+                  </div>
+                );
+              })}
+              {!inventory && node.loading && (
+                <EmptyState className="empty-note">{t('common.loading')}</EmptyState>
+              )}
+            </Panel>
+          )}
+          {system.installations.map((installed) => (
+            <SystemRuntime
+              key={installed.herd ? 'herd' : 'system'}
+              installed={installed}
+              state={system}
+              blocked={Boolean(blocked || portableWorking || consoleRuntime.working)}
+            />
+          ))}
+          {isNode && (
             <NodePackageManagers
               state={managers}
               blocked={Boolean(
-                blocked || node.working || go.working || rust.working || python.working || system.working,
+                blocked ||
+                  node.working ||
+                  go.working ||
+                  rust.working ||
+                  python.working ||
+                  system.working ||
+                  consoleRuntime.working,
               )}
             />
-          </>
-        ) : (
-          <Panel className="service-list addons-panel">
-            <h2>{t('addons.all')}</h2>
-            {addons.map((addon) => {
-              const { name, version, docs } = addon;
-              const isNodeAddon = isNvm(name);
-              const kind = name.toLowerCase();
-              const isGoAddon = kind === 'go';
-              const isRustAddon = kind === 'rust';
-              const isPythonAddon = kind === 'python';
-              const target =
-                isRustAddon || isGoAddon || isPythonAddon
-                  ? kind
-                  : isNodeAddon && inventory?.nvmAvailable && 'node';
-              const installed = installedAddons.includes(addon);
-              const documentation = documentationEntry(
-                isPythonAddon
-                  ? {
-                      english: docs.english ?? PYTHON_DOCS.english,
-                      russian: docs.russian ?? PYTHON_DOCS.russian,
-                    }
-                  : docs,
-                i18n,
-                notify,
-                'addons.documentationOpenFailed',
-              );
-              const docLabel =
-                addon === availableRust ? t('addons.rust.documentation') : documentation?.label;
-              const manageLabel =
-                target === 'rust'
-                  ? t('addons.rust.manage')
-                  : target === 'go' || target === 'python'
-                    ? t('addons.manageVersions', { runtime: titles[target] })
-                    : undefined;
-              return (
-                <div className="addon-row" key={name}>
-                  <div className="service-row-icon" aria-hidden="true">
-                    {isNodeAddon ? (
-                      <span className="addon-node-icon" />
-                    ) : isGoAddon ? (
-                      <span className="addon-go-icon" />
-                    ) : isRustAddon ? (
-                      <span className="addon-rust-icon" />
-                    ) : isPythonAddon ? (
-                      <span className="addon-python-icon" />
-                    ) : (
-                      <Package size={19} />
-                    )}
-                  </div>
-                  <div>
-                    <strong>{isNodeAddon ? `${nodeTitle} (NVM)` : name}</strong>
-                    {version && (
-                      <small>
-                        <code>{version}</code>
-                      </small>
-                    )}
-                    {(isRustAddon || isPythonAddon) && <small>{t('addons.rust.source')}</small>}
-                  </div>
-                  <Actions className="row-actions addon-row-actions">
-                    {target && (
-                      <Button
-                        type="button"
-                        variant="primary"
-                        className="primary-button"
-                        aria-label={manageLabel}
-                        onClick={() => onViewChange(target)}
-                      >
-                        <Settings2 size={15} aria-hidden="true" />
-                        {t('addons.manage')}
-                      </Button>
-                    )}
-                    {documentation && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        square
-                        className="icon-button"
-                        aria-label={docLabel}
-                        title={docLabel}
-                        onClick={documentation.onSelect}
-                      >
-                        <documentation.icon size={16} aria-hidden="true" />
-                      </Button>
-                    )}
-                    {installed && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        square
-                        className="icon-button"
-                        aria-label={openFolderLabel}
-                        title={openFolderLabel}
-                        onClick={() => void openFolder(name)}
-                      >
-                        <FolderOpen size={16} aria-hidden="true" />
-                      </Button>
-                    )}
-                  </Actions>
-                </div>
-              );
-            })}
-            {!inventory && node.loading && (
-              <EmptyState className="empty-note">{t('common.loading')}</EmptyState>
-            )}
-          </Panel>
-        )}
-      </div>
+          )}
+        </div>
+      </ConsoleRuntimeContext.Provider>
     </div>
   );
 }

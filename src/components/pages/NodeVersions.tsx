@@ -1,4 +1,5 @@
-import { CircleArrowUp, Download, RotateCcw, Star, Trash2 } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
 import {
@@ -11,15 +12,9 @@ import {
 } from '../../ospanel';
 import { PROJECT_ENGINES_UPDATED_EVENT } from '../../projectWorkspace';
 import type { Notify } from '../shared';
-import { Actions, Aura, Badge, Button, cx, EmptyState, Notice, OperationProgress, Panel } from '../ui';
-import { AvailableVersion, InstalledVersion, VersionTableHeader } from './VersionTable';
+import { Badge, Button, EmptyState, Notice, OperationProgress } from '../ui';
+import { VersionAction, VersionRow, VersionTable } from './VersionTable';
 
-const actionIcons = {
-  install: Download,
-  update: CircleArrowUp,
-  primary: Star,
-  remove: Trash2,
-};
 const compareVersions = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
 function versionRows(installed: string[], catalog: NodeRelease[]) {
@@ -123,12 +118,14 @@ export function NodeVersions({
   state,
   systemPrimary,
   blocked,
+  footer,
 }: {
   inventory: AddonsState | null;
   inventoryError: unknown;
   state: ReturnType<typeof useNodeVersions>;
   systemPrimary?: boolean;
   blocked: boolean;
+  footer: ReactNode;
 }) {
   const { t } = useI18n();
   const nodeTitle = t('common.node');
@@ -142,35 +139,18 @@ export function NodeVersions({
     version: string,
     previous?: string,
   ) {
-    const isProtected = action === 'remove' && version === primary;
+    const protectedVersion = action === 'remove' && version === primary;
     const offline = action !== 'primary' && panelOnline === false;
-    const strong = action === 'install' || action === 'update';
-    const label = t(`addons.action.${action}`);
-    const Icon = actionIcons[action];
-    const control = (
-      <Button
-        type="button"
-        variant={strong ? 'primary' : 'secondary'}
-        className={cx(
-          strong ? 'primary-button' : 'secondary-button',
-          action === 'primary' && 'accent-border-button',
-        )}
-        data-node-action={action}
-        aria-label={`${label} ${version}`}
-        disabled={actionsDisabled || isProtected || offline}
-        title={isProtected ? t('addons.primaryProtected') : offline ? t('err.panelNotReady') : undefined}
+    return (
+      <VersionAction
+        action={action}
+        version={version}
+        disabled={actionsDisabled}
+        reason={
+          protectedVersion ? t('addons.primaryProtected') : offline ? t('err.panelNotReady') : undefined
+        }
         onClick={() => void runAction(action, version, previous)}
-      >
-        <Icon size={15} aria-hidden="true" />
-        <span>{label}</span>
-      </Button>
-    );
-    return action === 'remove' ? (
-      <Aura variant="dual" tone="error">
-        {control}
-      </Aura>
-    ) : (
-      control
+      />
     );
   }
 
@@ -185,84 +165,79 @@ export function NodeVersions({
         loading && <EmptyState className="empty-note">{t('common.loading')}</EmptyState>
       ) : inventory.nvmAvailable ? (
         <>
-          {!systemPrimary && (
-            <Notice className="notice addons-default">
-              <span className="addon-node-icon" aria-hidden="true" />
-              <div>
-                <b>
-                  {t('addons.primary')} · <code>{primary ?? t('projects.defaultNotSet')}</code>
-                </b>
-                <span>{t('addons.primaryDescription')}</span>
-              </div>
-              {primary && (
-                <Button
-                  type="button"
-                  className="secondary-button"
-                  disabled={actionsDisabled}
-                  onClick={() => void runAction('clearPrimary', primary)}
-                >
-                  <RotateCcw size={15} aria-hidden="true" />
-                  {t('addons.action.clearPrimary')}
-                </Button>
-              )}
-            </Notice>
-          )}
           {catalogError != null && (
             <Notice className="notice" role="alert">
               {errorText(t, catalogError, 'err.nodeCatalog')}
             </Notice>
           )}
           {panelOnline === false && <Notice className="notice">{t('err.panelNotReady')}</Notice>}
-          <Panel className="service-list addons-panel" aria-busy={loading && !working}>
-            <h2>{t('addons.versions')}</h2>
-            {working && (
-              <OperationProgress
-                className="addons-progress"
-                label={t(`addons.progress.${working.action}`, {
-                  runtime: nodeTitle,
-                  version: working.version,
-                })}
-              />
-            )}
-            <VersionTableHeader />
-            <ul className="node-versions" aria-label={t('addons.versions')}>
-              {rows.map(({ branch, channel, version, available }) => {
-                const isPrimary = version === primary;
-                const update = version && available && compareVersions(available, version) > 0;
-                return (
-                  <li className="node-version-grid" key={`${branch}:${version ?? ''}`}>
-                    <div className="node-version-tags">
-                      <code>{branch}.x</code>
-                      {channel && (
-                        <Badge tone={channel === 'lts' ? 'success' : 'default'}>
-                          {t(`addons.channel.${channel}`)}
-                        </Badge>
-                      )}
-                    </div>
-                    <InstalledVersion version={version} primary={isPrimary} />
-                    <AvailableVersion version={available} update={Boolean(update)} />
-                    <Actions className="row-actions node-version-actions">
-                      {version ? (
-                        <>
-                          {update
-                            ? actionButton('update', available, version)
-                            : !isPrimary && actionButton('primary', version)}
-                          {actionButton('remove', version)}
-                        </>
-                      ) : (
-                        available && actionButton('install', available)
-                      )}
-                    </Actions>
-                  </li>
-                );
-              })}
-            </ul>
-            {rows.length === 0 && (
-              <EmptyState className="empty-note">
-                {t(loading ? 'common.loading' : 'addons.noVersions')}
-              </EmptyState>
-            )}
-          </Panel>
+          <VersionTable
+            title={t('addons.versions')}
+            loading={loading && !working}
+            primary={
+              systemPrimary
+                ? undefined
+                : {
+                    version: primary,
+                    description: t('addons.primaryDescription'),
+                    action: primary && (
+                      <Button
+                        type="button"
+                        className="secondary-button"
+                        disabled={actionsDisabled}
+                        onClick={() => void runAction('clearPrimary', primary)}
+                      >
+                        <RotateCcw size={15} aria-hidden="true" />
+                        {t('addons.action.clearPrimary')}
+                      </Button>
+                    ),
+                  }
+            }
+            progress={
+              working && (
+                <OperationProgress
+                  className="addons-progress"
+                  label={t(`addons.progress.${working.action}`, {
+                    runtime: nodeTitle,
+                    version: working.version,
+                  })}
+                />
+              )
+            }
+            rows={rows.map(({ branch, channel, version, available }) => {
+              const isPrimary = version === primary;
+              const update = version && available && compareVersions(available, version) > 0;
+              return (
+                <VersionRow
+                  key={`${branch}:${version ?? ''}`}
+                  branch={`${branch}.x`}
+                  badge={
+                    channel && (
+                      <Badge tone={channel === 'lts' ? 'success' : 'default'}>
+                        {t(`addons.channel.${channel}`)}
+                      </Badge>
+                    )
+                  }
+                  installed={version}
+                  available={available}
+                  primary={isPrimary}
+                  update={Boolean(update)}
+                >
+                  {version ? (
+                    <>
+                      {update
+                        ? actionButton('update', available, version)
+                        : !isPrimary && actionButton('primary', version)}
+                      {actionButton('remove', version)}
+                    </>
+                  ) : (
+                    available && actionButton('install', available)
+                  )}
+                </VersionRow>
+              );
+            })}
+            footer={footer}
+          />
         </>
       ) : (
         <Notice className="notice">{t('err.nodeNvmMissing')}</Notice>

@@ -1,14 +1,4 @@
-import {
-  BookOpen,
-  Download,
-  ExternalLink,
-  FolderOpen,
-  RefreshCw,
-  RotateCcw,
-  Star,
-  Terminal,
-  Trash2,
-} from 'lucide-react';
+import { Download, ExternalLink, RefreshCw, RotateCcw, Star } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
 import {
@@ -24,22 +14,12 @@ import {
   type RustReleases,
 } from '../../ospanel';
 import type { Notify } from '../shared';
-import {
-  Actions,
-  Aura,
-  Badge,
-  Button,
-  EmptyState,
-  Input,
-  Notice,
-  OperationProgress,
-  Panel,
-  PathText,
-} from '../ui';
-import { AvailableVersion, InstalledVersion, VersionTableHeader } from './VersionTable';
+import { Badge, Button, EmptyState, Input, Notice, OperationProgress, PathText } from '../ui';
+import { VersionAction, VersionLinks, VersionRow, VersionTable } from './VersionTable';
 
 export const RUSTUP_URL = 'https://rustup.rs/';
 const BUILD_TOOLS_URL = 'https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio';
+const hostSuffix = /-(?=(?:x86_64|i686|aarch64)-pc-windows-msvc$)/;
 const channelPattern = String.raw`stable|beta|nightly|[0-9]+\.[0-9]+\.[0-9]+`;
 
 export function useRustAddon(
@@ -181,65 +161,68 @@ export function RustVersions({ state }: { state: ReturnType<typeof useRustAddon>
     );
   }
 
+  const systemNotice = (inventory.system || inventory.systemPrimary) && (
+    <Notice
+      className="notice rust-tools-notice system-runtime"
+      role="group"
+      aria-label={t('addons.rust.system')}
+    >
+      <div>
+        <div className="system-runtime-name">
+          <b>
+            {t('addons.rust.system')}
+            {inventory.system && (
+              <>
+                {' '}
+                · <code>{inventory.system.version}</code>
+              </>
+            )}
+          </b>
+          {inventory.systemPrimary && <Badge>{t('addons.primaryBadge')}</Badge>}
+        </div>
+        {inventory.system && !inventory.system.canUpdate && <span>{t('addons.system.unmanaged')}</span>}
+      </div>
+      <span className="system-runtime-actions">
+        {(inventory.systemPrimary || inventory.system?.canMakePrimary) && (
+          <Button
+            type="button"
+            className="secondary-button accent-border-button"
+            disabled={disabled}
+            onClick={() =>
+              void run(
+                inventory.systemPrimary ? 'clearSystemPrimary' : 'primarySystem',
+                inventory.system?.version,
+              )
+            }
+          >
+            {inventory.systemPrimary ? (
+              <RotateCcw size={15} aria-hidden="true" />
+            ) : (
+              <Star size={15} aria-hidden="true" />
+            )}
+            {t(inventory.systemPrimary ? 'addons.action.clearPrimary' : 'addons.action.primary')}
+          </Button>
+        )}
+        {inventory.system?.canUpdate && (
+          <Button
+            type="button"
+            className="secondary-button accent-border-button"
+            disabled={disabled}
+            onClick={() => void run('updateSystem')}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+            {t('addons.rust.updateSystem')}
+          </Button>
+        )}
+      </span>
+      {(updatingSystem || changingSystemPrimary) && progress}
+    </Notice>
+  );
+  const primary = inventory.primary;
+  const channelName = primary?.split(hostSuffix)[0];
+
   return (
     <>
-      {(inventory.system || inventory.systemPrimary) && (
-        <Notice
-          className="notice rust-tools-notice system-runtime"
-          role="group"
-          aria-label={t('addons.rust.system')}
-        >
-          <div>
-            <div className="system-runtime-name">
-              <b>
-                {t('addons.rust.system')}
-                {inventory.system && (
-                  <>
-                    {' '}
-                    · <code>{inventory.system.version}</code>
-                  </>
-                )}
-              </b>
-              {inventory.systemPrimary && <Badge>{t('addons.primaryBadge')}</Badge>}
-            </div>
-            {inventory.system && !inventory.system.canUpdate && <span>{t('addons.system.unmanaged')}</span>}
-          </div>
-          <span className="system-runtime-actions">
-            {(inventory.systemPrimary || inventory.system?.canMakePrimary) && (
-              <Button
-                type="button"
-                className="secondary-button accent-border-button"
-                disabled={disabled}
-                onClick={() =>
-                  void run(
-                    inventory.systemPrimary ? 'clearSystemPrimary' : 'primarySystem',
-                    inventory.system?.version,
-                  )
-                }
-              >
-                {inventory.systemPrimary ? (
-                  <RotateCcw size={15} aria-hidden="true" />
-                ) : (
-                  <Star size={15} aria-hidden="true" />
-                )}
-                {t(inventory.systemPrimary ? 'addons.action.clearPrimary' : 'addons.action.primary')}
-              </Button>
-            )}
-            {inventory.system?.canUpdate && (
-              <Button
-                type="button"
-                className="secondary-button accent-border-button"
-                disabled={disabled}
-                onClick={() => void run('updateSystem')}
-              >
-                <RefreshCw size={15} aria-hidden="true" />
-                {t('addons.rust.updateSystem')}
-              </Button>
-            )}
-          </span>
-          {(updatingSystem || changingSystemPrimary) && progress}
-        </Notice>
-      )}
       {!inventory.buildTools && (
         <Notice className="notice rust-tools-notice">
           <div>
@@ -262,11 +245,20 @@ export function RustVersions({ state }: { state: ReturnType<typeof useRustAddon>
           {errorText(t, catalogError, 'err.rustCatalog')}
         </Notice>
       )}
-      <Panel className="service-list addons-panel" aria-busy={loading && !working}>
-        <h2>{t('addons.rust.versions')}</h2>
-        {!updatingSystem && !changingSystemPrimary && progress}
-        {inventory.ready ? (
-          <>
+      <VersionTable
+        title={t('addons.rust.versions')}
+        loading={loading && !working}
+        primary={
+          inventory.ready && !inventory.systemPrimary
+            ? {
+                version:
+                  primary && [channelName, inventory.toolchainVersions[primary]].filter(Boolean).join(' · '),
+              }
+            : undefined
+        }
+        progress={!updatingSystem && !changingSystemPrimary && progress}
+        controls={
+          inventory.ready ? (
             <form
               className="rust-controls"
               onSubmit={(event) => {
@@ -302,102 +294,73 @@ export function RustVersions({ state }: { state: ReturnType<typeof useRustAddon>
                 {t('addons.rust.update')}
               </Button>
             </form>
-            <VersionTableHeader />
-            <ul className="node-versions" aria-label={t('addons.rust.versions')}>
-              {inventory.installed.map((name) => {
-                const primary = name === inventory.primary;
-                const [branch, host] = name.split(/-(?=(?:x86_64|i686|aarch64)-pc-windows-msvc$)/);
-                const primaryLabel = t('addons.action.primary');
-                const removeLabel = t('addons.action.remove');
+          ) : (
+            <div className="rust-controls">
+              <Button
+                type="button"
+                variant="primary"
+                className="primary-button"
+                disabled={disabled}
+                onClick={() => void run('bootstrap')}
+              >
+                <Download size={15} aria-hidden="true" />
+                {t(inventory.system ? 'addons.rust.installPortable' : 'addons.rust.install')}
+              </Button>
+            </div>
+          )
+        }
+        rows={
+          inventory.ready
+            ? inventory.installed.map((name) => {
+                const isPrimary = name === primary;
+                const [branch, host] = name.split(hostSuffix);
                 return (
-                  <li className="node-version-grid rust-version" key={name}>
-                    <div>
-                      <code>{branch}</code>
-                      {host && <small>{host}</small>}
-                    </div>
-                    <InstalledVersion
-                      version={inventory.toolchainVersions[name]}
-                      primary={primary && !inventory.systemPrimary}
+                  <VersionRow
+                    key={name}
+                    branch={branch}
+                    detail={host}
+                    installed={inventory.toolchainVersions[name]}
+                    consoleVersion={name}
+                    primary={isPrimary && !inventory.systemPrimary}
+                    available={releases[name]?.version}
+                    update={releases[name]?.update}
+                  >
+                    {(!isPrimary || inventory.systemPrimary) && (
+                      <VersionAction
+                        action="primary"
+                        version={name}
+                        disabled={disabled}
+                        onClick={() => void run('primary', name)}
+                      />
+                    )}
+                    <VersionAction
+                      action="remove"
+                      version={name}
+                      disabled={disabled}
+                      reason={isPrimary ? t('addons.rust.primaryProtected') : undefined}
+                      onClick={() => void run('remove', name)}
                     />
-                    <AvailableVersion version={releases[name]?.version} update={releases[name]?.update} />
-                    <Actions className="row-actions node-version-actions">
-                      {(!primary || inventory.systemPrimary) && (
-                        <Button
-                          type="button"
-                          className="secondary-button accent-border-button"
-                          aria-label={`${primaryLabel} ${name}`}
-                          disabled={disabled}
-                          onClick={() => void run('primary', name)}
-                        >
-                          <Star size={15} aria-hidden="true" />
-                          <span>{primaryLabel}</span>
-                        </Button>
-                      )}
-                      <Aura variant="dual" tone="error">
-                        <Button
-                          type="button"
-                          className="secondary-button"
-                          aria-label={`${removeLabel} ${name}`}
-                          title={primary ? t('addons.rust.primaryProtected') : undefined}
-                          disabled={disabled || primary}
-                          onClick={() => void run('remove', name)}
-                        >
-                          <Trash2 size={15} aria-hidden="true" />
-                          <span>{removeLabel}</span>
-                        </Button>
-                      </Aura>
-                    </Actions>
-                  </li>
+                  </VersionRow>
                 );
-              })}
-            </ul>
-            {inventory.installed.length === 0 && (
-              <EmptyState className="empty-note">{t('addons.noVersions')}</EmptyState>
-            )}
-          </>
-        ) : (
-          <div className="rust-controls">
-            <Button
-              type="button"
-              variant="primary"
-              className="primary-button"
-              disabled={disabled}
-              onClick={() => void run('bootstrap')}
-            >
-              <Download size={15} aria-hidden="true" />
-              {t(inventory.system ? 'addons.rust.installPortable' : 'addons.rust.install')}
-            </Button>
-          </div>
-        )}
-      </Panel>
-      {inventory.ready && !inventory.systemPrimary && (
-        <p className="rust-activation">
-          <PathText text={t('addons.rust.activation')} />
-        </p>
-      )}
-      <Actions className="addon-footer-actions">
-        {(inventory.ready || inventory.systemPrimary) && (
-          <>
-            <Button
-              type="button"
-              className="secondary-button"
-              disabled={busy}
-              onClick={() => void open(true)}
-            >
-              <Terminal size={15} aria-hidden="true" />
-              {t('common.openTerminal')}
-            </Button>
-            <Button type="button" className="secondary-button" onClick={() => void open(false)}>
-              <FolderOpen size={15} aria-hidden="true" />
-              {t('common.openFolder')}
-            </Button>
-          </>
-        )}
-        <Button type="button" className="secondary-button" onClick={() => void open(RUSTUP_URL)}>
-          <BookOpen size={15} aria-hidden="true" />
-          {t('addons.rust.documentation')}
-        </Button>
-      </Actions>
+              })
+            : undefined
+        }
+        footer={
+          <VersionLinks
+            onOpenFolder={inventory.ready || inventory.systemPrimary ? () => void open(false) : undefined}
+            terminal={
+              inventory.ready || inventory.systemPrimary
+                ? { onSelect: () => void open(true), disabled: busy }
+                : undefined
+            }
+            documentation={{ label: t('addons.rust.documentation'), onSelect: () => void open(RUSTUP_URL) }}
+            hint={
+              inventory.ready && !inventory.systemPrimary && <PathText text={t('addons.rust.activation')} />
+            }
+          />
+        }
+      />
+      {systemNotice}
     </>
   );
 }

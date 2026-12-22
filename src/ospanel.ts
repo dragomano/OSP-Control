@@ -1384,7 +1384,30 @@ export type GoVersions = {
 export type GoVersionAction = 'install' | 'primary' | 'remove';
 export type PythonVersions = { installed: string[]; primary: string | null };
 export type PythonAction = 'install' | 'update' | 'primary' | 'remove';
+export type ConsoleRuntimeId = 'go' | 'nvm' | 'python' | 'rust';
+export type ConsoleRuntime = {
+  configured: boolean;
+  selected: string | null;
+  conflict: string | null;
+};
+
+export function getConsoleRuntime(runtime: ConsoleRuntimeId): Promise<ConsoleRuntime | null> {
+  return invoke('get_console_runtime', { runtime, ...customPathArgs() });
+}
+
+export function setConsoleRuntime(
+  runtime: ConsoleRuntimeId,
+  version: string | null,
+): Promise<ConsoleRuntime> {
+  return invoke('set_console_runtime', { runtime, version, ...customPathArgs() });
+}
+
 export type SystemRuntimeId = 'go' | 'node';
+
+export async function openAddonTerminal(runtime: SystemRuntimeId): Promise<void> {
+  await invoke('open_addon_terminal', { runtime, ...customPathArgs() });
+}
+
 export type SystemRuntime = {
   version: string;
   updater: 'msi' | 'nvm' | null;

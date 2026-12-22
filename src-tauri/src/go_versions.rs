@@ -50,7 +50,7 @@ const SDK_ENTRIES: &[&str] = &[
     "codereview.cfg",
     "go.env",
 ];
-static OPERATIONS: Mutex<()> = Mutex::new(());
+pub(crate) static OPERATIONS: Mutex<()> = Mutex::new(());
 
 fn changed() -> CommandError {
     CommandError::new("err.goChanged")
@@ -99,6 +99,46 @@ fn sdk_version(dir: &Path) -> Result<String, CommandError> {
     // Older initial releases such as go1.20 omitted the zero patch component.
     let number = version(tag).or_else(|| version(&format!("{tag}.0"))).ok_or_else(changed)?;
     Ok(format!("{}.{}.{}", number.0, number.1, number.2))
+}
+
+#[cfg(windows)]
+pub(crate) fn console_directory(root: &Path, requested: &str) -> Result<PathBuf, CommandError> {
+    if version(requested).is_none() {
+        return Err(crate::console_runtime::unavailable());
+    }
+    let dir = addon(root)?;
+    let store = child(&dir, STORE)?;
+    if child(&store, SWITCH)?.try_exists()? {
+        return Err(recovery_error());
+    }
+    let sdk = if sdk_version(&dir).as_deref().ok() == Some(requested) {
+        dir
+    } else {
+        child_dir(&store, requested).map_err(|_| crate::console_runtime::unavailable())?
+    };
+    if sdk_version(&sdk).as_deref().ok() != Some(requested) {
+        return Err(crate::console_runtime::unavailable());
+    }
+    child_dir(&sdk, "bin")
+}
+
+#[cfg(windows)]
+pub(crate) fn console_workspace_bin(root: &Path) -> Result<PathBuf, CommandError> {
+    let workspace = child(&addon(root)?, "workspace")?;
+    // Go can create the workspace and bin directories on its first tool installation.
+    child(&workspace, "bin")
+}
+
+#[cfg(windows)]
+pub(crate) fn console_version(root: &Path, bin: &Path) -> Option<String> {
+    let sdk = bin.parent()?;
+    let dir = addon(root).ok()?;
+    let store = child(&dir, STORE).ok()?;
+    if sdk != dir && sdk.parent() != Some(store.as_path()) {
+        return None;
+    }
+    let version = sdk_version(sdk).ok()?;
+    (console_directory(root, &version).ok()?.as_path() == bin).then_some(version)
 }
 
 pub(crate) fn configured(root: &Path) -> Result<bool, CommandError> {
@@ -375,9 +415,14 @@ fn set_primary(
             fs::rename(from, to)?;
             completed += 1;
         }
-        write_package_metadata(ini, wanted, unix_now())
+        crate::console_runtime::relocate_go(dir, incoming, previous.as_deref(), || {
+            write_package_metadata(ini, wanted, unix_now())
+        })
     })();
     if result.is_err() {
+        if result.as_ref().is_err_and(|error| error.code == "err.consoleRuntimeRollback") {
+            return Err(recovery_error());
+        }
         for (from, to) in moves[..completed].iter().rev() {
             fs::rename(to, from).map_err(|_| recovery_error())?;
         }
@@ -514,6 +559,10 @@ pub async fn change_go_version(
                 }
             }
             GoVersionAction::Remove if installed => {
+                crate::console_runtime::protect_selection(
+                    crate::console_runtime::ConsoleRuntimeId::Go,
+                    &target.join("bin"),
+                )?;
                 safe_tree(&target)?;
                 let stage = Stage::new(&store)?;
                 fs::rename(target, stage.0.join("removed"))?;
@@ -537,6 +586,38 @@ mod tests {
         fs::write(dir.join("VERSION"), format!("go{version}\ntime 2026-01-01T00:00:00Z\n")).unwrap();
         fs::write(dir.join("bin/go.exe"), version).unwrap();
         fs::write(dir.join("bin/gofmt.exe"), version).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn console_selection_resolves_both_sdk_locations_and_checks_the_installed_version() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(fixture.path()).unwrap();
+        let addon = root.join("addons/Go");
+        let archived = addon.join(STORE).join("1.26.0");
+        write_sdk(&addon, "1.25.0");
+        write_sdk(&archived, "1.26.0");
+        assert_eq!(console_directory(&root, "1.25.0").unwrap(), addon.join("bin"));
+        assert_eq!(console_directory(&root, "1.26.0").unwrap(), archived.join("bin"));
+        assert_eq!(console_version(&root, &archived.join("bin")).as_deref(), Some("1.26.0"));
+        write_sdk(&addon.join(STORE).join("1.27.0"), "1.26.0");
+        assert!(console_directory(&root, "1.27.0").is_err());
+        assert!(console_directory(&root, "../1.26.0").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn console_workspace_is_shared_by_all_sdk_versions_and_can_be_absent() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(fixture.path()).unwrap().join("Example Panel");
+        let addon = root.join("addons/Go");
+        write_sdk(&addon, "1.25.0");
+        write_sdk(&addon.join(STORE).join("1.26.0"), "1.26.0");
+        let workspace_bin = addon.join("workspace/bin");
+        assert_eq!(console_workspace_bin(&root).unwrap(), workspace_bin);
+        assert!(!workspace_bin.exists());
+        fs::create_dir_all(&workspace_bin).unwrap();
+        assert_eq!(console_workspace_bin(&root).unwrap(), workspace_bin);
     }
 
     #[test]

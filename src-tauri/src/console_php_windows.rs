@@ -6,18 +6,7 @@ use std::{
 
 use sha2::{Digest, Sha256};
 use windows::{
-    Win32::{
-        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, LPARAM, WPARAM},
-        System::{
-            Environment::ExpandEnvironmentStringsW,
-            Registry::{
-                HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE,
-                RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
-                RegSetKeyValueW,
-            },
-        },
-        UI::WindowsAndMessaging::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE},
-    },
+    Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE},
     core::{PCWSTR, w},
 };
 
@@ -28,132 +17,16 @@ use crate::{
     paths::{external_path, is_valid_module_name, resolve_installation},
     php_releases,
     update_files::{child, child_dir},
+    windows_environment::{
+        self, MACHINE_KEY, PATH, PHP_SLOTS, RegistryString, USER_KEY, entries, expanded, notify_windows,
+        read_value, unquote, write_value,
+    },
 };
 
-const USER_KEY: PCWSTR = w!("Environment");
-const MACHINE_KEY: PCWSTR = w!(r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
-const PATH: PCWSTR = w!("Path");
 const PHP_TARGET: PCWSTR = w!("OSP_CONTROL_PHP");
-const PHP_SLOT: &str = "%OSP_CONTROL_PHP%";
-const MAX_ENV_CHARS: usize = 32767;
-
-#[derive(PartialEq, Eq)]
-struct RegistryString {
-    value: String,
-    kind: REG_VALUE_TYPE,
-}
-
-fn read_value(hive: HKEY, key: PCWSTR, name: PCWSTR) -> Result<Option<RegistryString>, CommandError> {
-    let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
-    let mut size = 0;
-    let mut kind = REG_SZ;
-    match unsafe { RegGetValueW(hive, key, name, flags, None, None, Some(&mut size)) } {
-        ERROR_FILE_NOT_FOUND => return Ok(None),
-        ERROR_SUCCESS if size as usize <= MAX_ENV_CHARS * 2 && size % 2 == 0 => (),
-        _ => return Err(path_error()),
-    }
-    let mut buffer = vec![0u16; size as usize / 2 + 1];
-    size += 2;
-    let result = unsafe {
-        RegGetValueW(
-            hive,
-            key,
-            name,
-            flags,
-            Some(&mut kind),
-            Some(buffer.as_mut_ptr().cast()),
-            Some(&mut size),
-        )
-    };
-    if result != ERROR_SUCCESS || size < 2 || size % 2 != 0 {
-        return Err(path_error());
-    }
-    let value = &buffer[..size as usize / 2 - 1];
-    if value.contains(&0) {
-        return Err(path_error());
-    }
-    let value = String::from_utf16(value).map_err(|_| path_error())?;
-    Ok(Some(RegistryString { value, kind }))
-}
-
-fn write_value(hive: HKEY, key: PCWSTR, name: PCWSTR, value: &RegistryString) -> Result<(), CommandError> {
-    let buffer: Vec<_> = value.value.encode_utf16().chain([0]).collect();
-    if buffer.len() > MAX_ENV_CHARS {
-        return Err(path_error());
-    }
-    unsafe {
-        RegSetKeyValueW(
-            hive,
-            key,
-            name,
-            value.kind.0,
-            Some(buffer.as_ptr().cast()),
-            (buffer.len() * 2) as u32,
-        )
-    }
-    .ok()
-    .map_err(|_| path_error())
-}
-
-fn notify_windows() {
-    // Explorer uses this notification to refresh the environment for newly launched programs.
-    unsafe {
-        SendMessageTimeoutW(
-            HWND_BROADCAST,
-            WM_SETTINGCHANGE,
-            WPARAM(0),
-            LPARAM(w!("Environment").as_ptr() as isize),
-            SMTO_ABORTIFHUNG,
-            200,
-            None,
-        );
-    }
-}
-
-fn entries(path: &str) -> impl Iterator<Item = &str> {
-    let mut quoted = false;
-    path.split(move |ch| {
-        if ch == '"' {
-            quoted = !quoted;
-        }
-        ch == ';' && !quoted
-    })
-}
-
-fn unquote(entry: &str) -> &str {
-    let entry = entry.trim();
-    entry.strip_prefix('"').and_then(|entry| entry.strip_suffix('"')).unwrap_or(entry)
-}
-
+const PHP_SLOT: &str = PHP_SLOTS[0];
 fn is_slot(entry: &str) -> bool {
     unquote(entry).eq_ignore_ascii_case(PHP_SLOT)
-}
-
-fn edit_user_path(previous: Option<&RegistryString>, select: bool) -> Result<RegistryString, CommandError> {
-    let raw = previous.map_or("", |path| path.value.as_str());
-    let kind = previous.map_or(REG_EXPAND_SZ, |path| path.kind);
-    // A plain registry string may contain literal percent signs. Converting it could expand them.
-    if select && kind == REG_SZ && raw.contains('%') {
-        return Err(path_error());
-    }
-    let remaining = entries(raw).filter(|entry| kind != REG_EXPAND_SZ || !is_slot(entry));
-    let value = if select {
-        std::iter::once(PHP_SLOT).chain(remaining.filter(|_| !raw.is_empty())).collect::<Vec<_>>().join(";")
-    } else {
-        remaining.collect::<Vec<_>>().join(";")
-    };
-    Ok(RegistryString { value, kind: if select { REG_EXPAND_SZ } else { kind } })
-}
-
-fn expanded(raw: &str) -> Option<String> {
-    let raw: Vec<_> = raw.encode_utf16().chain([0]).collect();
-    let size = unsafe { ExpandEnvironmentStringsW(PCWSTR(raw.as_ptr()), None) } as usize;
-    if !(1..=MAX_ENV_CHARS).contains(&size) {
-        return None;
-    }
-    let mut value = vec![0; size];
-    let written = unsafe { ExpandEnvironmentStringsW(PCWSTR(raw.as_ptr()), Some(&mut value)) } as usize;
-    (1..=size).contains(&written).then(|| String::from_utf16(&value[..written - 1]).ok()).flatten()
 }
 
 fn absolute_local(path: &Path) -> bool {
@@ -265,15 +138,15 @@ fn revision(path: &RegistryString) -> String {
 }
 
 fn machine_path() -> Result<Option<RegistryString>, CommandError> {
-    read_value(HKEY_LOCAL_MACHINE, MACHINE_KEY, PATH)
+    windows_environment::machine_path().map_err(|_| path_error())
 }
 
 fn user_path() -> Result<Option<RegistryString>, CommandError> {
-    read_value(HKEY_CURRENT_USER, USER_KEY, PATH)
+    read_value(HKEY_CURRENT_USER, USER_KEY, PATH).map_err(|_| path_error())
 }
 
 fn target() -> Result<Option<RegistryString>, CommandError> {
-    read_value(HKEY_CURRENT_USER, USER_KEY, PHP_TARGET)
+    read_value(HKEY_CURRENT_USER, USER_KEY, PHP_TARGET).map_err(|_| path_error())
 }
 
 fn inspect(
@@ -323,42 +196,22 @@ fn read_at(modules: Option<&Path>) -> Result<ConsolePhp, CommandError> {
 }
 
 pub(super) fn read(custom_path: Option<&str>) -> Result<ConsolePhp, CommandError> {
-    read_at(root(custom_path).as_deref())
+    read_at(root(custom_path).as_deref()).map_err(|_| path_error())
 }
 
 pub(super) fn set(custom_path: Option<&str>, name: Option<&str>) -> Result<ConsolePhp, CommandError> {
     let _guard = module_updates::mutation()?;
+    let _environment = windows_environment::lock().map_err(|_| path_error())?;
     let modules = root(custom_path);
     let machine = machine_path()?;
-    let previous_path = user_path()?;
-    let previous_target = target()?;
-    let new_path = edit_user_path(previous_path.as_ref(), name.is_some())?;
     let desired = name
         .map(|name| {
             let modules = modules.as_deref().ok_or_else(|| CommandError::new("err.ospanelNotFound"))?;
             target_value(&external_path(&module_dir(modules, name)?))
         })
         .transpose()?;
-    if let Some(value) = &desired {
-        write_value(HKEY_CURRENT_USER, USER_KEY, PHP_TARGET, value)?;
-    }
-    if new_path.value != previous_path.as_ref().map_or("", |p| p.value.as_str())
-        || (name.is_some() && previous_path.as_ref().is_some_and(|p| p.kind != new_path.kind))
-    {
-        if let Err(error) = write_value(HKEY_CURRENT_USER, USER_KEY, PATH, &new_path) {
-            if let Some(old) = &previous_target {
-                let _ = write_value(HKEY_CURRENT_USER, USER_KEY, PHP_TARGET, old);
-            } else {
-                let _ = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, USER_KEY, PHP_TARGET) };
-            }
-            return Err(error);
-        }
-    }
-    if desired.is_none() {
-        // Path no longer references this variable. A stale value can be overwritten on the next selection.
-        let _ = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, USER_KEY, PHP_TARGET) };
-    }
-    notify_windows();
+    let new_path = windows_environment::set_console_path(PHP_TARGET, PHP_SLOTS, desired.as_ref())
+        .map_err(|error| if error.code == "err.windowsPath" { path_error() } else { error })?;
     Ok(inspect(modules.as_deref(), machine.as_ref(), Some(&new_path), desired.as_ref()))
 }
 
@@ -393,7 +246,7 @@ pub(crate) fn clear_machine_path(
         return Err(CommandError::new("err.consolePhpConflictChanged"));
     }
     path.value = strip_machine_entries(modules, &path.value, approved)?;
-    write_value(HKEY_LOCAL_MACHINE, MACHINE_KEY, PATH, &path)
+    write_value(HKEY_LOCAL_MACHINE, MACHINE_KEY, PATH, &path).map_err(|_| path_error())
 }
 
 #[cfg(test)]
@@ -402,19 +255,6 @@ mod tests {
 
     fn path(value: &str, kind: REG_VALUE_TYPE) -> RegistryString {
         RegistryString { value: value.into(), kind }
-    }
-
-    #[test]
-    fn prepends_a_single_selection_and_preserves_the_original_entries_on_reset() {
-        let original = path(r#"%TOOLS%;"C:\Tools;Archive";;D:\Example Tools;"#, REG_EXPAND_SZ);
-        let chosen = edit_user_path(Some(&original), true).unwrap();
-        assert_eq!(chosen.value, format!("{PHP_SLOT};{}", original.value));
-        assert_eq!(edit_user_path(Some(&chosen), true).unwrap().value, chosen.value);
-        assert_eq!(edit_user_path(Some(&chosen), false).unwrap().value, original.value);
-
-        let literal = path(r"C:\Tool%Example%", REG_SZ);
-        assert!(edit_user_path(Some(&literal), true).is_err());
-        assert_eq!(edit_user_path(Some(&literal), false).unwrap().value, literal.value);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { Download, Star, Trash2 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText, useI18n } from '../../i18n';
 import {
@@ -10,8 +10,8 @@ import {
   getGoVersions,
 } from '../../ospanel';
 import type { Notify } from '../shared';
-import { Actions, Aura, Button, cx, EmptyState, Notice, OperationProgress, Panel } from '../ui';
-import { AvailableVersion, InstalledVersion, VersionTableHeader } from './VersionTable';
+import { EmptyState, Notice, OperationProgress } from '../ui';
+import { VersionAction, VersionRow, VersionTable } from './VersionTable';
 
 const compare = (left: string, right: string) => left.localeCompare(right, 'en', { numeric: true });
 
@@ -136,43 +136,32 @@ export function useGoVersions(
   };
 }
 
-const icons = { install: Download, primary: Star, remove: Trash2 };
-
-export function GoVersions({ state }: { state: ReturnType<typeof useGoVersions> }) {
+export function GoVersions({
+  state,
+  footer,
+}: {
+  state: ReturnType<typeof useGoVersions>;
+  footer: ReactNode;
+}) {
   const { t } = useI18n();
   const { inventory, catalog, loading, working, download, inventoryError, catalogError, blocked, run } =
     state;
-  const rows = versionRows(inventory?.installed ?? [], catalog);
-  const versionsTitle = t('addons.runtimeVersions', { runtime: t('addons.go.title') });
+  const runtime = t('addons.go.title');
+  const disabled = loading || !!working || blocked;
 
   function button(action: GoVersionAction, version: string) {
-    const Icon = icons[action];
-    const label = t(`addons.action.${action}`);
-    const install = action === 'install';
-    const protectedVersion = action === 'remove' && version === inventory?.primary;
-    const control = (
-      <Button
-        type="button"
-        variant={install ? 'primary' : 'secondary'}
-        className={cx(
-          install ? 'primary-button' : 'secondary-button',
-          action === 'primary' && 'accent-border-button',
-        )}
-        aria-label={`${label} ${version}`}
-        title={protectedVersion ? t('addons.primarySwitchRequired') : undefined}
-        disabled={loading || !!working || blocked || protectedVersion}
+    return (
+      <VersionAction
+        action={action}
+        version={version}
+        disabled={disabled}
+        reason={
+          action === 'remove' && version === inventory?.primary
+            ? t('addons.primarySwitchRequired')
+            : undefined
+        }
         onClick={() => void run(action, version)}
-      >
-        <Icon size={15} aria-hidden="true" />
-        <span>{label}</span>
-      </Button>
-    );
-    return action === 'remove' ? (
-      <Aura variant="dual" tone="error">
-        {control}
-      </Aura>
-    ) : (
-      control
+      />
     );
   }
 
@@ -188,64 +177,49 @@ export function GoVersions({ state }: { state: ReturnType<typeof useGoVersions> 
 
   return (
     <>
-      {inventory.primary && !inventory.systemPrimary && (
-        <Notice className="notice addons-default">
-          <span className="addon-go-icon" aria-hidden="true" />
-          <div>
-            <b>
-              {t('addons.primary')} · <code>{inventory.primary}</code>
-            </b>
-            <span>{t('addons.go.primaryDescription')}</span>
-          </div>
-        </Notice>
-      )}
       {catalogError != null && (
         <Notice className="notice" role="alert">
           {errorText(t, catalogError, 'err.goCatalog')}
         </Notice>
       )}
-      <Panel className="service-list addons-panel" aria-busy={loading && !working}>
-        <h2>{versionsTitle}</h2>
-        {working && (
-          <OperationProgress
-            className="addons-progress"
-            label={t(`addons.progress.${working.action}`, {
-              runtime: t('addons.go.title'),
-              version: working.version,
-            })}
-            detail={download ? t('starter.phase.downloading') : undefined}
-            {...download}
-          />
-        )}
-        <VersionTableHeader />
-        <ul className="node-versions" aria-label={versionsTitle}>
-          {rows.map(({ branch, version, available }) => {
-            const primary = version === inventory.primary && !inventory.systemPrimary;
-            const offer = available && !inventory.installed.includes(available);
-            return (
-              <li className="node-version-grid" key={`${branch}:${version ?? ''}:${available ?? ''}`}>
-                <div className="node-version-tags">
-                  <code>{branch}.x</code>
-                </div>
-                <InstalledVersion version={version} primary={primary} />
-                <AvailableVersion
-                  version={available}
-                  update={Boolean(offer && version && compare(available, version) > 0)}
-                />
-                <Actions className="row-actions node-version-actions">
-                  {offer && button('install', available)}
-                  {version && (
-                    <>
-                      {!primary && button('primary', version)}
-                      {button('remove', version)}
-                    </>
-                  )}
-                </Actions>
-              </li>
-            );
-          })}
-        </ul>
-      </Panel>
+      <VersionTable
+        title={t('addons.runtimeVersions', { runtime })}
+        loading={loading && !working}
+        primary={
+          inventory.systemPrimary
+            ? undefined
+            : { version: inventory.primary, description: t('addons.go.primaryDescription') }
+        }
+        progress={
+          working && (
+            <OperationProgress
+              className="addons-progress"
+              label={t(`addons.progress.${working.action}`, { runtime, version: working.version })}
+              detail={download ? t('starter.phase.downloading') : undefined}
+              {...download}
+            />
+          )
+        }
+        rows={versionRows(inventory.installed, catalog).map(({ branch, version, available }) => {
+          const primary = version === inventory.primary && !inventory.systemPrimary;
+          const offer = available && !inventory.installed.includes(available);
+          return (
+            <VersionRow
+              key={`${branch}:${version ?? ''}:${available ?? ''}`}
+              branch={`${branch}.x`}
+              installed={version}
+              available={available}
+              primary={primary}
+              update={Boolean(offer && version && compare(available, version) > 0)}
+            >
+              {offer && button('install', available)}
+              {version && !primary && button('primary', version)}
+              {version && button('remove', version)}
+            </VersionRow>
+          );
+        })}
+        footer={footer}
+      />
     </>
   );
 }

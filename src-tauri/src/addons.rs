@@ -163,13 +163,31 @@ fn cli(root: &Path, args: &[&str], timeout: Duration) -> Result<(), CommandError
     }
 }
 
-fn install_or_remove(root: &Path, version: &str, install: bool) -> Result<(), CommandError> {
+fn node_version_dir(root: &Path, version: &str) -> Result<PathBuf, CommandError> {
     let nvm = child(&child(root, "addons")?, "NVM")?;
-    let folder = format!("v{version}");
-    let _ = child(&nvm, &folder)?;
+    child(&nvm, &format!("v{version}"))
+}
+
+#[cfg(windows)]
+pub(crate) fn console_node_directory(root: &Path, version: &str) -> Result<PathBuf, CommandError> {
+    if version.len() > 32 || version_triplet(version).is_none() || !node_options(root).0 {
+        return Err(crate::console_runtime::unavailable());
+    }
+    let directory = node_version_dir(root, version)?;
+    if !child(&directory, "node.exe")?.is_file() {
+        return Err(crate::console_runtime::unavailable());
+    }
+    Ok(directory)
+}
+
+fn install_or_remove(root: &Path, version: &str, install: bool) -> Result<(), CommandError> {
+    let directory = node_version_dir(root, version)?;
+    if !install {
+        crate::console_runtime::protect_selection(crate::console_runtime::ConsoleRuntimeId::Nvm, &directory)?;
+    }
     let verb = if install { "install" } else { "uninstall" };
     let result = cli(root, &["node", verb, version], Duration::from_secs(600));
-    let directory = child(&nvm, &folder)?;
+    let directory = node_version_dir(root, version)?;
     let complete =
         if install { child(&directory, "node.exe")?.is_file() } else { !directory.try_exists()? };
     // The batch wrapper's exit code describes the panel rescan, so check the install itself.
@@ -437,6 +455,7 @@ fn change(
                 set_default(root, &global, &target_engine)?;
                 ensure_not_pinned(root, old, &target_engine)?;
             }
+            crate::console_runtime::replace_nvm_selection(root, old, version)?;
             // Keep the replacement if the old executable is locked; the next scan shows both.
             install_or_remove(root, old, false)
                 .map_err(|_| CommandError::new("err.nodeCleanup").with("version", old))
