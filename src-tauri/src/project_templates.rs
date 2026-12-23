@@ -5,7 +5,6 @@ use std::{
     fs,
     io::Write,
     path::{Component, Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Debug)]
@@ -105,6 +104,7 @@ impl Template {
         }
         starter_files(&self.starter, domain, php, php_port, port, &ini, &locale)
     }
+    #[cfg(test)]
     pub(crate) fn create(
         &self,
         home: &Path,
@@ -221,6 +221,17 @@ pub(crate) fn publish(
     files: &[(String, String)],
     populate: impl FnOnce(&Path) -> Result<(), CommandError>,
 ) -> Result<PathBuf, CommandError> {
+    let staging = stage(home, domain, directories, files, populate)?;
+    publish_staged(home, staging.path(), domain)
+}
+
+pub(crate) fn stage(
+    home: &Path,
+    domain: &str,
+    directories: &[String],
+    files: &[(String, String)],
+    populate: impl FnOnce(&Path) -> Result<(), CommandError>,
+) -> Result<tempfile::TempDir, CommandError> {
     if crate::paths::normalize_project_domain(domain)? != domain {
         return Err(CommandError::new("err.invalidDomain"));
     }
@@ -231,43 +242,38 @@ pub(crate) fn publish(
     if target.exists() {
         return Err(CommandError::new("err.projectExists").with("domain", domain));
     }
-    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-    let stage = home.join(format!(".osp-control-create-{}-{nonce}", std::process::id()));
-    fs::create_dir(&stage)?;
-    let stage = fs::canonicalize(stage)?;
-    let result = (|| -> Result<PathBuf, CommandError> {
-        populate(&stage)?;
-        for directory in directories {
-            mkdir(&stage, directory)?;
-        }
-        for (path, content) in files {
-            let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-            let parent = if parent.is_empty() { stage.clone() } else { mkdir(&stage, parent)? };
-            let path = child(&parent, name)?;
-            let mut output = fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
-            output.write_all(content.as_bytes())?;
-            output.sync_all()?;
-        }
-        // Repeat the containment and collision checks immediately before publishing the complete tree.
-        if stage.parent() != Some(fs::canonicalize(home)?.as_path())
-            || child(home, stage.file_name().unwrap().to_str().unwrap())? != stage
-        {
-            return Err(CommandError::new("err.accessDenied"));
-        }
-        crate::project_workspace::domains::publish(home, &stage, domain)?;
-        Ok(external_path(&target))
-    })();
-    if result.is_err()
-        && stage.parent() == Some(home)
-        && child(home, stage.file_name().unwrap().to_str().unwrap()).is_ok_and(|path| path == stage)
-    {
-        let _ = fs::remove_dir_all(&stage);
+    let staging = tempfile::Builder::new().prefix(".osp-control-create-").tempdir_in(home)?;
+    // Domain scans inspect immediate children of home. Keep the pending INI one level below them.
+    let project = staging.path().join("project");
+    fs::create_dir(&project)?;
+    populate(&project)?;
+    for directory in directories {
+        mkdir(&project, directory)?;
     }
-    result
+    for (path, content) in files {
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let parent = if parent.is_empty() { project.clone() } else { mkdir(&project, parent)? };
+        let path = child(&parent, name)?;
+        let mut output = fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+        output.write_all(content.as_bytes())?;
+        output.sync_all()?;
+    }
+    Ok(staging)
+}
+
+pub(crate) fn publish_staged(home: &Path, staging: &Path, domain: &str) -> Result<PathBuf, CommandError> {
+    let name = staging.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    if staging.parent() != Some(home) || child(home, name)? != staging {
+        return Err(CommandError::new("err.accessDenied"));
+    }
+    let project = child(staging, "project")?;
+    crate::project_workspace::domains::publish(home, &project, domain)?;
+    Ok(external_path(&home.join(domain)))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::{SystemTime, UNIX_EPOCH};
     use super::*;
 
     struct Home(PathBuf);

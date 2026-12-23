@@ -1012,6 +1012,7 @@ pub(crate) struct CreateProjectParams {
     language: Option<String>,
     database: Option<crate::project_database::Database>,
     approved_module_starts: Option<Vec<String>>,
+    recovery: Option<String>,
 }
 
 // The path is returned so the frontend can show the created project right away:
@@ -1043,6 +1044,59 @@ impl CreatedProject {
     }
 }
 
+struct PendingProjectPublication {
+    staging: PathBuf,
+    project: CreatedProject,
+}
+
+static PENDING_PROJECT_PUBLICATIONS: Mutex<BTreeMap<String, PendingProjectPublication>> =
+    Mutex::new(BTreeMap::new());
+
+fn resume_project_publication(root: &Path, domain: &str, recovery: &str) -> Result<CreatedProject, CommandError> {
+    let home = child(root, "home")?;
+    let mut pending = PENDING_PROJECT_PUBLICATIONS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let entry = pending
+        .get(recovery)
+        .filter(|entry| entry.project.domain == domain && entry.staging.parent() == Some(&home))
+        .ok_or_else(|| CommandError::new("err.projectWorkspaceInvalid"))?;
+    domains::check_new_project(root, domain)?;
+    crate::project_templates::publish_staged(&home, &entry.staging, domain)?;
+    let entry = pending.remove(recovery).unwrap();
+    let _ = fs::remove_dir(&entry.staging);
+    Ok(entry.project)
+}
+
+fn publish_new_project(
+    home: &Path,
+    project: CreatedProject,
+    directories: &[String],
+    files: &[(String, String)],
+    create_database: Option<(String, impl FnOnce() -> Result<(), CommandError>)>,
+) -> Result<CreatedProject, CommandError> {
+    let staging = crate::project_templates::stage(home, &project.domain, directories, files, |_| Ok(()))?;
+    let Some((name, create_database)) = create_database else {
+        crate::project_templates::publish_staged(home, staging.path(), &project.domain)?;
+        return Ok(project);
+    };
+
+    domains::check_new_project(home.parent().unwrap(), &project.domain)?;
+    create_database()?;
+    let Err(cause) = crate::project_templates::publish_staged(home, staging.path(), &project.domain) else {
+        return Ok(project);
+    };
+
+    let staging = staging.keep();
+    let recovery = staging.file_name().unwrap().to_string_lossy().into_owned();
+    let path = external_path(&staging.join("project")).display().to_string();
+    PENDING_PROJECT_PUBLICATIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(recovery.clone(), PendingProjectPublication { staging, project });
+    let mut error = CommandError::new("err.projectCreateRecovery");
+    error.params = cause.params;
+    Err(error.with("cause", cause.code).with("recovery", recovery).with("name", name).with("path", path))
+}
+
 #[tauri::command]
 pub async fn create_project(
     params: CreateProjectParams,
@@ -1067,6 +1121,9 @@ fn create_project_with_modules(
 ) -> Result<CreatedProject, CommandError> {
     let root = fs::canonicalize(resolve_installation(custom_path.as_deref())?)?;
     let domain = normalize_project_domain(&params.domain)?;
+    if let Some(recovery) = params.recovery.as_deref() {
+        return resume_project_publication(&root, &domain, recovery);
+    }
     domains::check_new_project(&root, &domain)?;
     let mut template = match params.template.as_deref() {
         Some(id) => crate::project_templates::template(id)?,
@@ -1241,16 +1298,13 @@ fn create_project_with_modules(
         let engines = crate::project_modules::required(&http, &php, db);
         crate::project_modules::ensure_ready(&root, &engines, db, approved)?;
     }
-    if let Some(db) = &params.database {
-        let mut db = db.clone();
-        // A scaffold without its own installer creates a server database right away: the module
-        // must be running, otherwise creation fails before any project file is written.
+    let mut create_database = None;
+    if let Some(mut db) = params.database {
+        // Scaffolds provision their server database here. Installers provision it separately.
         if scaffold && !matches!(db.engine.as_str(), "none" | "sqlite") {
-            if approved_module_starts.is_some() {
-                // Starting modules can take several seconds, during which another project can claim the name.
-                domains::check_new_project(&root, &domain)?;
-            }
-            project_database::create_database(&root, &mut db)?;
+            let (metadata, create) = project_database::prepare_creation(&root, db)?;
+            create_database = Some((metadata.name.clone(), create));
+            db = metadata;
         }
         files.extend(crate::project_database::files(&db)?);
     }
@@ -1259,18 +1313,18 @@ fn create_project_with_modules(
         fs::create_dir(&home)?;
     }
     let home = crate::project_workspace::child(&root, "home")?;
-    let project_dir = template.create(&home, &domain, &files)?;
-
-    Ok(CreatedProject::from_settings(
+    let project_path = external_path(&home.join(&domain));
+    let project = CreatedProject::from_settings(
         domain,
-        &project_dir,
+        &project_path,
         &http,
         &php,
         crate::composer_installer::project_tls_enabled(
             &root,
             template.settings.get("tls_enabled").map(String::as_str),
         ),
-    ))
+    );
+    publish_new_project(&home, project, &template.directories, &files, create_database)
 }
 
 #[cfg(test)]
@@ -2508,6 +2562,95 @@ mod tests {
         assert!(!root.join("home").join(bad_domain).exists());
 
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn stages_files_before_creating_a_database_and_cleans_up_if_creation_fails() {
+        let fixture = RenameFixture::empty();
+        let home = fixture.0.join("home");
+        let target = home.join("example.test");
+        let project = || CreatedProject::from_settings("example.test".into(), &target, "", "", false);
+        let ini = (".osp/project.ini".into(), SAMPLE.into());
+        let error = publish_new_project(
+            &home,
+            project(),
+            &[],
+            &[ini.clone(), ini.clone()],
+            Some(("example_db".into(), || panic!("database creation before staging finished"))),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "err.ioFailed");
+        assert_eq!(fs::read_dir(&home).unwrap().count(), 0);
+
+        let error = publish_new_project(
+            &home,
+            project(),
+            &[],
+            &[ini],
+            Some(("example_db".into(), || {
+                let staging = fs::read_dir(&home)?.next().unwrap()?.path();
+                assert_eq!(fs::read_to_string(staging.join("project/.osp/project.ini"))?, SAMPLE);
+                assert!(!target.exists());
+                Err(CommandError::new("err.projectDatabaseExists"))
+            })),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "err.projectDatabaseExists");
+        assert_eq!(fs::read_dir(&home).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn resumes_publication_without_recreating_the_database_or_overwriting_a_project() {
+        let fixture = RenameFixture::empty();
+        let root = &fixture.0;
+        let home = root.join("home");
+        let target = home.join("example.test");
+        let files = [
+            (".osp/project.ini".into(), SAMPLE.into()),
+            (
+                ".osp/database.json".into(),
+                r#"{"engine":"MySQL-8.4","name":"example_db","username":"example_user","created":true,"profile":"default"}"#
+                    .into(),
+            ),
+        ];
+        let error = publish_new_project(
+            &home,
+            CreatedProject::from_settings("example.test".into(), &target, "Apache", "PHP-8.2", false),
+            &[],
+            &files,
+            Some(("example_db".into(), || {
+                fs::create_dir(&target)?;
+                fs::write(target.join("keep.txt"), "existing project")?;
+                Ok(())
+            })),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "err.projectCreateRecovery");
+        assert_eq!(error.params["cause"], "err.projectExists");
+        assert_eq!(error.params["name"], "example_db");
+        let recovery = &error.params["recovery"];
+        let staged = Path::new(&error.params["path"]);
+        assert_eq!(fs::read_to_string(staged.join(".osp/project.ini")).unwrap(), SAMPLE);
+        assert_eq!(
+            resume_project_publication(root, "example.test", recovery).unwrap_err().code,
+            "err.projectExists"
+        );
+        assert_eq!(fs::read_to_string(target.join("keep.txt")).unwrap(), "existing project");
+        assert!(staged.is_dir());
+        assert!(resume_project_publication(root, "other.test", recovery).is_err());
+        let other_installation = RenameFixture::empty();
+        assert!(resume_project_publication(&other_installation.0, "example.test", recovery).is_err());
+
+        fs::rename(&target, home.join("other.test")).unwrap();
+        let created = resume_project_publication(root, "example.test", recovery).unwrap();
+        assert_eq!(created.domain, "example.test");
+        assert_eq!(created.php, "8.2");
+        let path = Path::new(&created.path);
+        assert_eq!(fs::read_to_string(path.join(".osp/project.ini")).unwrap(), SAMPLE);
+        let db = project_database::server_for_deletion(path).unwrap().unwrap();
+        assert_eq!(db.deletion_target(root).profile.as_deref(), Some("default"));
+        assert!(!staged.parent().unwrap().exists());
+        assert!(resume_project_publication(root, "example.test", recovery).is_err());
     }
 
     #[test]

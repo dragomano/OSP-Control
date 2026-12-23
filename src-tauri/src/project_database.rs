@@ -297,23 +297,21 @@ pub(crate) fn provision(
     connection.db = db;
     Ok(Some(connection))
 }
-// Creates the database of a scaffold project during creation (no installer follows).
-// Fails before any project file is written when the module is stopped or unreachable.
-pub(crate) fn create_database(root: &Path, db: &mut Database) -> Result<(), CommandError> {
-    let (connection, profile) = running_connection(root, db)?;
-    // Client credentials never stay on disk: the stage is removed right after the run.
-    let stage = std::env::temp_dir().join(format!(
-        "osp-db-create-{}-{}",
-        std::process::id(),
-        crate::paths::unix_now()
-    ));
-    fs::create_dir(&stage)?;
-    let result = ensure_database(db, |sql| query(root, &stage, &connection, None, sql));
-    let _ = fs::remove_dir_all(&stage);
-    result?;
+// Prepare metadata for the private staging tree. Publish it only after the client confirms CREATE.
+pub(crate) fn prepare_creation<'a>(
+    root: &'a Path,
+    mut db: Database,
+) -> Result<(Database, impl FnOnce() -> Result<(), CommandError> + 'a), CommandError> {
+    let (_, profile) = running_connection(root, &db)?;
     db.created = true;
     db.profile = Some(profile);
-    Ok(())
+    let mut uncreated = db.clone();
+    uncreated.created = false;
+    Ok((db, move || {
+        let (connection, _) = running_connection(root, &uncreated)?;
+        let stage = tempfile::tempdir()?;
+        ensure_database(&connection.db, |sql| query(root, stage.path(), &connection, None, sql))
+    }))
 }
 
 fn active_profile(root: &Path, engine: &str) -> (bool, String) {

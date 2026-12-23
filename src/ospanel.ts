@@ -2025,6 +2025,7 @@ export type CreateProjectParams = {
   backendPort?: number;
   database?: { engine: string; name: string; username: string; password: string };
   approvedModuleStarts?: string[];
+  recovery?: string;
 };
 
 // Data of the created project: the path and engines are needed to show the project

@@ -864,6 +864,47 @@ describe('CreateProjectDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('retries publishing the prepared project after its database was created', async () => {
+    const stagedPath = 'C:\\OSPanel\\home\\.osp-control-create-example\\project';
+    const recovery = '.osp-control-create-example';
+    mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
+    mocks.createProject
+      .mockRejectedValueOnce(
+        Object.assign(new Error('err.projectCreateRecovery'), {
+          params: {
+            recovery,
+            name: 'shop_db',
+            path: stagedPath,
+            cause: 'err.projectExists',
+            domain: createdProject.domain,
+          },
+        }),
+      )
+      .mockRejectedValueOnce(
+        Object.assign(new Error('err.projectExists'), { params: { domain: createdProject.domain } }),
+      )
+      .mockResolvedValueOnce(createdProject);
+    const { onCreated, onClose } = renderDialog();
+    const domain = await screen.findByLabelText('Domain name');
+    fireEvent.change(domain, { target: { value: createdProject.domain } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+
+    const retry = await screen.findByRole('button', { name: 'Retry publication' });
+    const recoveryNotice = screen.getByRole('alert');
+    expect(recoveryNotice).toHaveTextContent('Database shop_db was created');
+    expect(recoveryNotice).toHaveTextContent(stagedPath);
+    expect(domain).toBeDisabled();
+    fireEvent.click(retry);
+
+    await vi.waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith(createdProject));
+    expect(mocks.createProject).toHaveBeenNthCalledWith(2, { domain: createdProject.domain, recovery });
+    expect(mocks.createProject).toHaveBeenNthCalledWith(3, { domain: createdProject.domain, recovery });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it('shows the occupied domain in the form without notifications and lets the user retry', async () => {
     mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
     mocks.createProject

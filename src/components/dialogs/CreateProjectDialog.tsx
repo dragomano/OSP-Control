@@ -270,6 +270,7 @@ export function CreateProjectDialog({
   const [nodeEngine, setNodeEngine] = useState('auto');
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<{ message: string; field?: 'domain' } | null>(null);
+  const [recovery, setRecovery] = useState<{ id: string; message: string } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const windowRef = useRef<HTMLDivElement>(null);
   const domainRef = useRef<HTMLInputElement>(null);
@@ -554,7 +555,7 @@ export function CreateProjectDialog({
   };
 
   const create = async () => {
-    if (busy || refreshing || creationBlocked) return;
+    if (busy || (!recovery && (refreshing || creationBlocked))) return;
     if (!normalizedDomain) {
       setCreateError({ message: t('err.invalidDomain'), field: 'domain' });
       return;
@@ -579,31 +580,36 @@ export function CreateProjectDialog({
           : null;
       const created =
         imported ??
-        (await createProject({
-          language: lang,
-          domain: normalizedDomain,
-          httpEngine: httpEngine === 'auto' ? undefined : httpEngine,
-          phpEngine: !showPhpEngine || phpEngine === 'auto' ? undefined : phpEngine,
-          ...(hasDatabase
-            ? {
-                database: {
-                  engine: databaseEngine,
-                  name: databaseEngine === 'none' ? '' : dbName,
-                  username:
-                    databaseEngine === 'sqlite' || databaseEngine === 'none' ? '' : databaseUser.trim(),
-                  password: databaseEngine === 'sqlite' || databaseEngine === 'none' ? '' : databasePassword,
-                },
-              }
-            : {}),
-          nodeEngine: nodeEngine === 'auto' ? undefined : nodeEngine,
-          ...(example ? { example: example.id } : {}),
-          ...(!template.inheritEngines && !hasInstaller && statuses
-            ? { approvedModuleStarts: modulesToStart }
-            : {}),
-          ...(template.id === DEFAULT_TEMPLATE_ID
-            ? {}
-            : { template: template.id, ...(usesPort ? { backendPort: +backendPort } : {}) }),
-        }));
+        (await createProject(
+          recovery
+            ? { domain: normalizedDomain, recovery: recovery.id }
+            : {
+                language: lang,
+                domain: normalizedDomain,
+                httpEngine: httpEngine === 'auto' ? undefined : httpEngine,
+                phpEngine: !showPhpEngine || phpEngine === 'auto' ? undefined : phpEngine,
+                ...(hasDatabase
+                  ? {
+                      database: {
+                        engine: databaseEngine,
+                        name: databaseEngine === 'none' ? '' : dbName,
+                        username:
+                          databaseEngine === 'sqlite' || databaseEngine === 'none' ? '' : databaseUser.trim(),
+                        password:
+                          databaseEngine === 'sqlite' || databaseEngine === 'none' ? '' : databasePassword,
+                      },
+                    }
+                  : {}),
+                nodeEngine: nodeEngine === 'auto' ? undefined : nodeEngine,
+                ...(example ? { example: example.id } : {}),
+                ...(!template.inheritEngines && !hasInstaller && statuses
+                  ? { approvedModuleStarts: modulesToStart }
+                  : {}),
+                ...(template.id === DEFAULT_TEMPLATE_ID
+                  ? {}
+                  : { template: template.id, ...(usesPort ? { backendPort: +backendPort } : {}) }),
+              },
+        ));
 
       onCreated(created);
       if (!importing && (hasDatabase || nodeTools || template.exampleInstaller)) onConfigure?.(created);
@@ -620,14 +626,24 @@ export function CreateProjectDialog({
         setImportedProject(imported);
       else onClose();
     } catch (error) {
+      const message = errorText(t, error, 'projects.toastCreateFailed');
+      const recoveryId =
+        error instanceof Error && error.message === 'err.projectCreateRecovery'
+          ? (error as Error & { params?: Record<string, string> }).params?.recovery
+          : undefined;
+      if (recoveryId) {
+        setRecovery({ id: recoveryId, message });
+        return;
+      }
       const domainFailed =
+        !recovery &&
         error instanceof Error &&
         (error.message === 'err.projectExists' || error.message === 'err.invalidDomain');
       setCreateError({
-        message: errorText(t, error, 'projects.toastCreateFailed'),
+        message,
         field: domainFailed ? 'domain' : undefined,
       });
-      if (!importing && !template.inheritEngines) {
+      if (!recovery && !importing && !template.inheritEngines) {
         await getProjectModuleOptions()
           .then(setOptions)
           .catch(() => {});
@@ -701,7 +717,7 @@ export function CreateProjectDialog({
           </DialogBody>
         ) : options ? (
           <DialogBody className="modal-body create-project-body">
-            <fieldset className="create-project-fields" disabled={busy}>
+            <fieldset className="create-project-fields" disabled={busy || !!recovery}>
               <Field className="module-select">
                 <span>{t('projects.createDomain')}</span>
                 <Input
@@ -1119,6 +1135,7 @@ export function CreateProjectDialog({
         ) : (
           <EmptyState className="empty-note">{t('common.loading')}</EmptyState>
         )}
+        {recovery && <ErrorNotice className="create-project-error">{recovery.message}</ErrorNotice>}
         {createError && !createError.field && !importedProject && (
           <ErrorNotice className="create-project-error">{createError.message}</ErrorNotice>
         )}
@@ -1149,7 +1166,7 @@ export function CreateProjectDialog({
               variant="ghost"
               type="button"
               className="text-button"
-              disabled={busy}
+              disabled={busy || !!recovery}
               onClick={onManageTemplates}
             >
               {t('starter.manage')}
@@ -1186,15 +1203,19 @@ export function CreateProjectDialog({
                 variant="primary"
                 type="button"
                 className="primary-button"
-                disabled={busy || !normalizedDomain || refreshing || !options || creationBlocked}
+                disabled={
+                  busy || (!recovery && (!normalizedDomain || refreshing || !options || creationBlocked))
+                }
                 onClick={() => void create()}
               >
                 {t(
-                  !importing && startOnCreate
-                    ? busy
-                      ? 'projectModules.starting'
-                      : 'projectModules.startAndCreate'
-                    : 'projects.create',
+                  recovery
+                    ? 'projects.retryPublication'
+                    : !importing && startOnCreate
+                      ? busy
+                        ? 'projectModules.starting'
+                        : 'projectModules.startAndCreate'
+                      : 'projects.create',
                 )}
               </Button>
             )}
