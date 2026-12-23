@@ -638,6 +638,7 @@ fn validate(root: &Path, dir: &Path, old: &str, next: &str) -> Result<(), Comman
         return Err(invalid());
     }
     let mut added = BTreeSet::new();
+    let mut node_engines = None;
     for (domain, fields) in &after {
         if !before.contains_key(domain) {
             added.insert(domain.clone());
@@ -662,11 +663,16 @@ fn validate(root: &Path, dir: &Path, old: &str, next: &str) -> Result<(), Comman
                         return Err(invalid());
                     }
                 }
-                "http_engine" | "php_engine" | "node_engine" if !value.is_empty() && value != "auto" => {
+                "node_engine" if !value.is_empty() && value != "auto" => {
+                    let installed = node_engines.get_or_insert_with(|| crate::projects::node_options(root).1);
+                    if !installed.contains(value) {
+                        return Err(invalid());
+                    }
+                }
+                "http_engine" | "php_engine" if !value.is_empty() && value != "auto" => {
                     let category_matches = match key.as_str() {
                         "http_engine" => ["Apache", "Nginx", "Caddy"].contains(&value.as_str()),
                         "php_engine" => value.starts_with("PHP-"),
-                        "node_engine" => value.starts_with("Node-"),
                         _ => false,
                     };
                     if !category_matches
@@ -1329,6 +1335,35 @@ mod tests {
         );
         assert!(save(&f.0, "shop.test", &f.dir(), "caddy/shop.test.conf", None, "changed").is_err());
     }
+
+    #[test]
+    fn saves_node_engine_only_if_listed_in_the_nvm_inventory() {
+        let f = Fixture::new();
+        let nvm = f.0.join("addons/NVM");
+        fs::create_dir_all(nvm.join("v24.10.0")).unwrap();
+        fs::write(nvm.join("nvm.exe"), "").unwrap();
+        fs::write(nvm.join("v24.10.0/node.exe"), "").unwrap();
+        fs::create_dir(nvm.join("v25.0.0")).unwrap();
+        fs::create_dir(f.0.join("modules/Node-22.0.0")).unwrap();
+
+        let old = workspace(&f.0, "shop.test", &f.dir()).unwrap().content.unwrap();
+        let with_engine = |engine| {
+            old.replace("[shop.test]", &format!("[shop.test]\r\nnode_engine = {engine}"))
+        };
+        let options = crate::projects::scan_module_options(&f.0);
+        assert_eq!(options.node_engines, ["Node-24.10.0"]);
+        for unavailable in ["Node-22.0.0", "Node-25.0.0"] {
+            let next = with_engine(unavailable);
+            let error = save(&f.0, "shop.test", &f.dir(), "project.ini", Some(&old), &next).unwrap_err();
+            assert_eq!(error.code, "err.projectWorkspaceInvalid");
+        }
+
+        let next = with_engine(&options.node_engines[0]);
+        let result = save(&f.0, "shop.test", &f.dir(), "project.ini", Some(&old), &next).unwrap();
+        assert_eq!(fs::read_to_string(result.backup_path.unwrap()).unwrap(), old);
+        assert_eq!(workspace(&f.0, "shop.test", &f.dir()).unwrap().content.unwrap(), next);
+    }
+
     #[test]
     fn rejects_duplicate_domains_invalid_ports_and_cross_project_aliases() {
         let f = Fixture::new();
