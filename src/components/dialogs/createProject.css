@@ -139,6 +139,17 @@
   }
 }
 
+.create-project-git {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  margin-bottom: 0;
+}
+.create-project-git input {
+  accent-color: var(--accent);
+}
+
 .create-project-database {
   border-top: 1px solid var(--line);
   padding-top: 14px;

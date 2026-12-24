@@ -1013,6 +1013,7 @@ pub(crate) struct CreateProjectParams {
     database: Option<crate::project_database::Database>,
     approved_module_starts: Option<Vec<String>>,
     recovery: Option<String>,
+    init_git: Option<bool>,
 }
 
 // The path is returned so the frontend can show the created project right away:
@@ -1066,14 +1067,34 @@ fn resume_project_publication(root: &Path, domain: &str, recovery: &str) -> Resu
     Ok(entry.project)
 }
 
+// Runs before publication so a failure discards the staging tree and leaves no project.
+fn init_git_repository(path: &Path) -> Result<(), CommandError> {
+    let status = hidden_command("git")
+        .args(["init", "--quiet"])
+        .current_dir(external_path(path))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|_| CommandError::new("err.gitInitFailed"))?;
+    if !status.success() {
+        return Err(CommandError::new("err.gitInitFailed"));
+    }
+    Ok(())
+}
+
 fn publish_new_project(
     home: &Path,
     project: CreatedProject,
     directories: &[String],
     files: &[(String, String)],
     create_database: Option<(String, impl FnOnce() -> Result<(), CommandError>)>,
+    init_git: bool,
 ) -> Result<CreatedProject, CommandError> {
     let staging = crate::project_templates::stage(home, &project.domain, directories, files, |_| Ok(()))?;
+    if init_git {
+        init_git_repository(&staging.path().join("project"))?;
+    }
     let Some((name, create_database)) = create_database else {
         crate::project_templates::publish_staged(home, staging.path(), &project.domain)?;
         return Ok(project);
@@ -1324,7 +1345,14 @@ fn create_project_with_modules(
             template.settings.get("tls_enabled").map(String::as_str),
         ),
     );
-    publish_new_project(&home, project, &template.directories, &files, create_database)
+    publish_new_project(
+        &home,
+        project,
+        &template.directories,
+        &files,
+        create_database,
+        params.init_git.unwrap_or(false),
+    )
 }
 
 #[cfg(test)]
@@ -2577,6 +2605,7 @@ mod tests {
             &[],
             &[ini.clone(), ini.clone()],
             Some(("example_db".into(), || panic!("database creation before staging finished"))),
+            false,
         )
         .unwrap_err();
         assert_eq!(error.code, "err.ioFailed");
@@ -2593,10 +2622,40 @@ mod tests {
                 assert!(!target.exists());
                 Err(CommandError::new("err.projectDatabaseExists"))
             })),
+            false,
         )
         .unwrap_err();
         assert_eq!(error.code, "err.projectDatabaseExists");
         assert_eq!(fs::read_dir(&home).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn initializes_a_git_repository_only_when_requested() {
+        let git_available = hidden_command("git")
+            .arg("--version")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        if !git_available {
+            return;
+        }
+        let fixture = RenameFixture::empty();
+        let home = fixture.0.join("home");
+        let file = ("index.html".into(), "<p>example</p>".into());
+        let target = home.join("example.test");
+        let project = CreatedProject::from_settings("example.test".into(), &target, "", "", false);
+        let no_database = || None::<(String, fn() -> Result<(), CommandError>)>;
+        publish_new_project(&home, project, &[], &[file.clone()], no_database(), true).unwrap();
+        assert!(target.join(".git").is_dir());
+        assert_eq!(fs::read_to_string(target.join("index.html")).unwrap(), "<p>example</p>");
+
+        let other = home.join("other.test");
+        let project = CreatedProject::from_settings("other.test".into(), &other, "", "", false);
+        publish_new_project(&home, project, &[], &[file], no_database(), false).unwrap();
+        assert!(!other.join(".git").exists());
     }
 
     #[test]
@@ -2623,6 +2682,7 @@ mod tests {
                 fs::write(target.join("keep.txt"), "existing project")?;
                 Ok(())
             })),
+            false,
         )
         .unwrap_err();
         assert_eq!(error.code, "err.projectCreateRecovery");

@@ -231,6 +231,7 @@ export function CreateProjectDialog({
   const [globalEngines, setGlobalEngines] = useState<GlobalProjectEngines | null>(null);
   useProjectEngineUpdates(setOptions, setGlobalEngines);
   const [backendPort, setBackendPort] = useState('3000');
+  const [initGit, setInitGit] = useState(false);
   const [databaseEngine, setDatabaseEngine] = useState('none');
   const [databaseName, setDatabaseName] = useState<string | null>(null);
   const [databaseUser, setDatabaseUser] = useState('root');
@@ -602,6 +603,7 @@ export function CreateProjectDialog({
                   : {}),
                 nodeEngine: nodeEngine === 'auto' ? undefined : nodeEngine,
                 ...(example ? { example: example.id } : {}),
+                ...(initGit ? { initGit: true } : {}),
                 ...(!template.inheritEngines && !hasInstaller && statuses
                   ? { approvedModuleStarts: modulesToStart }
                   : {}),
@@ -1106,6 +1108,14 @@ export function CreateProjectDialog({
                       />
                     </Field>
                   )}
+                  <Field className="create-project-git">
+                    <Input
+                      type="checkbox"
+                      checked={initGit}
+                      onChange={(event) => setInitGit(event.target.checked)}
+                    />
+                    {t('projects.initGit')}
+                  </Field>
                   {missingModule && (!template.node || nodeEngines.length > 0 || !httpEngine) && (
                     <p className="modal-hint" role="alert">
                       {t('templates.missingModules')}

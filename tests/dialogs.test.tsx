@@ -214,6 +214,22 @@ describe('CreateProjectDialog', () => {
     );
   });
 
+  it('initializes a git repository when the checkbox is selected', async () => {
+    mocks.getProjectModuleOptions.mockResolvedValue(moduleOptions);
+    mocks.createProject.mockResolvedValue(createdProject);
+    renderDialog();
+    const domain = await screen.findByLabelText('Domain name');
+    const git = screen.getByRole('checkbox', { name: 'Initialize git repository' });
+    expect(git).not.toBeChecked();
+    fireEvent.click(git);
+    expect(git).toBeChecked();
+    fireEvent.change(domain, { target: { value: 'shop.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    await waitFor(() =>
+      expect(mocks.createProject).toHaveBeenCalledWith(expect.objectContaining({ initGit: true })),
+    );
+  });
+
   it.each([
     ['joom.test', 'joomla'],
     ['WP.test', 'wordpress'],
