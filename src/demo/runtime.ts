@@ -9,6 +9,7 @@ import projectTagColors from './projectTagColors.defaults.json';
 
 const demoProjectTags: Record<string, (keyof typeof projectTagColors)[]> = {
   'bitrix.test': ['Store', 'Client'],
+  'cakephp.test': ['Development'],
   'codeigniter.test': ['Development'],
   'empty.test': ['Sandbox'],
   'flarum.test': ['Forum', 'Development'],

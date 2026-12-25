@@ -183,8 +183,8 @@ fn starter_files(
         }
     }
     // Installers record their readiness in .osp/<starter id>.json.
-    if let Some(install) = &starter.manifest.install {
-        let entry = install.placeholder(&starter.manifest.application_dir().unwrap_or_default());
+    if starter.manifest.install.is_some() {
+        let entry = starter.manifest.install_placeholder().ok_or_else(crate::project_starters::invalid)?;
         let placeholder = files
             .iter()
             .find(|(path, _)| path == &entry)
@@ -381,6 +381,7 @@ mod tests {
                 "joomla",
                 "flarum",
                 "symfony",
+                "cakephp",
                 "yii3",
                 "codeigniter",
                 "hyde",
@@ -454,6 +455,31 @@ mod tests {
                         fs::read_to_string(created.join(".osp/hyde-readme.md"))
                             .unwrap()
                             .contains("application/")
+                    );
+                }
+                if id == "cakephp" {
+                    assert!(created.join("webroot/index.php").is_file());
+                    assert!(!created.join("public").exists());
+                    assert!(ini.contains("project_root      = {base_dir}\r\n"));
+                    assert!(ini.contains("web_root          = {base_dir}\\webroot\r\n"));
+                    assert_eq!(
+                        crate::starter_install::state(&created, "cakephp").as_deref(),
+                        Some("pending")
+                    );
+                    let placeholder = fs::read(created.join("webroot/index.php")).unwrap();
+                    assert!(crate::project_starter_locale::matches_placeholder(
+                        &created, "cakephp", &placeholder
+                    ));
+                    assert!(
+                        String::from_utf8(placeholder).unwrap().contains(&format!("lang=\"{language}\""))
+                    );
+                    for engine in ["nginx", "apache", "caddy"] {
+                        assert!(created.join(format!(".osp/{engine}/example.test.conf")).is_file());
+                    }
+                    assert!(
+                        fs::read_to_string(created.join(".osp/cakephp-readme.md"))
+                            .unwrap()
+                            .contains("webroot/")
                     );
                 }
 

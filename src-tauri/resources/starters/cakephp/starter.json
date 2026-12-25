@@ -1,0 +1,194 @@
+{
+  "schemaVersion": 1,
+  "id": "cakephp",
+  "domainAliases": ["cake"],
+  "order": 41,
+  "name": {
+    "en": "CakePHP 5",
+    "ar": "CakePHP 5",
+    "ru": "CakePHP 5",
+    "uk": "CakePHP 5",
+    "be": "CakePHP 5",
+    "es": "CakePHP 5"
+  },
+  "description": {
+    "en": "Official CakePHP 5 application skeleton installed with Composer. Requires PHP 8.2 or newer with mbstring, intl, pdo and simplexml.",
+    "ar": "الهيكل الرسمي لتطبيق CakePHP 5 والمثبّت باستخدام Composer. يتطلب PHP 8.2 أو أحدث مع الإضافات mbstring وintl وpdo وsimplexml.",
+    "ru": "Официальный каркас приложения CakePHP 5 с установкой через Composer. Требуется PHP 8.2 или новее с расширениями mbstring, intl, pdo и simplexml.",
+    "uk": "Офіційний каркас застосунку CakePHP 5 зі встановленням через Composer. Потрібен PHP 8.2 або новіший із розширеннями mbstring, intl, pdo та simplexml.",
+    "be": "Афіцыйны каркас праграмы CakePHP 5 з усталяваннем праз Composer. Патрабуецца PHP 8.2 або навейшы з пашырэннямі mbstring, intl, pdo і simplexml.",
+    "es": "Esqueleto oficial de aplicación CakePHP 5 instalado mediante Composer. Requiere PHP 8.2 o posterior con las extensiones mbstring, intl, pdo y simplexml."
+  },
+  "nextStep": {
+    "en": "Open the project overview and click Install CakePHP 5.",
+    "ar": "افتح نظرة المشروع العامة واضغط «تثبيت CakePHP 5».",
+    "ru": "Откройте обзор проекта и нажмите «Установить CakePHP 5».",
+    "uk": "Відкрийте огляд проєкту й натисніть «Встановити CakePHP 5».",
+    "be": "Адкрыйце агляд праекта і націсніце «Усталяваць CakePHP 5».",
+    "es": "Abre el resumen del proyecto y pulsa Instalar CakePHP 5."
+  },
+  "createdMessage": {
+    "en": "Scaffold for {domain} created. Install CakePHP 5 from the project overview.",
+    "ar": "أُنشئ الهيكل الأولي لـ {domain}. ثبّت CakePHP 5 من نظرة المشروع العامة.",
+    "ru": "Заготовка для {domain} создана. Установите CakePHP 5 из обзора проекта.",
+    "uk": "Заготовку для {domain} створено. Встановіть CakePHP 5 з огляду проєкту.",
+    "be": "Нарыхтоўка для {domain} створана. Усталюйце CakePHP 5 з агляду праекта.",
+    "es": "Se ha creado la plantilla para {domain}. Instala CakePHP 5 desde el resumen del proyecto."
+  },
+  "messages": {
+    "TITLE_HTML": {
+      "en": "CakePHP 5 project setup",
+      "ar": "إعداد مشروع CakePHP 5",
+      "ru": "Подготовка проекта CakePHP 5",
+      "uk": "Підготовка проєкту CakePHP 5",
+      "be": "Падрыхтоўка праекта CakePHP 5",
+      "es": "Preparación del proyecto CakePHP 5"
+    },
+    "INSTRUCTIONS_HTML": {
+      "en": "Open the project overview in OSP Control and click Install CakePHP 5.",
+      "ar": "افتح نظرة المشروع العامة في OSP Control واضغط «تثبيت CakePHP 5».",
+      "ru": "Откройте обзор проекта в OSP Control и нажмите «Установить CakePHP 5».",
+      "uk": "Відкрийте огляд проєкту в OSP Control і натисніть «Встановити CakePHP 5».",
+      "be": "Адкрыйце агляд праекта ў OSP Control і націсніце «Усталяваць CakePHP 5».",
+      "es": "Abre el resumen del proyecto en OSP Control y pulsa Instalar CakePHP 5."
+    },
+    "INSTALL_BUTTON": {
+      "en": "Install CakePHP 5",
+      "ar": "تثبيت CakePHP 5",
+      "ru": "Установить CakePHP 5",
+      "uk": "Встановити CakePHP 5",
+      "be": "Усталяваць CakePHP 5",
+      "es": "Instalar CakePHP 5"
+    }
+  },
+  "httpPreference": "any",
+  "php": true,
+  "node": false,
+  "readmePath": ".osp/cakephp-readme.md",
+  "database": {
+    "enabled": true,
+    "engines": ["sqlite", "mysql", "mariadb", "postgresql"],
+    "defaultEngine": "sqlite",
+    "sqliteHint": {
+      "en": "The file tmp/{name}.sqlite will be created and used by CakePHP. No database server is required.",
+      "ar": "سيُنشأ الملف tmp/{name}.sqlite ويستخدمه CakePHP. لا يلزم خادم قاعدة بيانات.",
+      "ru": "Файл tmp/{name}.sqlite будет создан и использован CakePHP. Отдельный сервер БД не нужен.",
+      "uk": "Файл tmp/{name}.sqlite буде створено й використано CakePHP. Окремий сервер БД не потрібен.",
+      "be": "Файл tmp/{name}.sqlite будзе створаны і выкарастаны CakePHP. Асобны сервер БД не патрэбны.",
+      "es": "El archivo tmp/{name}.sqlite se creará y usará CakePHP. No se necesita un servidor de base de datos."
+    }
+  },
+  "projectRoot": "{base_dir}",
+  "webRoot": "{base_dir}\\webroot",
+  "settings": {
+    "backend_enabled": "off"
+  },
+  "directories": ["webroot"],
+  "applicationFiles": ["config/app_local.php"],
+  "install": {
+    "title": {
+      "en": "CakePHP 5 installation",
+      "ar": "تثبيت CakePHP 5",
+      "ru": "Установка CakePHP 5",
+      "uk": "Встановлення CakePHP 5",
+      "be": "Усталяванне CakePHP 5",
+      "es": "Instalación de CakePHP 5"
+    },
+    "pending": {
+      "en": "The scaffold is ready to install CakePHP 5.",
+      "ar": "الهيكل الأولي جاهز لتثبيت CakePHP 5.",
+      "ru": "Заготовка готова к установке CakePHP 5.",
+      "uk": "Заготовка готова до встановлення CakePHP 5.",
+      "be": "Нарыхтоўка гатовая да ўсталявання CakePHP 5.",
+      "es": "La plantilla está lista para instalar CakePHP 5."
+    },
+    "button": {
+      "en": "Install CakePHP 5",
+      "ar": "تثبيت CakePHP 5",
+      "ru": "Установить CakePHP 5",
+      "uk": "Встановити CakePHP 5",
+      "be": "Усталяваць CakePHP 5",
+      "es": "Instalar CakePHP 5"
+    },
+    "hint": {
+      "en": "Composer installs cakephp/app:~5.4 with the selected PHP 8.2 or newer module and runs the skeleton's setup scripts. They create config/app_local.php, the tmp and logs directories and a security salt. OSP Control prepares the selected database and writes the connection to config/app_local.php; if you choose 'later', the file keeps its defaults. Installation uses a temporary directory and preserves .osp.",
+      "ar": "يثبّت Composer الحزمة cakephp/app:~5.4 باستخدام وحدة PHP 8.2 أو أحدث المحدّدة ويشغّل سكربتات إعداد الهيكل. تنشئ هذه السكربتات الملف config/app_local.php والمجلدين tmp وlogs وقيمة أمان للتجزئة. يجهّز OSP Control قاعدة البيانات المحددة ويكتب الاتصال في config/app_local.php؛ إذا اخترت «لاحقًا»، يحتفظ الملف بقيمه الافتراضية. يستخدم التثبيت مجلدًا مؤقتًا ويحافظ على .osp.",
+      "ru": "Composer установит cakephp/app:~5.4 выбранным модулем PHP 8.2 или новее и запустит скрипты настройки каркаса. Они создадут config/app_local.php, каталоги tmp и logs и соль безопасности. OSP Control подготовит выбранную базу данных и запишет подключение в config/app_local.php; если выбрать «Позже», файл останется с настройками по умолчанию. Установка выполняется во временном каталоге с сохранением .osp.",
+      "uk": "Composer встановить cakephp/app:~5.4 вибраним модулем PHP 8.2 або новішим і запустить скрипти налаштування каркаса. Вони створять config/app_local.php, каталоги tmp і logs і сіль безпеки. OSP Control підготує вибрану базу даних і запише підключення в config/app_local.php; якщо вибрати «Пізніше», файл залишиться з типовими налаштуваннями. Встановлення виконується в тимчасовому каталозі зі збереженням .osp.",
+      "be": "Composer усталюе cakephp/app:~5.4 выбраным модулем PHP 8.2 або навейшым і запусціць скрыпты наладжвання каркаса. Яны створаць config/app_local.php, каталогі tmp і logs і соль бяспекі. OSP Control падрыхтуе выбраную базу даных і запіша падключэнне ў config/app_local.php; калі выбраць «Пазней», файл застанецца з наладамі па змаўчанні. Усталяванне выконваецца ў часовым каталогу са захаваннем .osp.",
+      "es": "Composer instala cakephp/app:~5.4 con el módulo PHP 8.2 o posterior seleccionado y ejecuta los scripts de configuración del esqueleto. Crean config/app_local.php, los directorios tmp y logs y una sal de seguridad. OSP Control prepara la base de datos seleccionada y escribe la conexión en config/app_local.php; si eliges «Más tarde», el archivo conserva sus valores predeterminados. La instalación usa un directorio temporal y conserva .osp."
+    },
+    "unsaved": {
+      "en": "Save or discard your project changes before installing CakePHP 5.",
+      "ar": "احفظ تغييرات المشروع أو تجاهلها قبل تثبيت CakePHP 5.",
+      "ru": "Перед установкой CakePHP 5 сохраните или отмените изменения проекта.",
+      "uk": "Перед встановленням CakePHP 5 збережіть або скасуйте зміни проєкту.",
+      "be": "Перад усталяваннем CakePHP 5 захавайце або адмяніце змены праекта.",
+      "es": "Guarda o descarta los cambios del proyecto antes de instalar CakePHP 5."
+    },
+    "done": {
+      "en": "CakePHP 5 is installed. Open the project site.",
+      "ar": "ثُبّت CakePHP 5. افتح موقع المشروع.",
+      "ru": "CakePHP 5 установлен. Откройте сайт проекта.",
+      "uk": "CakePHP 5 встановлено. Відкрийте сайт проєкту.",
+      "be": "CakePHP 5 усталяваны. Адкрыйце сайт праекта.",
+      "es": "CakePHP 5 está instalado. Abre el sitio del proyecto."
+    },
+    "backup": {
+      "en": "Project backup before installation: {path}",
+      "ar": "النسخة الاحتياطية للمشروع قبل التثبيت: {path}",
+      "ru": "Резервная копия проекта до установки: {path}",
+      "uk": "Резервна копія проєкту до встановлення: {path}",
+      "be": "Рэзервовая копія праекта да ўсталявання: {path}",
+      "es": "Copia de seguridad del proyecto antes de la instalación: {path}"
+    },
+    "phases": {
+      "preparing": {
+        "en": "Checking the scaffold and PHP environment…",
+        "ar": "جارٍ التحقق من الهيكل الأولي وبيئة PHP…",
+        "ru": "Проверка заготовки и окружения PHP…",
+        "uk": "Перевірка заготовки та середовища PHP…",
+        "be": "Праверка загатоўкі і асяроддзя PHP…",
+        "es": "Comprobando la estructura y el entorno PHP…"
+      },
+      "installing": {
+        "en": "Installing CakePHP 5 with Composer…",
+        "ar": "جارٍ تثبيت CakePHP 5 باستخدام Composer…",
+        "ru": "Установка CakePHP 5 через Composer…",
+        "uk": "Встановлення CakePHP 5 через Composer…",
+        "be": "Усталяванне CakePHP 5 праз Composer…",
+        "es": "Instalando CakePHP 5 con Composer…"
+      },
+      "publishing": {
+        "en": "Checking files and transferring CakePHP 5 to the project root…",
+        "ar": "جارٍ فحص الملفات ونقل CakePHP 5 إلى جذر المشروع…",
+        "ru": "Проверка файлов и перенос CakePHP 5 в корень проекта…",
+        "uk": "Перевірка файлів і перенесення CakePHP 5 до кореня проєкту…",
+        "be": "Праверка файлаў і перанос CakePHP 5 у корань праекта…",
+        "es": "Comprobando archivos y transfiriendo CakePHP 5 a la raíz del proyecto…"
+      }
+    },
+    "createProject": "cakephp/app:~5.4",
+    "phpMinVersion": "8.2",
+    "scripts": true,
+    "payload": {
+      "files": [
+        "webroot/index.php",
+        "webroot/.htaccess",
+        "config/app.php",
+        "config/app_local.php",
+        "config/app_local.example.php",
+        "src/Application.php",
+        "bin/cake",
+        "vendor/autoload.php"
+      ]
+    },
+    "sqliteDir": "tmp",
+    "configPatches": [
+      {
+        "template": "app-local.patch.json",
+        "to": "config/app_local.php"
+      }
+    ]
+  }
+}

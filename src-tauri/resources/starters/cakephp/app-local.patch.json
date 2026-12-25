@@ -1,0 +1,3 @@
+{
+  "'url' => env('DATABASE_URL', null),": "'url' => {dbDriver} === 'sqlite' ? {dbUrl} : ({dbDriver} === 'postgresql' ? 'postgres' : 'mysql') . '://' . rawurlencode({dbUsername}) . ':' . rawurlencode({dbPassword}) . '@' . {dbHostPort} . '/' . rawurlencode({dbName}),"
+}

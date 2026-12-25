@@ -349,15 +349,6 @@ fn php_module_version(version: &str) -> Option<(u8, u8)> {
 }
 
 impl InstallConfig {
-    // The web directory relative to the project root: a nested application keeps its own web folder.
-    pub(crate) fn web_path(&self, application_dir: &str) -> String {
-        if application_dir.is_empty() {
-            self.web_dir().to_string()
-        } else {
-            format!("{application_dir}/{}", self.web_dir())
-        }
-    }
-
     fn supported_php_versions(&self) -> impl Iterator<Item = &str> {
         self.php_versions
             .iter()
@@ -389,13 +380,9 @@ impl InstallConfig {
         Err(CommandError::new("err.projectTemplateModule").with("module", modules))
     }
 
-    pub(crate) fn web_dir(&self) -> &str {
-        self.node_scaffold.as_ref().map_or("public", |scaffold| &scaffold.output_dir)
-    }
-
-    pub(crate) fn placeholder(&self, application_dir: &str) -> String {
+    pub(crate) fn placeholder(&self, web_dir: &str) -> String {
         let index = if self.node_scaffold.is_some() { "index.html" } else { "index.php" };
-        format!("{}/{index}", self.web_path(application_dir))
+        format!("{web_dir}/{index}")
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -508,6 +495,29 @@ impl Manifest {
         }
         let directory = self.project_root.strip_prefix("{base_dir}\\")?.replace('\\', "/");
         relative(&directory).then_some(directory)
+    }
+
+    // Public web path relative to the project root, derived from web_root.
+    pub(crate) fn install_web_path(&self) -> Option<String> {
+        let application = self.application_dir()?;
+        let web = self.web_root.as_deref()?.strip_prefix("{base_dir}\\")?.replace('\\', "/");
+        let inside = if application.is_empty() {
+            web.as_str()
+        } else {
+            web.strip_prefix(&format!("{application}/"))?
+        };
+        let lower = web.to_ascii_lowercase();
+        (relative(&web)
+            && relative(inside)
+            && lower != ".osp"
+            && !lower.starts_with(".osp/"))
+        .then_some(web)
+    }
+
+    pub(crate) fn install_placeholder(&self) -> Option<String> {
+        let install = self.install.as_ref()?;
+        let web = self.install_web_path()?;
+        Some(install.placeholder(&web))
     }
 
     pub(crate) fn project_environment(&self, database_engine: Option<&str>, port: u16) -> Option<String> {
@@ -635,6 +645,32 @@ fn composer_project_version(version: &str) -> bool {
         && version.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
 }
 
+fn composer_constraint(constraint: &str) -> bool {
+    constraint.len() <= 64
+        && constraint
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'~' | b'^'))
+        && constraint
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'*' | b'~' | b'^'))
+}
+
+fn composer_create_project(value: &str) -> bool {
+    // Plain create-project values keep the previous character whitelist for existing custom starters,
+    // but an option-like leading dash is not a package name.
+    value.len() <= 128
+        && match value.split_once(':') {
+            Some((package, constraint)) => composer_package(package) && composer_constraint(constraint),
+            None => {
+                !value.starts_with('-')
+                    && value
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'/' | b'_' | b'-'))
+            }
+        }
+}
+
 fn text_valid(text: &Text) -> bool {
     match text {
         Text::Plain(s) => s.len() <= 16000,
@@ -679,12 +715,8 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                     && install.node_scaffold.is_none()
                     && install.supported_php_versions().next().is_none()
             })
-            && install.create_project.len() <= 128
+            && (install.create_project.is_empty() || composer_create_project(&install.create_project))
             && install.node_build_script.as_deref().is_none_or(valid_id)
-            && install
-                .create_project
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'/' | b'_' | b'-'))
             && install.project_variants.as_ref().is_none_or(|variants| {
                 let mut selections = BTreeSet::new();
                 has_composer
@@ -926,9 +958,7 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
     });
     let group_b = m.install.as_ref().is_some_and(|install| {
         let application = m.application_dir();
-        let expected_web = application
-            .as_deref()
-            .map(|directory| format!("{{base_dir}}\\{}", install.web_path(directory).replace('/', "\\")));
+        let web_path = m.install_web_path();
         (install.node_scaffold.is_none() && (!m.php || m.node))
             || application.is_none()
             || application.as_deref().is_some_and(|directory| {
@@ -939,7 +969,11 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                 !directory.is_empty()
                     && !m.directories.iter().any(|item| item == directory.split('/').next().unwrap())
             })
-            || m.web_root.as_deref() != expected_web.as_deref()
+            || web_path.is_none()
+            || install
+                .node_scaffold
+                .as_ref()
+                .is_some_and(|scaffold| web_path.as_deref() != Some(scaffold.output_dir.as_str()))
     }) || !m.database.valid();
     let group_c = invalid_node_tools || m.install.as_ref().is_some_and(|install| !install_valid(install));
     let group_d = m.directories.len() > MAX_FILES
@@ -1034,12 +1068,9 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                         .keys()
                         .any(|path| path.starts_with(&format!("examples/{}/files/", example.id)))
                 || index > 0
-                    && m.install.as_ref().is_some_and(|install| {
-                        !doc.assets.contains_key(&format!(
-                            "examples/{}/files/{}",
-                            example.id,
-                            install.placeholder(&m.application_dir().unwrap_or_default())
-                        ))
+                    && m.install.is_some()
+                    && m.install_placeholder().is_none_or(|path| {
+                        !doc.assets.contains_key(&format!("examples/{}/files/{path}", example.id))
                     })
         })
     {
@@ -1067,14 +1098,9 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
             }
         }
     }
-    if m.install
-        .as_ref()
-        .is_some_and(|install| {
-            !doc.assets.contains_key(&format!(
-                "files/{}",
-                install.placeholder(&m.application_dir().unwrap_or_default())
-            ))
-        })
+    if m.install.is_some()
+        && m.install_placeholder()
+            .is_none_or(|path| !doc.assets.contains_key(&format!("files/{path}")))
     {
         return Err(invalid());
     }
@@ -1370,6 +1396,50 @@ mod tests {
                 assert!(manifest["install"].get("log").is_none(), "{}", doc.manifest.id);
             }
         }
+    }
+
+    #[test]
+    fn composer_create_project_accepts_safe_version_constraints_and_derives_webroot() {
+        let mut doc = load("cakephp").unwrap();
+        let install = doc.manifest.install.as_ref().unwrap();
+        assert_eq!(install.create_project, "cakephp/app:~5.4");
+        assert!(install.scripts);
+        assert!(install.supports_php("PHP-8.2") && install.supports_php("PHP-8.5"));
+        assert!(!install.supports_php("PHP-8.1"));
+        assert_eq!(doc.manifest.install_web_path().as_deref(), Some("webroot"));
+        assert_eq!(doc.manifest.install_placeholder().as_deref(), Some("webroot/index.php"));
+        validate(&doc).unwrap();
+
+        for valid in ["vendor/package", "vendor/package:~5.4", "vendor/package:^5.4", "vendor/package:5.4.*"]
+        {
+            doc.manifest.install.as_mut().unwrap().create_project = valid.into();
+            validate(&doc).unwrap();
+        }
+        for invalid in [
+            "vendor/package:",
+            "vendor/package:~5.4; echo",
+            "vendor/package:5.4 || 5.5",
+            "--no-scripts",
+            "vendor/package:>5.4",
+        ] {
+            doc.manifest.install.as_mut().unwrap().create_project = invalid.into();
+            assert!(validate(&doc).is_err(), "{invalid:?}");
+        }
+
+        let mut doc = load("cakephp").unwrap();
+        doc.manifest.web_root = Some("{base_dir}\\.osp".into());
+        assert!(validate(&doc).is_err());
+        let mut doc = load("hyde").unwrap();
+        assert_eq!(doc.manifest.install_web_path().as_deref(), Some("application/public"));
+        assert_eq!(
+            doc.manifest.install_placeholder().as_deref(),
+            Some("application/public/index.php")
+        );
+        doc.manifest.web_root = Some("{base_dir}\\public".into());
+        assert!(validate(&doc).is_err());
+        let mut doc = load("vite").unwrap();
+        doc.manifest.web_root = Some("{base_dir}\\public".into());
+        assert!(validate(&doc).is_err());
     }
 
     #[test]

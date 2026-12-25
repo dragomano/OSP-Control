@@ -117,8 +117,8 @@ fn prepared(
     }
     let files = composer_installer::snapshot(&dir)?;
     let application_dir = doc.manifest.application_dir().ok_or_else(project_starters::invalid)?;
-    let web_dir = install.web_path(&application_dir);
-    let placeholder_path = install.placeholder(&application_dir);
+    let web_dir = doc.manifest.install_web_path().ok_or_else(project_starters::invalid)?;
+    let placeholder_path = install.placeholder(&web_dir);
     let mut allowed: Vec<String> = doc.manifest.directories.clone();
     allowed.push(".osp".into());
     if let Some(readme) = doc.manifest.readme_path.as_deref().filter(|path| !path.contains('/')) {
@@ -1729,6 +1729,78 @@ mod tests {
             fs::read_to_string(f.project.join("public/.htaccess")).unwrap(),
             "RewriteRule ^ index.php [L]\n"
         );
+    }
+
+    #[test]
+    fn installs_cakephp_into_webroot_with_the_installed_skeleton_layout() {
+        let id = "cakephp";
+        let f = Fixture::new(id, "en");
+        let doc = project_starters::load(id).unwrap();
+        let channel = Channel::<Progress>::new(|_| Ok(()));
+        composer_installer::install_application(
+            id,
+            &CODES,
+            &f.root,
+            "site.test",
+            f.project.to_str().unwrap(),
+            |root, domain, base_dir| prepared(root, domain, base_dir, &doc),
+            |stage| payload(stage, &doc),
+            |stage, php| {
+                assert_eq!(php, "PHP-8.3");
+                let app = stage.join("application");
+                for path in &install_of(&doc).unwrap().payload.files {
+                    let path = app.join(path);
+                    fs::create_dir_all(path.parent().unwrap())?;
+                    fs::write(path, "synthetic application")?;
+                }
+                fs::create_dir_all(app.join("tmp/cache"))?;
+                fs::write(app.join("config/app_local.php"), "<?php // synthetic local config\n")?;
+                Ok(())
+            },
+            || {},
+            |application, php, project| {
+                setup(&f.root, project, "site.test", application, php, &doc, &channel).map(|()| false)
+            },
+            |_, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(state(&f.project, id).as_deref(), Some("installed"));
+        assert!(f.project.join("webroot/index.php").is_file());
+        assert!(f.project.join("config/app_local.php").is_file());
+        assert!(f.project.join(".osp/project.ini").is_file());
+        assert!(!f.project.join("public").exists());
+    }
+
+    #[test]
+    fn cakephp_database_patch_builds_the_connection_dsn() {
+        let f = Fixture::new("cakephp", "en");
+        let doc = project_starters::load("cakephp").unwrap();
+        let install = install_of(&doc).unwrap();
+        let application = f.root.join("staged-application");
+        fs::create_dir_all(application.join("config")).unwrap();
+        fs::write(
+            application.join("config/app_local.php"),
+            "<?php\n'url' => env('DATABASE_URL', null),\n",
+        )
+        .unwrap();
+        let db = serde_json::from_str(
+            r#"{"engine":"PostgreSQL-17","name":"cake_db","username":"cake_user","password":"p@ss"}"#,
+        )
+        .unwrap();
+        let connection = crate::project_database::Connection {
+            db,
+            host: "127.0.0.1".into(),
+            port: 5432,
+        };
+        let values = connection_values(&connection, &application, &f.project, install).unwrap();
+        configure_files(&application, &doc, install, &connection, &values).unwrap();
+        let text = fs::read_to_string(application.join("config/app_local.php")).unwrap();
+        assert!(text.contains("'url' => 'postgresql' === 'sqlite'"));
+        assert!(text.contains("'postgres' : 'mysql'"));
+        assert!(text.contains("rawurlencode('cake_user')"));
+        assert!(text.contains("rawurlencode('p@ss')"));
+        assert!(text.contains("'127.0.0.1:5432'"));
+        assert!(text.contains("rawurlencode('cake_db')"));
     }
 
     #[test]

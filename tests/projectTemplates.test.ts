@@ -35,6 +35,12 @@ describe('project template catalog', () => {
       'PHP-8.10',
       'PHP-9.0',
     ]);
+    expect(compatibleStarterPhpEngines(projectTemplate('cakephp'), installed)).toEqual([
+      'PHP-8.2',
+      'PHP-8.3',
+      'PHP-8.10',
+      'PHP-9.0',
+    ]);
   });
 
   it('groups the starter packages and keeps scaffold paths safe and unique', () => {
@@ -53,6 +59,7 @@ describe('project template catalog', () => {
       'joomla',
       'smf',
       'symfony',
+      'cakephp',
       'yii3',
       'codeigniter',
       'hyde',
@@ -94,6 +101,7 @@ describe('project template catalog', () => {
       'flarum',
       'yii3',
       'codeigniter',
+      'cakephp',
       'hyde',
       'vitepress',
     ].map((kind) => [kind, 'docs'] as const),
@@ -152,8 +160,8 @@ describe('project template catalog', () => {
     }
   });
 
-  it('ships Symfony, Yii 3, CodeIgniter 4, HydePHP and Bitrix starters with all three web server configurations', () => {
-    for (const id of ['symfony', 'yii3', 'codeigniter', 'hyde', 'bitrix']) {
+  it('ships Symfony, CakePHP 5, Yii 3, CodeIgniter 4, HydePHP and Bitrix starters with all three web server configurations', () => {
+    for (const id of ['symfony', 'cakephp', 'yii3', 'codeigniter', 'hyde', 'bitrix']) {
       const files = readFileSync(`src-tauri/resources/starters/${id}/starter.json`, 'utf8');
       const manifest = JSON.parse(files) as { php: boolean; httpPreference: string };
       expect(manifest.php).toBe(true);
@@ -180,5 +188,44 @@ describe('project template catalog', () => {
       'application/config/hyde.php',
     ]);
     expect(template.starter?.assets['files/.osp/hyde-readme.md']).toContain('application/');
+  });
+
+  it('installs CakePHP 5 into webroot/ with its version constraint and setup scripts', () => {
+    const template = projectTemplate('cakephp');
+    const install = template.starter?.manifest.install;
+    expect(template.projectRoot).toBe('{base_dir}');
+    expect(template.webRoot).toBe('{base_dir}\\webroot');
+    expect(template.directories).toContain('webroot');
+    expect(template.database).toEqual(
+      expect.objectContaining({
+        enabled: true,
+        engines: ['sqlite', 'mysql', 'mariadb', 'postgresql'],
+        defaultEngine: 'sqlite',
+      }),
+    );
+    expect(install?.createProject).toBe('cakephp/app:~5.4');
+    expect(install?.phpMinVersion).toBe('8.2');
+    expect(install?.scripts).toBe(true);
+    expect(install?.sqliteDir).toBe('tmp');
+    expect(install?.configPatches).toEqual([
+      { template: 'app-local.patch.json', to: 'config/app_local.php' },
+    ]);
+    expect(template.starter?.assets['app-local.patch.json']).toContain('{dbDriver}');
+    expect(install?.payload.files).toEqual(
+      expect.arrayContaining([
+        'webroot/index.php',
+        'webroot/.htaccess',
+        'config/app_local.php',
+        'vendor/autoload.php',
+      ]),
+    );
+    expect(install?.payload.files).not.toContain('public/index.php');
+    const files = starterFilePaths(template, 'en');
+    expect(files).toEqual(
+      expect.arrayContaining(['webroot/index.php', '.osp/cakephp.json', '.osp/cakephp-readme.md']),
+    );
+    expect(files).not.toContain('public/index.php');
+    expect(template.starter?.manifest.applicationFiles).toEqual(['config/app_local.php']);
+    expect(template.starter?.assets['files/.osp/cakephp-readme.md']).toContain('webroot/');
   });
 });

@@ -235,6 +235,31 @@ describe('ProjectStartersWorkspace', () => {
     });
   });
 
+  it('edits the CakePHP Composer version constraint and setup scripts on a synthetic starter', async () => {
+    const doc = structuredClone(DEFAULT_STARTERS.find((item) => item.manifest.id === 'cakephp'));
+    if (!doc?.manifest.install) throw new Error('Missing CakePHP fixture');
+    doc.manifest.id = 'example-cakephp';
+    doc.manifest.name = 'Example CakePHP application';
+    mocks.listProjectStarters.mockResolvedValue([{ id: doc.manifest.id, document: doc, error: null }]);
+
+    renderWorkspace();
+    fireEvent.click(await screen.findByRole('button', { name: /Example CakePHP application/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Install' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Engine' }));
+    const source = screen.getByLabelText('Composer package (create-project)');
+    expect(source).toHaveValue('cakephp/app:~5.4');
+    expect(screen.getByRole('switch', { name: 'Run package scripts' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    fireEvent.change(source, { target: { value: 'example/framework:~5.4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.saveProjectStarter).toHaveBeenCalled());
+    const { install } = mocks.saveProjectStarter.mock.calls[0][0].manifest;
+    expect(install.createProject).toBe('example/framework:~5.4');
+    expect(install.scripts).toBe(true);
+  });
+
   it('edits archive checks, checksums and a database setup on a starter with a synthetic ID', async () => {
     const doc = structuredClone(DEFAULT_STARTERS.find((item) => item.manifest.id === 'flarum'));
     if (!doc) throw new Error('Missing archive setup fixture');
