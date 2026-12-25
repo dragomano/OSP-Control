@@ -447,6 +447,22 @@ describe('errorText', () => {
     expect(errorText(translate, error, 'fallback')).toBe('Update failed: Operation failed');
   });
 
+  it('shows both move paths and the retained files when publication fails after database setup', () => {
+    const translate = makeTranslator(embeddedDict('en'), {});
+    const params = {
+      cause: 'err.installFolderMoveDenied',
+      path: 'X:/TestPanel/home/example.test',
+      destination: 'X:/TestPanel/backups/starters/example.test',
+      staging: 'X:/TestPanel/temp/install',
+      detail: 'Access is denied (os error 5)',
+    };
+    const error = Object.assign(new Error('err.installPublishWithDatabaseCause'), { params });
+    const message = errorText(translate, error, 'err.installFailed');
+    expect(message).toContain(`The prepared files were retained at ${params.staging}.`);
+    expect(message).toContain(`Access was denied while moving ${params.path} to ${params.destination}`);
+    expect(message).toContain(params.detail);
+  });
+
   it('translates an err.* code and substitutes params', () => {
     const err = Object.assign(new Error('err.pathInvalid'), { params: { path: 'C:\\x' } });
     expect(errorText(t, err, 'fallback.key')).toBe('Неверный путь: C:\\x');

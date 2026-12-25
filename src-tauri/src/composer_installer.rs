@@ -425,12 +425,12 @@ pub(crate) fn publish_project(
             .with("path", external_path(backup).to_string_lossy())
             .with("staging", external_path(stage).to_string_lossy())
     };
-    move_dir(dir, backup)?;
+    move_dir(dir, backup).map_err(|error| swap_error(error, dir, backup))?;
     if let Err(publish_error) = move_dir(application, dir) {
         if move_dir(backup, dir).is_err() {
             return Err(recovery());
         }
-        return Err(publish_error.into());
+        return Err(swap_error(publish_error, application, dir));
     }
     if let Err(error) = finish() {
         if move_dir(dir, application).is_err() || move_dir(backup, dir).is_err() {
@@ -439,6 +439,24 @@ pub(crate) fn publish_project(
         return Err(error);
     }
     Ok(())
+}
+
+fn swap_error(error: std::io::Error, from: &Path, to: &Path) -> CommandError {
+    use std::io::ErrorKind;
+
+    // Windows can report access denied for a lock or for permissions on either side of the move.
+    if error.kind() == ErrorKind::PermissionDenied {
+        return CommandError::new("err.installFolderMoveDenied")
+            .with("path", external_path(from).to_string_lossy())
+            .with("destination", external_path(to).to_string_lossy())
+            .with("detail", error.to_string());
+    }
+    if error.kind() == ErrorKind::ResourceBusy || (cfg!(windows) && error.raw_os_error() == Some(32)) {
+        return CommandError::new("err.installFolderBusy")
+            .with("path", external_path(from).to_string_lossy())
+            .with("detail", error.to_string());
+    }
+    error.into()
 }
 
 // The whole one-click installation: prepare, run the installer in isolation, verify the
@@ -519,9 +537,18 @@ pub(crate) fn install_application(
         }
         Ok(Installed { backup_path: external_path(&backup).to_string_lossy().into_owned() })
     })();
-    if server_configured && result.is_err() && !retain {
-        return Err(CommandError::new("err.installPublishWithDatabase")
-            .with("staging", external_path(&stage).to_string_lossy()));
+    if server_configured && !retain && let Err(error) = result {
+        let staging = external_path(&stage);
+        if matches!(error.code.as_str(), "err.installFolderBusy" | "err.installFolderMoveDenied") {
+            let mut report = CommandError::new("err.installPublishWithDatabaseCause")
+                .with("staging", staging.to_string_lossy())
+                .with("cause", error.code);
+            report.params.extend(error.params);
+            return Err(report);
+        }
+        return Err(
+            CommandError::new("err.installPublishWithDatabase").with("staging", staging.to_string_lossy())
+        );
     }
     if !retain
         && stage.parent() == Some(temp.as_path())
@@ -574,7 +601,11 @@ mod tests {
                 |from, to| {
                     count += 1;
                     if count == 2 || (restore_fails && count == 3) {
-                        Err(std::io::ErrorKind::PermissionDenied.into())
+                        Err(if cfg!(windows) {
+                            std::io::Error::from_raw_os_error(5)
+                        } else {
+                            std::io::ErrorKind::PermissionDenied.into()
+                        })
                     } else {
                         fs::rename(from, to)
                     }
@@ -588,6 +619,10 @@ mod tests {
                 assert!(backup.join("original.txt").is_file());
                 assert!(!dir.exists());
             } else {
+                assert_eq!(error.code, "err.installFolderMoveDenied");
+                assert_eq!(error.params["path"], external_path(&app).to_string_lossy());
+                assert_eq!(error.params["destination"], external_path(&dir).to_string_lossy());
+                assert!(!error.params["detail"].is_empty());
                 assert_eq!(fs::read_to_string(dir.join("original.txt")).unwrap(), "original");
                 assert!(!backup.exists());
             }
@@ -626,6 +661,104 @@ mod tests {
         assert!(!dir.join("partial.txt").exists());
         assert!(application.join("partial.txt").is_file());
         assert!(!backup.exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn busy_folder_swaps_name_the_folder_and_other_failures_stay_io_errors() {
+        let root = fixture("publish-busy");
+        // Each failure is built on demand: io::Error cannot be cloned, and the injected
+        // move_dir closure has to stay callable more than once.
+        let mut busy: Vec<fn() -> std::io::Error> =
+            vec![|| -> std::io::Error { std::io::ErrorKind::ResourceBusy.into() }];
+        if cfg!(windows) {
+            busy.push(|| std::io::Error::from_raw_os_error(32));
+        }
+        let expected = external_path(&root.join("project")).to_string_lossy().into_owned();
+        for make in busy {
+            let dir = root.join("project");
+            fs::create_dir(&dir).unwrap();
+            let error = publish_project(
+                &dir,
+                &root.join("application"),
+                &root.join("backup"),
+                &root,
+                &CODES,
+                |_, _| Err(make()),
+                || panic!("publication did not complete"),
+            )
+            .unwrap_err();
+            assert_eq!(error.code, "err.installFolderBusy");
+            assert_eq!(error.params.get("path"), Some(&expected));
+            assert!(dir.is_dir());
+            fs::remove_dir(&dir).unwrap();
+        }
+        let dir = root.join("project");
+        fs::create_dir(&dir).unwrap();
+        let error = publish_project(
+            &dir,
+            &root.join("application"),
+            &root.join("backup"),
+            &root,
+            &CODES,
+            |_, _| Err(std::io::Error::other("unrelated failure")),
+            || panic!("publication did not complete"),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "err.ioFailed");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn locked_project_after_database_setup_reports_cause_and_retains_staged_files() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let root = fixture("publish-db-lock");
+        let dir = root.join("example.test");
+        fs::create_dir_all(dir.join(".osp")).unwrap();
+        let locale = crate::project_starter_locale::StarterLocale::new("en").unwrap();
+        let marker = locale.marker("placeholder").unwrap();
+        fs::write(dir.join(".osp/synthetic.json"), &marker).unwrap();
+        let handle = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0x02000000) // FILE_FLAG_BACKUP_SEMANTICS allows opening a directory.
+            .share_mode(3) // Allow reads and writes while blocking the rename.
+            .open(&dir)
+            .unwrap();
+
+        let error = install_application(
+            "synthetic",
+            &CODES,
+            &root,
+            "example.test",
+            "",
+            |_, _, _| Ok((dir.clone(), "PHP-8.5".into(), snapshot(&dir)?)),
+            |stage| Ok(stage.join("application")),
+            |stage, _| {
+                let application = stage.join("application");
+                fs::create_dir(&application)?;
+                fs::write(application.join("payload.txt"), "prepared")?;
+                Ok(())
+            },
+            || {},
+            |_, _, _| Ok(true),
+            |_, _| panic!("publication did not complete"),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "err.installPublishWithDatabaseCause");
+        assert!(matches!(
+            error.params["cause"].as_str(),
+            "err.installFolderBusy" | "err.installFolderMoveDenied"
+        ));
+        assert_eq!(error.params["path"], external_path(&dir).to_string_lossy());
+        assert!(!error.params["detail"].is_empty());
+        let staging = Path::new(&error.params["staging"]);
+        assert_eq!(fs::read_to_string(staging.join("application/payload.txt")).unwrap(), "prepared");
+        assert!(staging.join("recovery.json").is_file());
+        assert_eq!(fs::read_to_string(dir.join(".osp/synthetic.json")).unwrap(), marker);
+
+        drop(handle);
         fs::remove_dir_all(&root).unwrap();
     }
 
