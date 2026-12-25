@@ -349,6 +349,15 @@ fn php_module_version(version: &str) -> Option<(u8, u8)> {
 }
 
 impl InstallConfig {
+    // The web directory relative to the project root: a nested application keeps its own web folder.
+    pub(crate) fn web_path(&self, application_dir: &str) -> String {
+        if application_dir.is_empty() {
+            self.web_dir().to_string()
+        } else {
+            format!("{application_dir}/{}", self.web_dir())
+        }
+    }
+
     fn supported_php_versions(&self) -> impl Iterator<Item = &str> {
         self.php_versions
             .iter()
@@ -384,9 +393,9 @@ impl InstallConfig {
         self.node_scaffold.as_ref().map_or("public", |scaffold| &scaffold.output_dir)
     }
 
-    pub(crate) fn placeholder(&self) -> String {
+    pub(crate) fn placeholder(&self, application_dir: &str) -> String {
         let index = if self.node_scaffold.is_some() { "index.html" } else { "index.php" };
-        format!("{}/{index}", self.web_dir())
+        format!("{}/{index}", self.web_path(application_dir))
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -492,6 +501,15 @@ pub(crate) struct Manifest {
 }
 
 impl Manifest {
+    // Root of the installed application relative to {base_dir}. An empty string means the project root.
+    pub(crate) fn application_dir(&self) -> Option<String> {
+        if self.project_root == "{base_dir}" {
+            return Some(String::new());
+        }
+        let directory = self.project_root.strip_prefix("{base_dir}\\")?.replace('\\', "/");
+        relative(&directory).then_some(directory)
+    }
+
     pub(crate) fn project_environment(&self, database_engine: Option<&str>, port: u16) -> Option<String> {
         let setting =
             self.settings.get("environment").map(|value| value.replace("{port}", &port.to_string()));
@@ -907,9 +925,21 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
             })
     });
     let group_b = m.install.as_ref().is_some_and(|install| {
+        let application = m.application_dir();
+        let expected_web = application
+            .as_deref()
+            .map(|directory| format!("{{base_dir}}\\{}", install.web_path(directory).replace('/', "\\")));
         (install.node_scaffold.is_none() && (!m.php || m.node))
-            || m.project_root != "{base_dir}"
-            || m.web_root.as_deref() != Some(&format!("{{base_dir}}\\{}", install.web_dir()))
+            || application.is_none()
+            || application.as_deref().is_some_and(|directory| {
+                directory.split('/').next().is_some_and(|part| part.eq_ignore_ascii_case(".osp"))
+            })
+            || (install.node_scaffold.is_some() && application.as_deref() != Some(""))
+            || application.as_deref().is_some_and(|directory| {
+                !directory.is_empty()
+                    && !m.directories.iter().any(|item| item == directory.split('/').next().unwrap())
+            })
+            || m.web_root.as_deref() != expected_web.as_deref()
     }) || !m.database.valid();
     let group_c = invalid_node_tools || m.install.as_ref().is_some_and(|install| !install_valid(install));
     let group_d = m.directories.len() > MAX_FILES
@@ -1008,7 +1038,7 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                         !doc.assets.contains_key(&format!(
                             "examples/{}/files/{}",
                             example.id,
-                            install.placeholder()
+                            install.placeholder(&m.application_dir().unwrap_or_default())
                         ))
                     })
         })
@@ -1039,7 +1069,12 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
     }
     if m.install
         .as_ref()
-        .is_some_and(|install| !doc.assets.contains_key(&format!("files/{}", install.placeholder())))
+        .is_some_and(|install| {
+            !doc.assets.contains_key(&format!(
+                "files/{}",
+                install.placeholder(&m.application_dir().unwrap_or_default())
+            ))
+        })
     {
         return Err(invalid());
     }

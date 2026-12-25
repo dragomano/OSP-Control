@@ -14,6 +14,7 @@ const demoProjectTags: Record<string, (keyof typeof projectTagColors)[]> = {
   'flarum.test': ['Forum', 'Development'],
   'joomla.test': ['Client', 'Development'],
   'go.test': ['Backend', 'Prototype'],
+  'hyde.test': ['Docs'],
   'laravel.test': ['Client', 'Development'],
   'node.test': ['Backend', 'API'],
   'php.test': ['Prototype'],

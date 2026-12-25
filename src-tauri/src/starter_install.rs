@@ -116,8 +116,9 @@ fn prepared(
         return Err(error("err.installNotPrepared"));
     }
     let files = composer_installer::snapshot(&dir)?;
-    let web_dir = install.web_dir();
-    let placeholder_path = install.placeholder();
+    let application_dir = doc.manifest.application_dir().ok_or_else(project_starters::invalid)?;
+    let web_dir = install.web_path(&application_dir);
+    let placeholder_path = install.placeholder(&application_dir);
     let mut allowed: Vec<String> = doc.manifest.directories.clone();
     allowed.push(".osp".into());
     if let Some(readme) = doc.manifest.readme_path.as_deref().filter(|path| !path.contains('/')) {
@@ -129,18 +130,40 @@ fn prepared(
             allowed.push(kept.into());
         }
     }
-    if fs::read_dir(&dir)?.any(|entry| {
-        entry
-            .map(|entry| {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                !allowed.iter().any(|item| item == &name)
-            })
-            .unwrap_or(true)
-    }) || files.keys().filter(|path| path.starts_with(web_dir) && path.as_os_str() != web_dir).any(
-        |path| {
+    let nested_conflict = !application_dir.is_empty() && {
+        let prefix = format!("{application_dir}/");
+        let allowed_inside: Vec<&str> = doc
+            .manifest
+            .directories
+            .iter()
+            .filter_map(|item| item.strip_prefix(&prefix))
+            .filter_map(|item| item.split('/').next())
+            .collect();
+        fs::read_dir(chain_dir(&dir, &application_dir)?)?.any(|entry| {
+            entry
+                .map(|entry| {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    !allowed_inside.iter().any(|item| *item == name.as_str())
+                })
+                .unwrap_or(true)
+        })
+    };
+    if nested_conflict
+        || fs::read_dir(&dir)?.any(|entry| {
+            entry
+                .map(|entry| {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    !allowed.iter().any(|item| item == &name)
+                })
+                .unwrap_or(true)
+        })
+        || files
+        .keys()
+        .filter(|path| path.starts_with(&web_dir) && path.as_path() != Path::new(&web_dir))
+        .any(|path| {
             path != Path::new(&placeholder_path) && !install.keep.iter().any(|kept| Path::new(kept) == path)
-        },
-    ) {
+        })
+    {
         return Err(error("err.installConflict"));
     }
     let placeholder = files
@@ -157,9 +180,14 @@ fn prepared(
     let ini = std::str::from_utf8(ini).map_err(|_| error("err.installNotPrepared"))?;
     let sections = parse(ini)?;
     let values = sections.get(domain).ok_or_else(|| error("err.installNotPrepared"))?;
-    let expected_root = format!("{{base_dir}}\\{web_dir}");
+    let expected_root = format!("{{base_dir}}\\{}", web_dir.replace('/', "\\"));
+    let expected_project = if application_dir.is_empty() {
+        "{base_dir}".to_string()
+    } else {
+        format!("{{base_dir}}\\{}", application_dir.replace('/', "\\"))
+    };
     if sections.values().any(|values| {
-        values.get("project_root").is_none_or(|root| root != "{base_dir}")
+        values.get("project_root").is_none_or(|root| root != &expected_project)
             || values.get("web_root").is_none_or(|root| root.replace('/', "\\") != expected_root)
     }) {
         return Err(error("err.installDirectories"));
@@ -213,7 +241,26 @@ fn payload(stage: &Path, doc: &Document) -> Result<PathBuf, CommandError> {
     if child(&application, ".osp")?.exists() {
         return Err(error("err.installPayload"));
     }
-    Ok(application)
+    let application_dir = doc.manifest.application_dir().ok_or_else(project_starters::invalid)?;
+    if application_dir.is_empty() {
+        return Ok(application);
+    }
+    // Publish a project wrapper containing the application at its declared nested root.
+    // OSPanel metadata stays at the project root and is copied there by the publisher.
+    let published = child(stage, "published")?;
+    fs::create_dir(&published)?;
+    let destination = chain_dir(&published, &application_dir)?;
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(&application, &destination)?;
+    Ok(published)
+}
+
+// Resolve the application inside a staged or published project wrapper.
+fn application_root(published: &Path, doc: &Document) -> Result<PathBuf, CommandError> {
+    let directory = doc.manifest.application_dir().ok_or_else(project_starters::invalid)?;
+    chain_dir(published, &directory)
 }
 
 // Renders a configuration template: escaped database values plus raw hex salts.
@@ -1187,28 +1234,32 @@ pub(crate) async fn install_project_starter(
                 }
             },
             || composer_installer::progress(&on_progress, "publishing", String::new()),
-            |application, php, dir| match (install.setup.as_ref(), setup_inputs.as_ref()) {
-                (Some(spec), Some(inputs)) => {
-                    keep_scaffold_files(application, dir, &install.keep)?;
-                    starter_setup::configure(
-                        &root,
-                        dir,
-                        &domain,
-                        application,
-                        php,
-                        &doc,
-                        spec,
-                        install.sqlite_dir.as_deref().unwrap_or("var"),
-                        language.as_deref().unwrap_or("en"),
-                        inputs,
-                        &on_progress,
-                    )
+            |published, php, dir| {
+                let application = application_root(published, &doc)?;
+                match (install.setup.as_ref(), setup_inputs.as_ref()) {
+                    (Some(spec), Some(inputs)) => {
+                        keep_scaffold_files(&application, dir, &install.keep)?;
+                        starter_setup::configure(
+                            &root,
+                            dir,
+                            &domain,
+                            &application,
+                            php,
+                            &doc,
+                            spec,
+                            install.sqlite_dir.as_deref().unwrap_or("var"),
+                            language.as_deref().unwrap_or("en"),
+                            inputs,
+                            &on_progress,
+                        )
+                    }
+                    _ => setup(&root, dir, &domain, &application, php, &doc, &on_progress).map(|()| false),
                 }
-                _ => setup(&root, dir, &domain, application, php, &doc, &on_progress).map(|()| false),
             },
-            |application, php| {
+            |published, php| {
+                let application = application_root(published, &doc)?;
                 if let Some((script, runner)) = frontend
-                    && let Some(package) = crate::project_tasks::node_package(application)
+                    && let Some(package) = crate::project_tasks::node_package(&application)
                 {
                     let module = child(&child(&root, "modules")?, php)?;
                     let ini = external_path(&child(&module, "php.ini")?);
@@ -1216,7 +1267,7 @@ pub(crate) async fn install_project_starter(
                     composer_installer::run_phase(
                         &CODES,
                         runner
-                            .command(application, false, paths)?
+                            .command(&application, false, paths)?
                             .env("PHPRC", &ini)
                             .args(runner.install_args()),
                         &on_progress,
@@ -1225,12 +1276,12 @@ pub(crate) async fn install_project_starter(
                     if package["scripts"][script.as_str()].is_string() {
                         composer_installer::run_phase(
                             &CODES,
-                            runner.script_command(application, false, paths, script)?.env("PHPRC", &ini),
+                            runner.script_command(&application, false, paths, script)?.env("PHPRC", &ini),
                             &on_progress,
                             "frontend",
                         )?;
                     }
-                    runner.remember_dependencies(application)?;
+                    runner.remember_dependencies(&application)?;
                 }
                 Ok(())
             },
@@ -1387,6 +1438,81 @@ mod tests {
         fs::write(stage.join("application/public/index.php"), "<?php // installed application")?;
         fs::write(stage.join("application/composer.json"), r#"{"name":"laravel/laravel"}"#)?;
         Ok(())
+    }
+
+    #[test]
+    fn nested_project_root_publishes_composer_payload_under_application() {
+        let mut doc = project_starters::load("hyde").unwrap();
+        doc.manifest.id = "example-nested-site".into();
+        project_starters::validate(&doc).unwrap();
+        let template = crate::project_templates::Template { starter: doc.clone() };
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let workspace = std::env::temp_dir().join(format!("osp-nested-site-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(workspace.join("home")).unwrap();
+        let root = fs::canonicalize(workspace).unwrap();
+        let home = root.join("home");
+        let files = template.files("site.test", "Nginx", "PHP-8.3", "", 3000, 9123, "en", None).unwrap();
+        let paths: Vec<_> = files.iter().map(|(path, _)| path.as_str()).collect();
+        assert!(paths.contains(&"application/public/index.php"));
+        assert!(!paths.contains(&"public/index.php"));
+        let project = template.create(&home, "site.test", &files).unwrap();
+        fs::write(project.join("application/extra.txt"), "user file").unwrap();
+        assert_eq!(
+            prepared(&root, "site.test", project.to_str().unwrap(), &doc).unwrap_err().code,
+            "err.installConflict"
+        );
+        fs::remove_file(project.join("application/extra.txt")).unwrap();
+        composer_installer::install_application(
+            &doc.manifest.id,
+            &CODES,
+            &root,
+            "site.test",
+            project.to_str().unwrap(),
+            |root, domain, base_dir| prepared(root, domain, base_dir, &doc),
+            |stage| payload(stage, &doc),
+            |stage, php| {
+                assert_eq!(php, "PHP-8.3");
+                let app = stage.join("application");
+                for path in &install_of(&doc).unwrap().payload.files {
+                    let path = app.join(path);
+                    fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    fs::write(path, "synthetic application").unwrap();
+                }
+                fs::create_dir_all(app.join("public")).unwrap();
+                fs::write(app.join(".env.example"), "SITE_URL=\n").unwrap();
+                Ok(())
+            },
+            || {},
+            |published, _, _| {
+                let app = application_root(published, &doc)?;
+                assert_eq!(app, published.join("application"));
+                assert!(!published.join("hyde").exists());
+                fs::write(app.join(".env"), "SITE_URL=https://site.test\r\n")?;
+                fs::write(app.join("public/index.html"), "<main>built</main>")?;
+                Ok(false)
+            },
+            |published, _| {
+                assert_eq!(state(published, &doc.manifest.id).as_deref(), Some("installed"));
+                assert!(published.join(".osp/project.ini").is_file());
+                assert!(published.join(".osp/hyde-readme.md").is_file());
+                assert!(published.join("application/vendor/autoload.php").is_file());
+                assert!(published.join("application/public/index.html").is_file());
+                assert_eq!(
+                    fs::read_to_string(published.join("application/.env")).unwrap(),
+                    "SITE_URL=https://site.test\r\n"
+                );
+                assert!(!published.join("hyde").is_file());
+                assert!(!published.join("vendor").exists());
+                assert!(!published.join("public").exists());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(state(&project, &doc.manifest.id).as_deref(), Some("installed"));
+        assert!(project.join("application/public/index.html").is_file());
+        assert!(!project.join("public").exists());
+        assert!(!project.join("vendor").exists());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

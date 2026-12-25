@@ -55,6 +55,7 @@ describe('project template catalog', () => {
       'symfony',
       'yii3',
       'codeigniter',
+      'hyde',
       'flarum',
       'bitrix',
       'vitepress',
@@ -93,6 +94,7 @@ describe('project template catalog', () => {
       'flarum',
       'yii3',
       'codeigniter',
+      'hyde',
       'vitepress',
     ].map((kind) => [kind, 'docs'] as const),
   ])('keeps commands and substitutions consistent in every %s translation under %s', (kind, docs) => {
@@ -150,8 +152,8 @@ describe('project template catalog', () => {
     }
   });
 
-  it('ships Symfony, Yii 3, CodeIgniter 4 and Bitrix starters with all three web server configurations', () => {
-    for (const id of ['symfony', 'yii3', 'codeigniter', 'bitrix']) {
+  it('ships Symfony, Yii 3, CodeIgniter 4, HydePHP and Bitrix starters with all three web server configurations', () => {
+    for (const id of ['symfony', 'yii3', 'codeigniter', 'hyde', 'bitrix']) {
       const files = readFileSync(`src-tauri/resources/starters/${id}/starter.json`, 'utf8');
       const manifest = JSON.parse(files) as { php: boolean; httpPreference: string };
       expect(manifest.php).toBe(true);
@@ -159,5 +161,24 @@ describe('project template catalog', () => {
         expect(readFileSync(`src-tauri/resources/starters/${id}/${engine}.conf`, 'utf8')).toBeTruthy();
       }
     }
+  });
+
+  it('installs HydePHP into application/ and builds its site into the nested public web root', () => {
+    const template = projectTemplate('hyde');
+    const install = template.starter?.manifest.install;
+    expect(template.projectRoot).toBe('{base_dir}\\application');
+    expect(template.webRoot).toBe('{base_dir}\\application\\public');
+    expect(template.directories).toContain('application');
+    expect(install?.createProject).toBe('hyde/hyde');
+    expect(install?.phpMinVersion).toBe('8.2');
+    expect(install?.console).toContainEqual(['hyde', 'build', '--no-api', '--no-interaction']);
+    const files = starterFilePaths(template, 'en');
+    expect(files).toEqual(expect.arrayContaining(['application/public/index.php', '.osp/hyde.json']));
+    expect(files).not.toContain('public/index.php');
+    expect(template.starter?.manifest.applicationFiles).toEqual([
+      'application/.env',
+      'application/config/hyde.php',
+    ]);
+    expect(template.starter?.assets['files/.osp/hyde-readme.md']).toContain('application/');
   });
 });

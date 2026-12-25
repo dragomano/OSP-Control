@@ -689,7 +689,7 @@ describe('demo isolation and navigation', () => {
         expect(preview.node?.command).toEqual(['node', './server.mjs']);
         expect(preview.files[webConfig]).toContain(`http://app:${preview.node?.backendPort}`);
       } else {
-        const root = template?.webRoot?.replace('{base_dir}\\', '') || '.';
+        const root = template?.webRoot?.replace('{base_dir}\\', '').replace(/\\/g, '/') || '.';
         expect(preview.node).toBeNull();
         expect(preview.webRoot).toBe(root);
         if (template?.node) {

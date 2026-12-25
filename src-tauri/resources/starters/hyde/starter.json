@@ -1,0 +1,207 @@
+{
+  "schemaVersion": 1,
+  "id": "hyde",
+  "order": 44,
+  "name": {
+    "en": "HydePHP site",
+    "ar": "موقع HydePHP",
+    "ru": "Сайт HydePHP",
+    "uk": "Сайт HydePHP",
+    "be": "Сайт HydePHP",
+    "es": "Sitio HydePHP"
+  },
+  "description": {
+    "en": "A static site generator for PHP. Composer installs HydePHP and builds the site into application/public/ with the default home page.",
+    "ar": "مولّد مواقع ثابتة بلغة PHP. يثبّت Composer حزمة HydePHP ويبني الموقع في application/public/ مع الصفحة الرئيسية الافتراضية.",
+    "ru": "Генератор статических сайтов на PHP. Composer установит HydePHP и соберёт сайт в application/public/ с готовой главной страницей.",
+    "uk": "Генератор статичних сайтів на PHP. Composer встановить HydePHP і збере сайт у application/public/ із готовою головною сторінкою.",
+    "be": "Генератар статычных сайтаў на PHP. Composer усталюе HydePHP і збярэ сайт у application/public/ з гатовай галоўнай старонкай.",
+    "es": "Generador de sitios estáticos para PHP. Composer instala HydePHP y compila el sitio en application/public/ con la página de inicio predeterminada."
+  },
+  "nextStep": {
+    "en": "Open the project overview and click Install HydePHP.",
+    "ar": "افتح نظرة المشروع العامة واضغط «تثبيت HydePHP».",
+    "ru": "Откройте обзор проекта и нажмите «Установить HydePHP».",
+    "uk": "Відкрийте огляд проєкту й натисніть «Встановити HydePHP».",
+    "be": "Адкрыйце агляд праекта і націсніце «Усталяваць HydePHP».",
+    "es": "Abre el resumen del proyecto y pulsa Instalar HydePHP."
+  },
+  "createdMessage": {
+    "en": "Scaffold for {domain} created. Install HydePHP from the project overview.",
+    "ar": "أُنشئ الهيكل الأولي لـ {domain}. ثبّت HydePHP من نظرة المشروع العامة.",
+    "ru": "Заготовка для {domain} создана. Установите HydePHP из обзора проекта.",
+    "uk": "Заготовку для {domain} створено. Встановіть HydePHP з огляду проєкту.",
+    "be": "Нарыхтоўка для {domain} створана. Усталюйце HydePHP з агляду праекта.",
+    "es": "Se ha creado la plantilla para {domain}. Instala HydePHP desde el resumen del proyecto."
+  },
+  "messages": {
+    "TITLE_HTML": {
+      "en": "HydePHP project setup",
+      "ar": "إعداد مشروع HydePHP",
+      "ru": "Подготовка проекта HydePHP",
+      "uk": "Підготовка проєкту HydePHP",
+      "be": "Падрыхтоўка праекта HydePHP",
+      "es": "Preparación del proyecto HydePHP"
+    },
+    "INSTRUCTIONS_HTML": {
+      "en": "Open the project overview in OSP Control and click Install HydePHP.",
+      "ar": "افتح نظرة المشروع العامة في OSP Control واضغط «تثبيت HydePHP».",
+      "ru": "Откройте обзор проекта в OSP Control и нажмите «Установить HydePHP».",
+      "uk": "Відкрийте огляд проєкту в OSP Control і натисніть «Встановити HydePHP».",
+      "be": "Адкрыйце агляд праекта ў OSP Control і націсніце «Усталяваць HydePHP».",
+      "es": "Abre el resumen del proyecto en OSP Control y pulsa Instalar HydePHP."
+    },
+    "INSTALL_BUTTON": {
+      "en": "Install HydePHP",
+      "ar": "تثبيت HydePHP",
+      "ru": "Установить HydePHP",
+      "uk": "Встановити HydePHP",
+      "be": "Усталяваць HydePHP",
+      "es": "Instalar HydePHP"
+    }
+  },
+  "httpPreference": "any",
+  "php": true,
+  "node": false,
+  "readmePath": ".osp/hyde-readme.md",
+  "database": {
+    "enabled": false,
+    "engines": [],
+    "defaultEngine": "none"
+  },
+  "projectRoot": "{base_dir}\\application",
+  "webRoot": "{base_dir}\\application\\public",
+  "settings": {
+    "backend_enabled": "off"
+  },
+  "directories": [
+    "application",
+    "application/public"
+  ],
+  "applicationFiles": [
+    "application/.env",
+    "application/config/hyde.php"
+  ],
+  "install": {
+    "title": {
+      "en": "HydePHP installation",
+      "ar": "تثبيت HydePHP",
+      "ru": "Установка HydePHP",
+      "uk": "Встановлення HydePHP",
+      "be": "Усталяванне HydePHP",
+      "es": "Instalación de HydePHP"
+    },
+    "pending": {
+      "en": "The scaffold is ready to install HydePHP.",
+      "ar": "الهيكل الأولي جاهز لتثبيت HydePHP.",
+      "ru": "Заготовка готова к установке HydePHP.",
+      "uk": "Заготовка готова до встановлення HydePHP.",
+      "be": "Нарыхтоўка гатовая да ўсталявання HydePHP.",
+      "es": "La plantilla está lista para instalar HydePHP."
+    },
+    "button": {
+      "en": "Install HydePHP",
+      "ar": "تثبيت HydePHP",
+      "ru": "Установить HydePHP",
+      "uk": "Встановити HydePHP",
+      "be": "Усталяваць HydePHP",
+      "es": "Instalar HydePHP"
+    },
+    "hint": {
+      "en": "Composer installs hyde/hyde with the selected PHP 8.2 or newer module. OSP Control writes the project URL to application/.env, sets output_directory to public in application/config/hyde.php and builds the site into application/public/. Installation uses a temporary directory and preserves .osp.",
+      "ar": "يثبّت Composer الحزمة hyde/hyde باستخدام وحدة PHP 8.2 أو أحدث المحدّدة. يكتب OSP Control عنوان المشروع في application/.env ويضبط output_directory على public في application/config/hyde.php ويبني الموقع في application/public/. يستخدم التثبيت مجلدًا مؤقتًا ويحافظ على .osp.",
+      "ru": "Composer установит hyde/hyde выбранным модулем PHP 8.2 или новее. OSP Control запишет адрес проекта в application/.env, задаст output_directory = public в application/config/hyde.php и соберёт сайт в application/public/. Установка выполняется во временном каталоге с сохранением .osp.",
+      "uk": "Composer встановить hyde/hyde вибраним модулем PHP 8.2 або новішим. OSP Control запише адресу проєкту в application/.env, задасть output_directory = public у application/config/hyde.php і збере сайт у application/public/. Встановлення виконується в тимчасовому каталозі зі збереженням .osp.",
+      "be": "Composer усталюе hyde/hyde выбраным модулем PHP 8.2 або навейшым. OSP Control запіша адрас праекта ў application/.env, задасць output_directory = public у application/config/hyde.php і збярэ сайт у application/public/. Усталяванне выконваецца ў часовым каталогу са захаваннем .osp.",
+      "es": "Composer instala hyde/hyde con el módulo PHP 8.2 o posterior seleccionado. OSP Control escribe la URL del proyecto en application/.env, define output_directory como public en application/config/hyde.php y compila el sitio en application/public/. La instalación usa un directorio temporal y conserva .osp."
+    },
+    "unsaved": {
+      "en": "Save or discard your project changes before installing HydePHP.",
+      "ar": "احفظ تغييرات المشروع أو تجاهلها قبل تثبيت HydePHP.",
+      "ru": "Перед установкой HydePHP сохраните или отмените изменения проекта.",
+      "uk": "Перед встановленням HydePHP збережіть або скасуйте зміни проєкту.",
+      "be": "Перад усталяваннем HydePHP захавайце або адмяніце змены праекта.",
+      "es": "Guarda o descarta los cambios del proyecto antes de instalar HydePHP."
+    },
+    "done": {
+      "en": "HydePHP is installed and the site is built in application/public/. Open the project site.",
+      "ar": "ثُبّت HydePHP وبُني الموقع في application/public/. افتح موقع المشروع.",
+      "ru": "HydePHP установлен, сайт собран в application/public/. Откройте сайт проекта.",
+      "uk": "HydePHP встановлено, сайт зібрано в application/public/. Відкрийте сайт проєкту.",
+      "be": "HydePHP усталяваны, сайт сабраны ў application/public/. Адкрыйце сайт праекта.",
+      "es": "HydePHP está instalado y el sitio está compilado en application/public/. Abre el sitio del proyecto."
+    },
+    "backup": {
+      "en": "Project backup before installation: {path}",
+      "ar": "النسخة الاحتياطية للمشروع قبل التثبيت: {path}",
+      "ru": "Резервная копия проекта до установки: {path}",
+      "uk": "Резервна копія проєкту до встановлення: {path}",
+      "be": "Рэзервовая копія праекта да ўсталявання: {path}",
+      "es": "Copia de seguridad del proyecto antes de la instalación: {path}"
+    },
+    "phases": {
+      "preparing": {
+        "en": "Checking the scaffold and PHP environment…",
+        "ar": "جارٍ التحقق من الهيكل الأولي وبيئة PHP…",
+        "ru": "Проверка заготовки и окружения PHP…",
+        "uk": "Перевірка заготовки та середовища PHP…",
+        "be": "Праверка загатоўкі і асяроддзя PHP…",
+        "es": "Comprobando la estructura y el entorno PHP…"
+      },
+      "installing": {
+        "en": "Installing HydePHP with Composer…",
+        "ar": "جارٍ تثبيت HydePHP باستخدام Composer…",
+        "ru": "Установка HydePHP через Composer…",
+        "uk": "Встановлення HydePHP через Composer…",
+        "be": "Усталяванне HydePHP праз Composer…",
+        "es": "Instalando HydePHP con Composer…"
+      },
+      "configuring": {
+        "en": "Setting the output directory and building the site…",
+        "ar": "جارٍ ضبط مجلد الإخراج وبناء الموقع…",
+        "ru": "Настройка каталога сборки и сборка сайта…",
+        "uk": "Налаштування каталогу збірки та збирання сайту…",
+        "be": "Наладжванне каталога зборкі і зборка сайта…",
+        "es": "Configurando el directorio de salida y compilando el sitio…"
+      },
+      "publishing": {
+        "en": "Checking files and transferring HydePHP to the application directory…",
+        "ru": "Проверка файлов и перенос HydePHP в каталог application…",
+        "uk": "Перевірка файлів і перенесення HydePHP до каталогу application…",
+        "be": "Праверка файлаў і перанос HydePHP у каталог application…",
+        "es": "Comprobando archivos y transfiriendo HydePHP al directorio application…",
+        "ar": "فحص الملفات ونقل HydePHP إلى دليل application…"
+      }
+    },
+    "createProject": "hyde/hyde",
+    "phpMinVersion": "8.2",
+    "scripts": false,
+    "payload": {
+      "files": [
+        "hyde",
+        "config/hyde.php",
+        "vendor/autoload.php"
+      ]
+    },
+    "envSource": ".env.example",
+    "env": {
+      "SITE_URL": "{url}"
+    },
+    "console": [
+      [
+        "-r",
+        "$f='config/hyde.php';$s=file_get_contents($f);$s=str_replace('\\'output_directory\\' => \\'_site\\'','\\'output_directory\\' => \\'public\\'',$s,$n);if($n!==1||file_put_contents($f,$s)===false){fwrite(STDERR,'Cannot set the HydePHP output directory.');exit(1);}"
+      ],
+      [
+        "-r",
+        "$f='config/hyde.php';$s=file_get_contents($f);$s=str_replace('\\'safe_output_directories\\' => [\\'_site\\', \\'docs\\', \\'build\\']','\\'safe_output_directories\\' => [\\'_site\\', \\'docs\\', \\'build\\', \\'public\\']',$s,$n);if($n!==1||file_put_contents($f,$s)===false){fwrite(STDERR,'Cannot add public to the HydePHP safe output directories.');exit(1);}"
+      ],
+      [
+        "hyde",
+        "build",
+        "--no-api",
+        "--no-interaction"
+      ]
+    ]
+  }
+}

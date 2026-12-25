@@ -184,7 +184,7 @@ fn starter_files(
     }
     // Installers record their readiness in .osp/<starter id>.json.
     if let Some(install) = &starter.manifest.install {
-        let entry = install.placeholder();
+        let entry = install.placeholder(&starter.manifest.application_dir().unwrap_or_default());
         let placeholder = files
             .iter()
             .find(|(path, _)| path == &entry)
@@ -383,6 +383,7 @@ mod tests {
                 "symfony",
                 "yii3",
                 "codeigniter",
+                "hyde",
                 "bitrix",
                 "node",
                 "python",
@@ -443,6 +444,19 @@ mod tests {
                         assert!(created.join(format!(".osp/{engine}/example.test.conf")).is_file());
                     }
                 }
+                if id == "hyde" {
+                    assert!(created.join("application/public/index.php").is_file());
+                    assert!(!created.join("public").exists());
+                    assert_eq!(crate::starter_install::state(&created, "hyde").as_deref(), Some("pending"));
+                    assert!(!created.join("hyde").exists());
+                    assert!(!created.join("vendor").exists());
+                    assert!(
+                        fs::read_to_string(created.join(".osp/hyde-readme.md"))
+                            .unwrap()
+                            .contains("application/")
+                    );
+                }
+
                 if id == "node" {
                     assert!(ini.contains("backend_port      = 4321\r\n"));
                     let server = fs::read_to_string(created.join("server.mjs")).unwrap();
