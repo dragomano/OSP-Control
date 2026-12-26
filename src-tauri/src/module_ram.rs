@@ -1,4 +1,4 @@
-//! Samples module working sets and CPU time independently of the webview and panel API.
+//! Samples module and add-on working sets and CPU time independently of the webview and panel API.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
@@ -11,29 +11,35 @@ const SAMPLE_INTERVAL: Duration = Duration::from_secs(15);
 const HOUR_MS: u64 = 3_600_000;
 
 #[derive(Clone, Serialize)]
-struct ModuleRam {
-    module: String,
+struct ProcessRam {
+    name: String,
     bytes: u64,
 }
 
 #[derive(Clone, Serialize)]
-struct ModuleCpu {
-    module: String,
+struct CpuUsage {
+    name: String,
     percent: f64,
 }
 
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ResourceUsage {
+    bytes: Option<u64>,
+    ram_by_name: Vec<ProcessRam>,
+    cpu_percent: Option<f64>,
+    cpu_by_name: Vec<CpuUsage>,
+}
+
+#[derive(Clone, Default, Serialize)]
 pub(crate) struct RamSample {
     timestamp: u64,
-    bytes: Option<u64>,
-    by_module: Vec<ModuleRam>,
-    cpu_percent: Option<f64>,
-    cpu_by_module: Vec<ModuleCpu>,
+    modules: ResourceUsage,
+    addons: ResourceUsage,
 }
 
 struct ProcessCpu {
-    module: String,
+    name: String,
     ticks: u64,
 }
 
@@ -41,7 +47,7 @@ type CpuTimes = HashMap<(u32, u64), ProcessCpu>;
 
 #[derive(Default)]
 struct ProcessTotals {
-    ram: BTreeMap<String, ModuleRam>,
+    ram: BTreeMap<String, ProcessRam>,
     cpu: CpuTimes,
     incomplete_cpu: bool,
 }
@@ -57,7 +63,7 @@ fn cpu_usage(
     previous: &CpuBaseline,
     current: &CpuBaseline,
     logical_processors: u32,
-) -> Option<(f64, Vec<ModuleCpu>)> {
+) -> Option<(f64, Vec<CpuUsage>)> {
     let elapsed = current.measured_at.checked_duration_since(previous.measured_at)?;
     if previous.generation != current.generation
         || current.timestamp <= previous.timestamp
@@ -71,38 +77,55 @@ fn cpu_usage(
     // Reused PIDs have a different creation time. A process started since the
     // previous reading can contribute its entire CPU time to this interval.
     let first_tick = previous.timestamp * 10_000;
-    let mut by_module = BTreeMap::<String, (&str, u64)>::new();
+    let mut by_name = BTreeMap::<String, (&str, u64)>::new();
     for (key, process) in &current.ticks {
         let delta = previous.ticks.get(key).map_or_else(
             || if key.1 >= first_tick { process.ticks } else { 0 },
             |old| process.ticks.saturating_sub(old.ticks),
         );
         if delta > 0 {
-            by_module.entry(process.module.to_lowercase()).or_insert((&process.module, 0)).1 += delta;
+            by_name.entry(process.name.to_lowercase()).or_insert((&process.name, 0)).1 += delta;
         }
     }
-    let ticks: u64 = by_module.values().map(|(_, ticks)| ticks).sum();
+    let ticks: u64 = by_name.values().map(|(_, ticks)| ticks).sum();
     let capacity = elapsed.as_secs_f64() * 10_000_000.0 * f64::from(logical_processors);
     // Keep individual shares consistent with the total when sample timing rounds above 100%.
     let capacity = capacity.max(ticks as f64);
     let percent = |ticks| 100.0 * ticks as f64 / capacity;
     Some((
         percent(ticks),
-        by_module
+        by_name
             .into_values()
-            .map(|(module, ticks)| ModuleCpu { module: module.to_owned(), percent: percent(ticks) })
+            .map(|(name, ticks)| CpuUsage { name: name.to_owned(), percent: percent(ticks) })
             .collect(),
     ))
 }
 
+enum Collection {
+    ModuleRam,
+    History,
+}
+
+#[derive(Default)]
+struct ProcessSnapshot {
+    modules: Option<ProcessTotals>,
+    addons: Option<ProcessTotals>,
+}
+
+impl ProcessTotals {
+    fn ram_bytes(&self) -> u64 {
+        self.ram.values().map(|process| process.bytes).sum()
+    }
+}
+
 pub(crate) fn module_processes_ram(root: &Path) -> Option<u64> {
-    Some(module_processes(root, false)?.ram.values().map(|module| module.bytes).sum())
+    Some(processes(root, Collection::ModuleRam)?.modules?.ram_bytes())
 }
 
 #[cfg(windows)]
-fn process_module(executable: &Path, modules: &Path) -> Option<String> {
+fn process_package(executable: &Path, directory: &Path) -> Option<String> {
     let mut path = executable.components();
-    for parent in modules.components() {
+    for parent in directory.components() {
         if path.next()?.as_os_str().to_string_lossy().to_lowercase()
             != parent.as_os_str().to_string_lossy().to_lowercase()
         {
@@ -110,12 +133,19 @@ fn process_module(executable: &Path, modules: &Path) -> Option<String> {
         }
     }
     let name = path.next()?.as_os_str();
-    let module = if path.next().is_some() { name } else { executable.file_stem()? };
-    Some(module.to_string_lossy().into_owned())
+    let package = if path.next().is_some() { name } else { executable.file_stem()? };
+    Some(package.to_string_lossy().into_owned())
 }
 
 #[cfg(windows)]
-fn module_processes(root: &Path, collect_cpu: bool) -> Option<ProcessTotals> {
+fn process_directory(root: &Path, name: &str) -> Option<std::path::PathBuf> {
+    let directory = std::fs::canonicalize(root.join(name)).ok()?;
+    (directory != root && directory.starts_with(root) && directory.is_dir())
+        .then(|| crate::paths::external_path(&directory))
+}
+
+#[cfg(windows)]
+fn processes(root: &Path, collection: Collection) -> Option<ProcessSnapshot> {
     use windows::Win32::Foundation::{CloseHandle, FILETIME};
     use windows::Win32::System::ProcessStatus::{
         EnumProcesses, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
@@ -127,11 +157,16 @@ fn module_processes(root: &Path, collect_cpu: bool) -> Option<ProcessTotals> {
     use windows::core::PWSTR;
 
     let root = std::fs::canonicalize(root).ok()?;
-    let modules = std::fs::canonicalize(root.join("modules")).ok()?;
-    if modules == root || !modules.starts_with(&root) || !modules.is_dir() {
-        return None;
+    let collect_history = matches!(collection, Collection::History);
+    let modules = process_directory(&root, "modules");
+    let addons = collect_history.then(|| process_directory(&root, "addons")).flatten();
+    let mut snapshot = ProcessSnapshot {
+        modules: modules.as_ref().map(|_| ProcessTotals::default()),
+        addons: addons.as_ref().map(|_| ProcessTotals::default()),
+    };
+    if modules.is_none() && addons.is_none() {
+        return Some(snapshot);
     }
-    let modules = crate::paths::external_path(&modules);
     let mut pids = vec![0u32; 1024];
     let mut returned = 0u32;
     loop {
@@ -147,7 +182,6 @@ fn module_processes(root: &Path, collect_cpu: bool) -> Option<ProcessTotals> {
     pids.truncate(returned as usize / std::mem::size_of::<u32>());
 
     let ticks = |value: FILETIME| (u64::from(value.dwHighDateTime) << 32) | u64::from(value.dwLowDateTime);
-    let mut totals = ProcessTotals::default();
     let mut path_buf = [0u16; 1024];
     for pid in pids.into_iter().filter(|&pid| pid != 0) {
         unsafe {
@@ -157,18 +191,27 @@ fn module_processes(root: &Path, collect_cpu: bool) -> Option<ProcessTotals> {
                 .is_ok()
             {
                 let path = String::from_utf16_lossy(&path_buf[..len as usize]);
-                if let Some(module) = process_module(Path::new(&path), &modules) {
+                let executable = Path::new(&path);
+                let package = modules
+                    .as_deref()
+                    .zip(snapshot.modules.as_mut())
+                    .and_then(|(directory, totals)| Some((process_package(executable, directory)?, totals)))
+                    .or_else(|| {
+                        let (directory, totals) = addons.as_deref().zip(snapshot.addons.as_mut())?;
+                        Some((process_package(executable, directory)?, totals))
+                    });
+                if let Some((name, totals)) = package {
                     let mut counters = PROCESS_MEMORY_COUNTERS::default();
                     if GetProcessMemoryInfo(handle, &mut counters, std::mem::size_of_val(&counters) as u32)
                         .is_ok()
                     {
                         totals
                             .ram
-                            .entry(module.to_lowercase())
-                            .or_insert_with(|| ModuleRam { module: module.clone(), bytes: 0 })
+                            .entry(name.to_lowercase())
+                            .or_insert_with(|| ProcessRam { name: name.clone(), bytes: 0 })
                             .bytes += counters.WorkingSetSize as u64;
                     }
-                    if collect_cpu {
+                    if collect_history {
                         let mut created = FILETIME::default();
                         let mut exited = FILETIME::default();
                         let mut kernel = FILETIME::default();
@@ -179,7 +222,7 @@ fn module_processes(root: &Path, collect_cpu: bool) -> Option<ProcessTotals> {
                             let start = ticks(created).saturating_sub(UNIX_EPOCH_TICKS);
                             totals.cpu.insert(
                                 (pid, start),
-                                ProcessCpu { module, ticks: ticks(kernel) + ticks(user) },
+                                ProcessCpu { name, ticks: ticks(kernel) + ticks(user) },
                             );
                         } else {
                             totals.incomplete_cpu = true;
@@ -190,11 +233,11 @@ fn module_processes(root: &Path, collect_cpu: bool) -> Option<ProcessTotals> {
             let _ = CloseHandle(handle);
         }
     }
-    Some(totals)
+    Some(snapshot)
 }
 
 #[cfg(not(windows))]
-fn module_processes(_root: &Path, _collect_cpu: bool) -> Option<ProcessTotals> {
+fn processes(_root: &Path, _collection: Collection) -> Option<ProcessSnapshot> {
     None
 }
 
@@ -253,7 +296,8 @@ impl ModuleRamHistory {
 
 fn sample_ram(shared: Arc<Mutex<History>>, changes: mpsc::Receiver<()>) {
     let logical_processors = logical_processor_count();
-    let mut previous = None;
+    let mut previous_modules = None;
+    let mut previous_addons = None;
     loop {
         while changes.try_recv().is_ok() {}
         let (installation, generation) = {
@@ -269,33 +313,56 @@ fn sample_ram(shared: Arc<Mutex<History>>, changes: mpsc::Receiver<()>) {
 
         let root = Path::new(&installation);
         // An unavailable selected installation must not fall through to a different root.
-        let totals = if crate::paths::is_installation(root) { module_processes(root, true) } else { None };
+        let totals = crate::paths::is_installation(root)
+            .then(|| processes(root, Collection::History))
+            .flatten()
+            .unwrap_or_default();
         let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
-        let mut sample = RamSample { timestamp, ..RamSample::default() };
-        let current = totals.and_then(|totals| {
-            sample.bytes = Some(totals.ram.values().map(|module| module.bytes).sum());
-            sample.by_module = totals.ram.into_values().collect();
-            (!totals.incomplete_cpu).then_some(CpuBaseline {
-                generation,
-                timestamp,
-                measured_at: Instant::now(),
-                ticks: totals.cpu,
-            })
-        });
-        let usage = previous
-            .as_ref()
-            .zip(current.as_ref())
-            .and_then(|(old, new)| cpu_usage(old, new, logical_processors));
-        if let Some((percent, modules)) = usage {
-            sample.cpu_percent = Some(percent);
-            sample.cpu_by_module = modules;
-        }
-        previous = current;
+        let measured_at = Instant::now();
+        let measure = |totals, previous: &mut Option<CpuBaseline>| {
+            resource_usage(totals, previous, generation, timestamp, measured_at, logical_processors)
+        };
+        let sample = RamSample {
+            timestamp,
+            modules: measure(totals.modules, &mut previous_modules),
+            addons: measure(totals.addons, &mut previous_addons),
+        };
         shared.lock().unwrap().record(generation, sample);
         if matches!(changes.recv_timeout(SAMPLE_INTERVAL), Err(mpsc::RecvTimeoutError::Disconnected)) {
             return;
         }
     }
+}
+
+fn resource_usage(
+    totals: Option<ProcessTotals>,
+    previous: &mut Option<CpuBaseline>,
+    generation: u64,
+    timestamp: u64,
+    measured_at: Instant,
+    logical_processors: u32,
+) -> ResourceUsage {
+    let mut usage = ResourceUsage::default();
+    let current = totals.and_then(|totals| {
+        usage.bytes = Some(totals.ram_bytes());
+        usage.ram_by_name = totals.ram.into_values().collect();
+        (!totals.incomplete_cpu).then_some(CpuBaseline {
+            generation,
+            timestamp,
+            measured_at,
+            ticks: totals.cpu,
+        })
+    });
+    if let Some((percent, entries)) = previous
+        .as_ref()
+        .zip(current.as_ref())
+        .and_then(|(old, new)| cpu_usage(old, new, logical_processors))
+    {
+        usage.cpu_percent = Some(percent);
+        usage.cpu_by_name = entries;
+    }
+    *previous = current;
+    usage
 }
 
 #[tauri::command]
@@ -338,18 +405,31 @@ mod tests {
     #[test]
     fn retains_the_last_hour_and_distinguishes_unavailable_samples_from_zero() {
         let mut history = History::default();
-        history.record(0, RamSample { bytes: Some(50), ..RamSample::default() });
+        history.record(
+            0,
+            RamSample {
+                modules: ResourceUsage { bytes: Some(50), ..ResourceUsage::default() },
+                ..RamSample::default()
+            },
+        );
         history.record(0, RamSample { timestamp: 1, ..RamSample::default() });
-        history.record(0, RamSample { timestamp: HOUR_MS + 1, bytes: Some(0), ..RamSample::default() });
+        history.record(
+            0,
+            RamSample {
+                timestamp: HOUR_MS + 1,
+                modules: ResourceUsage { bytes: Some(0), ..ResourceUsage::default() },
+                ..RamSample::default()
+            },
+        );
         assert_eq!(history.samples.len(), 2);
-        assert_eq!(history.samples[0].bytes, None);
-        assert_eq!(history.samples[1].bytes, Some(0));
+        assert_eq!(history.samples[0].modules.bytes, None);
+        assert_eq!(history.samples[1].modules.bytes, Some(0));
     }
 
     #[test]
     fn drops_a_measurement_that_finishes_after_the_installation_changes() {
         let mut history = History { generation: 1, ..History::default() };
-        history.record(0, RamSample { timestamp: 1, bytes: Some(50), ..RamSample::default() });
+        history.record(0, RamSample { timestamp: 1, ..RamSample::default() });
         assert!(history.samples.is_empty());
     }
 
@@ -358,15 +438,37 @@ mod tests {
     fn groups_executables_by_module_directory_and_excludes_neighboring_paths() {
         let modules = Path::new(r"C:\Example\OSPanel\modules");
         let executable = Path::new(r"c:\example\ospanel\MODULES\PHP-8.4\bin\php-cgi.exe");
-        assert_eq!(process_module(executable, modules).as_deref(), Some("PHP-8.4"));
+        assert_eq!(process_package(executable, modules).as_deref(), Some("PHP-8.4"));
         let neighbor = Path::new(r"C:\Example\OSPanel\modules-old\PHP-8.4\bin\php-cgi.exe");
-        assert_eq!(process_module(neighbor, modules), None);
+        assert_eq!(process_package(neighbor, modules), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn groups_addon_executables_across_versions_and_excludes_other_installations() {
+        let addons = Path::new(r"C:\Example\OSPanel\addons");
+        for (path, name) in [
+            (r"c:\example\ospanel\ADDONS\Python\versions\3.13.0\python.exe", "Python"),
+            (r"C:\Example\OSPanel\addons\Python\versions\3.14.0\python.exe", "Python"),
+            (r"C:\Example\OSPanel\addons\Rust\rustup\toolchains\stable\bin\rustc.exe", "Rust"),
+            (r"C:\Example\OSPanel\addons\Go\bin\go.exe", "Go"),
+        ] {
+            assert_eq!(process_package(Path::new(path), addons).as_deref(), Some(name));
+        }
+        for path in [
+            r"C:\Example\OSPanel\addons-old\Python\python.exe",
+            r"C:\Example\SecondPanel\addons\Python\python.exe",
+            r"C:\Example\OSPanel\modules\Python\python.exe",
+            r"C:\Example\SystemPython\python.exe",
+        ] {
+            assert_eq!(process_package(Path::new(path), addons), None);
+        }
     }
 
     #[test]
     fn normalizes_cpu_time_across_cores_and_does_not_subtract_a_reused_pid() {
         let now = Instant::now();
-        let process = |module: &str, ticks| ProcessCpu { module: module.into(), ticks };
+        let process = |module: &str, ticks| ProcessCpu { name: module.into(), ticks };
         let old = CpuBaseline {
             generation: 1,
             timestamp: 1000,
@@ -385,10 +487,10 @@ mod tests {
                 ((9, 20_000_000), process("Nginx", 30_000_000)),
             ]),
         };
-        let (total, by_module) = cpu_usage(&old, &new, 4).unwrap();
+        let (total, by_name) = cpu_usage(&old, &new, 4).unwrap();
         assert_eq!(total, 10.0);
         assert_eq!(
-            by_module.iter().map(|entry| (entry.module.as_str(), entry.percent)).collect::<Vec<_>>(),
+            by_name.iter().map(|entry| (entry.name.as_str(), entry.percent)).collect::<Vec<_>>(),
             [("Apache", 5.0), ("Nginx", 5.0)]
         );
         let later = CpuBaseline { measured_at: now + SAMPLE_INTERVAL * 3, ..new };

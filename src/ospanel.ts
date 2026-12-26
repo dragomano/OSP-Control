@@ -151,12 +151,17 @@ export type OverviewMetrics = {
 
 export type ModulePort = { module: string; address: string };
 
+export type ProcessResourceUsage = {
+  bytes: number | null;
+  ramByName: { name: string; bytes: number }[];
+  cpuPercent: number | null;
+  cpuByName: { name: string; percent: number }[];
+};
+
 export type ModuleRamSample = {
   timestamp: number;
-  bytes: number | null;
-  byModule?: { module: string; bytes: number }[];
-  cpuPercent?: number | null;
-  cpuByModule?: { module: string; percent: number }[];
+  modules: ProcessResourceUsage;
+  addons: ProcessResourceUsage;
 };
 
 export type RamHistoryUpdate = { reset: boolean; samples: ModuleRamSample[] };

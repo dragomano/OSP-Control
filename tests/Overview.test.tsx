@@ -4,11 +4,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Overview } from '../src/components/pages/Overview';
 import type { Notify, Page, Service, SettingsTab } from '../src/components/shared';
 import { embeddedDict, I18nContext, makePlural, makeTranslator } from '../src/i18n';
-import type { OverviewMetrics } from '../src/ospanel';
+import type { ModuleRamSample, OverviewMetrics, ProcessResourceUsage } from '../src/ospanel';
 import * as ospanel from '../src/ospanel';
 
 const t = makeTranslator(embeddedDict('en'), embeddedDict('en'));
 const plural = makePlural(t, 'en', embeddedDict('en'));
+
+const resourceUsage = (values: Partial<ProcessResourceUsage> = {}): ProcessResourceUsage => ({
+  bytes: null,
+  ramByName: [],
+  cpuPercent: null,
+  cpuByName: [],
+  ...values,
+});
+
+const resourceSample = (
+  timestamp: number,
+  modules?: Partial<ProcessResourceUsage>,
+  addons?: Partial<ProcessResourceUsage>,
+): ModuleRamSample => ({ timestamp, modules: resourceUsage(modules), addons: resourceUsage(addons) });
 
 const metrics: OverviewMetrics = {
   servicesRunning: 2,
@@ -455,11 +469,11 @@ describe('Overview charts', () => {
       ramHistory: {
         endTime,
         samples: [
-          { timestamp: endTime - 3_615_000, bytes: 999 * 2 ** 20 },
-          { timestamp: endTime - 60_000, bytes: 0 },
-          { timestamp: endTime - 45_000, bytes: 128 * 2 ** 20 },
-          { timestamp: endTime - 30_000, bytes: null },
-          { timestamp: endTime - 15_000, bytes: 256 * 2 ** 20 },
+          resourceSample(endTime - 3_615_000, { bytes: 999 * 2 ** 20 }),
+          resourceSample(endTime - 60_000, { bytes: 0 }),
+          resourceSample(endTime - 45_000, { bytes: 128 * 2 ** 20 }),
+          resourceSample(endTime - 30_000, { bytes: null }),
+          resourceSample(endTime - 15_000, { bytes: 256 * 2 ** 20 }),
         ],
       },
     });
@@ -476,20 +490,18 @@ describe('Overview charts', () => {
       ramHistory: {
         endTime,
         samples: [
-          {
-            timestamp: endTime - 15_000,
+          resourceSample(endTime - 15_000, {
             bytes: 256 * 2 ** 20,
-            byModule: [{ module: 'Apache', bytes: 256 * 2 ** 20 }],
+            ramByName: [{ name: 'Apache', bytes: 256 * 2 ** 20 }],
             cpuPercent: 3.5,
-            cpuByModule: [{ module: 'Apache', percent: 3.5 }],
-          },
-          {
-            timestamp: endTime,
+            cpuByName: [{ name: 'Apache', percent: 3.5 }],
+          }),
+          resourceSample(endTime, {
             bytes: 128 * 2 ** 20,
-            byModule: [{ module: 'PHP', bytes: 128 * 2 ** 20 }],
+            ramByName: [{ name: 'PHP', bytes: 128 * 2 ** 20 }],
             cpuPercent: 12.5,
-            cpuByModule: [{ module: 'PHP', percent: 12.5 }],
-          },
+            cpuByName: [{ name: 'PHP', percent: 12.5 }],
+          }),
         ],
       },
     });
@@ -511,6 +523,58 @@ describe('Overview charts', () => {
     expect(cpuRanking.getByText('Apache')).toBeVisible();
     expect(cpuRanking.getByText('3.5%')).toBeVisible();
     expect(cpuRanking.queryByText('PHP')).not.toBeInTheDocument();
+  });
+
+  it('shows add-on rankings for the selected sample after the processes exit', () => {
+    const endTime = Date.now();
+    const bytes = 64 * 2 ** 20;
+    renderOverview({
+      ramHistory: {
+        endTime,
+        samples: [
+          resourceSample(
+            endTime - 15_000,
+            {},
+            {
+              bytes,
+              ramByName: [{ name: 'Python', bytes }],
+              cpuPercent: 2.5,
+              cpuByName: [{ name: 'Python', percent: 2.5 }],
+            },
+          ),
+          resourceSample(endTime, {}, { bytes: 0, cpuPercent: 0 }),
+        ],
+      },
+    });
+
+    for (const [chart, ranking, idle] of [
+      ['Add-on RAM', 'RAM by add-on', 'No add-on processes in this sample'],
+      ['Add-on CPU', 'CPU by add-on', 'No measured CPU load from add-on processes'],
+    ]) {
+      const results = within(screen.getByRole('region', { name: ranking }));
+      expect(results.getByText(idle)).toBeVisible();
+      const slider = within(screen.getByRole('region', { name: chart })).getByRole('slider');
+      fireEvent.change(slider, { target: { value: '0' } });
+      expect(results.getByText('Python')).toBeVisible();
+    }
+  });
+
+  it('hides the add-on charts when their visible history has no running processes', () => {
+    const endTime = Date.now();
+    renderOverview({
+      ramHistory: {
+        endTime,
+        samples: [
+          resourceSample(endTime - 3_615_000, {}, { bytes: 1024, cpuPercent: 1 }),
+          resourceSample(endTime - 15_000, { bytes: 1024 }),
+          resourceSample(endTime, { bytes: 1024, cpuPercent: 1 }, { bytes: 0, cpuPercent: 0 }),
+        ],
+      },
+    });
+    expect(screen.queryByRole('region', { name: 'Add-on RAM' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Add-on CPU' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Module RAM' })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Module CPU' })).toBeVisible();
   });
 
   it('groups actual backup sizes and project modification dates', async () => {

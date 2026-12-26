@@ -1034,22 +1034,40 @@ export const fetchModuleRamHistory: typeof fetchBrowserRamHistory = async (insta
     const dbCpu = cpuPercent * (0.32 + spike / 1000);
     const phpCpu = cpuPercent * (0.39 - spike / 1200);
     const apacheCpu = cpuPercent * 0.15;
+    const addonRam = [
+      { name: 'Python', bytes: Math.round((82 + 10 * Math.sin(step * 0.21)) * 2 ** 20) },
+      { name: 'Go', bytes: Math.round((38 + spike / 6) * 2 ** 20) },
+      { name: 'Rust', bytes: Math.round((96 + spike) * 2 ** 20) },
+    ];
+    const addonCpu = [
+      { name: 'Python', percent: 0.45 + 0.3 * Math.sin(step * 0.3) },
+      { name: 'Go', percent: 0.15 + spike / 160 },
+      { name: 'Rust', percent: 0.1 + spike / 35 },
+    ];
     return {
       timestamp: step * interval,
-      bytes,
-      cpuPercent,
-      cpuByModule: [
-        { module: 'MySQL-8.4', percent: dbCpu },
-        { module: 'PHP-8.3', percent: phpCpu },
-        { module: 'Apache', percent: apacheCpu },
-        { module: 'PostgreSQL-17', percent: cpuPercent - dbCpu - phpCpu - apacheCpu },
-      ],
-      byModule: [
-        { module: 'MySQL-8.4', bytes: database },
-        { module: 'PHP-8.3', bytes: php },
-        { module: 'Apache', bytes: apache },
-        { module: 'PostgreSQL-17', bytes: bytes - database - php - apache },
-      ],
+      modules: {
+        bytes,
+        cpuPercent,
+        cpuByName: [
+          { name: 'MySQL-8.4', percent: dbCpu },
+          { name: 'PHP-8.3', percent: phpCpu },
+          { name: 'Apache', percent: apacheCpu },
+          { name: 'PostgreSQL-17', percent: cpuPercent - dbCpu - phpCpu - apacheCpu },
+        ],
+        ramByName: [
+          { name: 'MySQL-8.4', bytes: database },
+          { name: 'PHP-8.3', bytes: php },
+          { name: 'Apache', bytes: apache },
+          { name: 'PostgreSQL-17', bytes: bytes - database - php - apache },
+        ],
+      },
+      addons: {
+        bytes: addonRam.reduce((total, entry) => total + entry.bytes, 0),
+        cpuPercent: addonCpu.reduce((total, entry) => total + entry.percent, 0),
+        ramByName: addonRam,
+        cpuByName: addonCpu,
+      },
     };
   });
   return { reset, samples };

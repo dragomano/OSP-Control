@@ -201,7 +201,7 @@ export function Overview({
   const eyebrow = rawDate.charAt(0).toUpperCase() + rawDate.slice(1);
   const ramSamples = ramHistory?.samples;
   const ramSample = ramSamples?.[ramSamples.length - 1];
-  const ramBytes = ramSample ? ramSample.bytes : metrics?.ramBytes || null;
+  const ramBytes = ramSample ? ramSample.modules.bytes : metrics?.ramBytes || null;
   const ports =
     panelOnline && metrics && metrics.portsOpen + metrics.portProblems === metrics.portsTotal
       ? metrics

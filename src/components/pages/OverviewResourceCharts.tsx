@@ -27,8 +27,10 @@ function ResourceTimeChart({
   onSelect,
   onPreview,
   chartRef,
+  title,
 }: {
   points: Point[];
+  title: string;
   endTime: number;
   type: 'ram' | 'cpu';
   waiting: boolean;
@@ -104,7 +106,7 @@ function ResourceTimeChart({
     >
       <header className="overview-ram-header">
         <div>
-          <h3 id={id}>{t(type === 'ram' ? 'overview.chartRam' : 'overview.chartCpu')}</h3>
+          <h3 id={id}>{title}</h3>
           <p>{scope}</p>
         </div>
         {readout && (
@@ -215,8 +217,10 @@ function ResourceChartPair({
   type,
   waiting,
   chartRef,
+  group = 'modules',
 }: {
   samples: ModuleRamSample[];
+  group?: 'modules' | 'addons';
   endTime: number;
   type: 'ram' | 'cpu';
   waiting: boolean;
@@ -227,36 +231,49 @@ function ResourceChartPair({
   const [selectedTime, setSelectedTime] = useState<number | null>(null);
   const [previewTime, setPreviewTime] = useState<number | null>(null);
   const isRam = type === 'ram';
+  const isAddon = group === 'addons';
   const points = useMemo(
     () =>
-      samples.map(({ timestamp, bytes, cpuPercent }) => ({
+      samples.map(({ timestamp, [group]: usage }) => ({
         timestamp,
-        value: isRam ? (bytes === null ? null : bytes / BYTES_PER_MEGABYTE) : (cpuPercent ?? null),
+        value: isRam ? (usage.bytes === null ? null : usage.bytes / BYTES_PER_MEGABYTE) : usage.cpuPercent,
       })),
-    [samples, isRam],
+    [samples, group, isRam],
   );
-  const available = samples.filter((sample) => (isRam ? sample.bytes !== null : sample.cpuPercent != null));
+  const available = points.filter(({ value }) => value !== null);
   const point =
     available.find(({ timestamp }) => timestamp === (previewTime ?? selectedTime)) ??
     available[available.length - 1];
+  const usage = samples.find(({ timestamp }) => timestamp === point?.timestamp)?.[group];
   const number = new Intl.NumberFormat(localeTag(lang), { maximumFractionDigits: 1 });
   const time = new Intl.DateTimeFormat(localeTag(lang), {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
   });
-  const moduleValues = isRam
-    ? point?.byModule?.map(({ module, bytes }) => ({ label: module, value: bytes }))
-    : point?.cpuByModule?.map(({ module, percent }) => ({ label: module, value: percent }));
-  const rows = (moduleValues ?? []).sort(
+  const values = isRam
+    ? usage?.ramByName.map(({ name, bytes }) => ({ label: name, value: bytes }))
+    : usage?.cpuByName.map(({ name, percent }) => ({ label: name, value: percent }));
+  const rows = (values ?? []).sort(
     (left, right) => right.value - left.value || left.label.localeCompare(right.label),
   );
   const percent = new Intl.NumberFormat(localeTag(lang), { style: 'percent', maximumFractionDigits: 2 });
+
+  const title = isAddon
+    ? t(isRam ? 'overview.chartAddonRam' : 'overview.chartAddonCpu')
+    : t(isRam ? 'overview.chartRam' : 'overview.chartCpu');
+  const rankingTitle = isAddon
+    ? t(isRam ? 'overview.chartRamByAddon' : 'overview.chartCpuByAddon')
+    : t(isRam ? 'overview.chartRamByModule' : 'overview.chartCpuByModule');
+  const idleMessage = isAddon
+    ? t(isRam ? 'overview.chartAddonRamNoProcesses' : 'overview.chartAddonCpuIdle')
+    : t(isRam ? 'overview.chartRamNoProcesses' : 'overview.chartCpuIdle');
 
   return (
     <div className="overview-resource-pair">
       <ResourceTimeChart
         chartRef={chartRef}
+        title={title}
         points={points}
         endTime={endTime}
         type={type}
@@ -266,7 +283,7 @@ function ResourceChartPair({
         onPreview={setPreviewTime}
       />
       <SectionPanel className="overview-chart overview-resource-ranking" aria-labelledby={id}>
-        <h3 id={id}>{t(isRam ? 'overview.chartRamByModule' : 'overview.chartCpuByModule')}</h3>
+        <h3 id={id}>{rankingTitle}</h3>
         {point && (
           <p>
             <time dateTime={new Date(point.timestamp).toISOString()}>{time.format(point.timestamp)}</time>
@@ -280,15 +297,7 @@ function ResourceChartPair({
             }
           />
         ) : (
-          <p className="overview-chart-empty">
-            {t(
-              !moduleValues
-                ? 'overview.chartDataUnavailable'
-                : isRam
-                  ? 'overview.chartRamNoProcesses'
-                  : 'overview.chartCpuIdle',
-            )}
-          </p>
+          <p className="overview-chart-empty">{values ? idleMessage : t('overview.chartDataUnavailable')}</p>
         )}
       </SectionPanel>
     </div>
@@ -310,6 +319,10 @@ export function OverviewResourceCharts({
       ) ?? [],
     [history, endTime],
   );
+  const showAddonRam = samples.some(({ addons }) => (addons.bytes ?? 0) > 0);
+  const showAddonCpu = samples.some(
+    ({ addons }) => addons.cpuPercent !== null && (addons.cpuPercent > 0 || (addons.bytes ?? 0) > 0),
+  );
   return (
     <div className="overview-resource-layout">
       <ResourceChartPair
@@ -325,6 +338,12 @@ export function OverviewResourceCharts({
         type="cpu"
         waiting={history !== null && history.samples.length < 2}
       />
+      {showAddonRam && (
+        <ResourceChartPair group="addons" samples={samples} endTime={endTime} type="ram" waiting={false} />
+      )}
+      {showAddonCpu && (
+        <ResourceChartPair group="addons" samples={samples} endTime={endTime} type="cpu" waiting={false} />
+      )}
     </div>
   );
 }
