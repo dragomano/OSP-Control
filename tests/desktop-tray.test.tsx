@@ -89,6 +89,37 @@ it('passes the chosen project to the native window opener from a cold tray', asy
   });
 });
 
+it('opens the configured project URL from a cold tray', async () => {
+  vi.stubGlobal('__TAURI_INTERNALS__', {});
+  native.invoke.mockImplementation(async (command: string) => {
+    if (command === 'tray_context') return { mainAvailable: false, savedView: null };
+    if (command === 'load_settings')
+      return { values: { 'ospanel.path': snapshot.path }, migrationNeeded: false };
+    if (command === 'list_tray_programs') return { items: [], revision: '1' };
+    if (command === 'begin_standalone_tray_action') return true;
+    if (command === 'read_project_file')
+      return '[other.test]\nhttps_port = 9443\n[sample.test]\nbase_url = {host_scheme}://{host}{scheme_port}/admin';
+    if (command === 'global_project_engines')
+      return { webDefaults: { tls_enabled: 'on', https_port: '8443' } };
+  });
+  native.discover.mockResolvedValue(snapshot);
+  render(<DesktopTray />);
+  await screen.findByText('OSPanel is running');
+  fireEvent.click(screen.getByRole('button', { name: /Projects/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open in browser · sample.test' }));
+
+  await waitFor(() => {
+    expect(native.invoke).toHaveBeenCalledWith('read_project_file', {
+      domain: 'sample.test',
+      baseDir: snapshot.projects?.[0].path,
+      customPath: snapshot.path,
+      file: 'project.ini',
+    });
+    expect(native.invoke).toHaveBeenCalledWith('open_in_browser', { url: 'https://sample.test:8443/admin' });
+    expect(native.invoke).toHaveBeenCalledWith('tray_window_action', { action: 'hide' });
+  });
+});
+
 it('keeps the current programs visible while refreshing them on reopen', async () => {
   let resolvePrograms!: (value: OsPanelMenuDocument) => void;
   const refreshedMenu = new Promise<OsPanelMenuDocument>((resolve) => {

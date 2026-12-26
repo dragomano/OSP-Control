@@ -37,7 +37,6 @@ pub(crate) struct ProjectWorkspace {
     installers: BTreeMap<String, String>,
     example_installer: Option<crate::example_install::View>,
     database: Option<WorkspaceDatabase>,
-    site_url: Option<String>,
     node_starter_id: Option<String>,
     node_package_manager: Option<crate::node_package_manager::PackageManager>,
     has_package_json: bool,
@@ -604,9 +603,6 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
         .map(|database| WorkspaceDatabase { engine: database.engine, name: database.name });
     let settings = sections.get(&domain);
     let node_dir = manifest_directory(root, &dir, settings, "package.json");
-    let site_url = sections
-        .get(&domain)
-        .and_then(|values| crate::composer_installer::site_url(root, &domain, values).ok());
     Ok(ProjectWorkspace {
         base_dir: external_path(&dir).to_string_lossy().into_owned(),
         content,
@@ -619,7 +615,6 @@ fn workspace(root: &Path, domain: &str, base_dir: &str) -> Result<ProjectWorkspa
         installers,
         example_installer,
         database,
-        site_url,
         node_starter_id: node_dir
             .as_deref()
             .and_then(crate::project_tasks::node_tools_for_project)

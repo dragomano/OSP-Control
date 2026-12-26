@@ -24,9 +24,11 @@ import {
   isProjectEnvironmentFile,
   type ProjectFileSave,
   type ProjectLogTarget,
+  type ProjectWebSettings,
   type ProjectWorkspace,
   projectDomains,
   projectLogSource,
+  projectOpeningUrl,
   type WorkspaceDatabase,
   type WorkspaceExampleInstaller,
 } from './projectWorkspace';
@@ -697,9 +699,23 @@ export async function openInBrowser(url: string): Promise<void> {
     return;
   }
 
+  if (!/^https?:\/\//i.test(url)) throw new Error('err.urlProtocolOnly');
   const popup = window.open(url, '_blank', 'noopener');
 
   if (popup === null) throw new Error('err.popupBlocked');
+}
+
+export async function openProjectInBrowser(project: OsPanelProject): Promise<void> {
+  const [content, global] = isTauri()
+    ? await Promise.all([
+        readProjectFile(project, 'project.ini'),
+        getGlobalProjectEngines().catch(() => null),
+      ])
+    : [demoProjectFiles.get(`${project.path}/project.ini`) ?? null, null];
+  const values = projectDomains(content, project.domain).find(
+    ({ domain }) => domain === project.domain,
+  )?.values;
+  await openInBrowser(projectOpeningUrl(project.domain, values ?? {}, project.ssl, global?.webDefaults));
 }
 
 export async function openProjectFolder(path: string): Promise<void> {
@@ -1364,6 +1380,7 @@ export type GlobalProjectEngines = {
   httpEngine: string;
   phpEngine: string;
   nodeEngine: string;
+  webDefaults?: ProjectWebSettings;
 };
 
 export type AddonsState = {

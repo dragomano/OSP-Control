@@ -318,9 +318,7 @@ export function ProjectWorkspace({
   const fileError = editingFile && !fileState ? fileErrors[file] : undefined;
   const displayedError = error || fileError;
   const selectedDomain = displayProjectDomain(domain);
-  const siteUrl =
-    (!iniDirty && domain === project.domain && !values.base_url ? doc?.siteUrl : null) ||
-    projectOpeningUrl(domain, values, project.ssl);
+  const siteUrl = projectOpeningUrl(domain, values, project.ssl, globals?.webDefaults);
   const inherited = (key: string, global?: string) =>
     values[key] && values[key] !== 'auto' ? values[key] : global || t('projects.engineUnset');
   useEffect(() => {
@@ -868,6 +866,7 @@ export function ProjectWorkspace({
             <Button
               type="button"
               className="secondary-button"
+              disabled={!doc}
               onClick={() => void run(() => openInBrowser(siteUrl))}
             >
               <ArrowUpRight size={15} />

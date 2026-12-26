@@ -106,6 +106,7 @@ import {
   openPanelFolder,
   openProjectConsole,
   openProjectFolder,
+  openProjectInBrowser,
   type ProjectDatabaseChoice,
   panelOnline,
   previewProjectDeletion,
@@ -1336,7 +1337,7 @@ function App({
       try {
         switch (action.action) {
           case 'browser':
-            await openInBrowser(`${project.ssl ? 'https' : 'http'}://${project.domain}`);
+            await openProjectInBrowser(project);
             break;
           case 'folder':
             await openProjectFolder(project.path);

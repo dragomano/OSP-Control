@@ -26,7 +26,6 @@ export type ProjectWorkspace = {
   installers?: Record<string, 'pending' | 'installed' | null>;
   exampleInstaller?: WorkspaceExampleInstaller | null;
   database?: WorkspaceDatabase | null;
-  siteUrl?: string | null;
   nodeStarterId?: string | null;
   nodePackageManager?: NodePackageManager | null;
   hasPackageJson?: boolean;
@@ -36,6 +35,9 @@ export type ProjectWorkspace = {
 };
 export type ProjectFileSave = { content: string; backupPath: string | null };
 export type ProjectDomainSettings = { domain: string; values: Record<string, string> };
+export type ProjectWebSettings = Partial<
+  Record<'tls_enabled' | 'http_port' | 'https_port' | 'base_url', string>
+>;
 export type ProjectLogTarget = { domain: string } & (
   | { kind: 'access' | 'error' }
   | { kind: 'php'; file: string }
@@ -160,22 +162,28 @@ export function projectFileLanguage(file: string): string {
 
 export function projectOpeningUrl(
   domain: string,
-  values: Record<string, string>,
+  values: ProjectWebSettings,
   defaultTls: boolean,
+  defaults?: ProjectWebSettings,
 ): string {
-  const tls = values.tls_enabled === 'on' || (values.tls_enabled !== 'off' && defaultTls);
+  const explicit = (value?: string) => (value && value !== 'auto' ? value : undefined);
+  const setting = (key: keyof ProjectWebSettings, fallback: string) =>
+    explicit(values[key]) ?? explicit(defaults?.[key]) ?? fallback;
+  const tls = setting('tls_enabled', defaults || defaultTls ? 'on' : 'off') !== 'off';
   const scheme = tls ? 'https' : 'http';
-  const port = values[tls ? 'https_port' : 'http_port'];
-  const suffix = port && port !== 'auto' && port !== (tls ? '443' : '80') ? `:${port}` : '';
+  const httpPort = setting('http_port', '80');
+  const httpsPort = setting('https_port', '443');
+  const port = tls ? httpsPort : httpPort;
+  const suffix = port === (tls ? '443' : '80') ? '' : `:${port}`;
   const variables: Record<string, string> = {
     host: domain,
     host_decoded: displayProjectDomain(domain),
     host_scheme: scheme,
     scheme_port: suffix,
-    http_port: values.http_port || '80',
-    https_port: values.https_port || '443',
+    http_port: httpPort,
+    https_port: httpsPort,
   };
-  return (values.base_url || '{host_scheme}://{host}{scheme_port}').replace(
+  return setting('base_url', '{host_scheme}://{host}{scheme_port}').replace(
     /\{([a-z_]+)\}/g,
     (match, key: string) => variables[key] ?? match,
   );

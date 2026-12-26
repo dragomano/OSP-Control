@@ -845,6 +845,7 @@ pub(crate) struct GlobalProjectEngines {
     pub(crate) http_engine: String,
     pub(crate) php_engine: String,
     pub(crate) node_engine: String,
+    web_defaults: BTreeMap<&'static str, String>,
 }
 
 #[tauri::command]
@@ -866,11 +867,15 @@ pub(crate) fn read_global_project_engines(root: &Path) -> Result<GlobalProjectEn
         .and_then(dat_node_map)
         .ok_or_else(|| CommandError::new("err.programDatCorrupt"))?;
 
-    let engine = |key: &str| projects.get(key).map(|node| dat_string_value(node)).unwrap_or_default();
+    let value = |key: &str| projects.get(key).map(|node| dat_string_value(node)).unwrap_or_default();
     Ok(GlobalProjectEngines {
-        http_engine: engine("http_engine"),
-        php_engine: engine("php_engine"),
-        node_engine: engine("node_engine"),
+        http_engine: value("http_engine"),
+        php_engine: value("php_engine"),
+        node_engine: value("node_engine"),
+        web_defaults: ["tls_enabled", "http_port", "https_port", "base_url"]
+            .into_iter()
+            .map(|key| (key, value(key)))
+            .collect(),
     })
 }
 
@@ -1416,6 +1421,36 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn global_project_settings_include_browser_defaults() {
+        let fixture = RenameFixture::empty();
+        let system = fixture.0.join("system");
+        fs::create_dir_all(&system).unwrap();
+        fs::write(
+            system.join("program.dat"),
+            r#"{"_children":[{"key":"projects","value":{"_children":[
+                {"key":"http_engine","value":{"_value":"Nginx"}},
+                {"key":"tls_enabled","value":{"_value":false}},
+                {"key":"http_port","value":{"_value":8080}},
+                {"key":"https_port","value":{"_value":8443}},
+                {"key":"base_url","value":{"_value":"{host_scheme}://{host}{scheme_port}/admin"}}
+            ]}}]}"#,
+        )
+        .unwrap();
+
+        let globals = serde_json::to_value(read_global_project_engines(&fixture.0).unwrap()).unwrap();
+        assert_eq!(globals["httpEngine"], "Nginx");
+        assert_eq!(
+            globals["webDefaults"],
+            serde_json::json!({
+                "tls_enabled": "off",
+                "http_port": "8080",
+                "https_port": "8443",
+                "base_url": "{host_scheme}://{host}{scheme_port}/admin"
+            })
+        );
     }
 
     #[test]

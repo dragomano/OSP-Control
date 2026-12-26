@@ -17,7 +17,6 @@ const mocks = vi.hoisted(() => ({
   listEditors: vi.fn(),
   listProjectEditors: vi.fn(),
   openProjectEditor: vi.fn(),
-  openInBrowser: vi.fn(),
   openProjectFolder: vi.fn(),
   openProjectConsole: vi.fn(),
   openInEditor: vi.fn(),
@@ -104,6 +103,7 @@ const stubClipboard = (impl: () => Promise<void>) => {
 
 beforeEach(() => {
   localStorage.clear();
+  vi.spyOn(window, 'open').mockReturnValue({} as Window);
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.listEditors.mockResolvedValue([{ id: 'vscode', name: 'VS Code', exe: 'code' }]);
   mocks.listProjectEditors.mockResolvedValue([]);
@@ -129,7 +129,10 @@ beforeEach(() => {
   }));
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('Projects browser opening', () => {
   it('displays a decoded IDN while activity, opening and renaming keep canonical identifiers', async () => {
@@ -138,7 +141,6 @@ describe('Projects browser opening', () => {
     const canonical = 'xn--80aae1b9a9d.test';
     const readable = '\u0432\u0430\u043b\u044e\u0442\u0430.test';
     const idn = Object.freeze({ ...shopProject, domain: canonical, path: `C:\\OSPanel\\home\\${canonical}` });
-    mocks.openInBrowser.mockResolvedValue(undefined);
     mocks.getProjectActivity.mockResolvedValue([
       {
         domain: canonical,
@@ -159,7 +161,7 @@ describe('Projects browser opening', () => {
     expect(mocks.getProjectActivity).toHaveBeenCalledWith([canonical]);
     fireEvent.click(screen.getByRole('button', { name: 'Open' }));
     await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(`${readable} opened in browser`));
-    expect(mocks.openInBrowser).toHaveBeenCalledWith(`https://${canonical}`);
+    expect(window.open).toHaveBeenCalledWith(`https://${canonical}`, '_blank', 'noopener');
 
     fireEvent.click(within(openRowMenu()).getByRole('menuitem', { name: 'Rename domain' }));
     const dialog = screen.getByRole('dialog', { name: 'Rename domain' });
@@ -188,7 +190,7 @@ describe('Projects browser opening', () => {
 
   it('reports a blocked popup instead of showing the success notification', async () => {
     const notify = vi.fn<Notify>();
-    mocks.openInBrowser.mockRejectedValue(new Error('err.popupBlocked'));
+    vi.mocked(window.open).mockReturnValue(null);
 
     renderProjects(notify, [shopProject]);
     fireEvent.click(screen.getByRole('button', { name: 'Open' }));
@@ -199,18 +201,31 @@ describe('Projects browser opening', () => {
     expect(notify).not.toHaveBeenCalledWith('my-shop.test opened in browser');
   });
 
-  it('passes the project URL to the browser opener', async () => {
+  it.each([
+    ['http_port = 8080\n', 'http://my-shop.test:8080'],
+    ['base_url = https://portal.example/shop\n', 'https://portal.example/shop'],
+  ])('opens the address configured by %j', async (setting, url) => {
     const notify = vi.fn<Notify>();
-    mocks.openInBrowser.mockResolvedValue(undefined);
+    const { saveProjectFile } = await vi.importActual<typeof import('../src/ospanel')>('../src/ospanel');
+    const project = {
+      ...shopProject,
+      path: `${shopProject.path}-${setting.startsWith('base_url') ? 'url' : 'port'}`,
+    };
+    await saveProjectFile(
+      project,
+      'project.ini',
+      null,
+      `[my-shop.test]\ntls_enabled = off # local HTTP\n${setting}`,
+    );
 
-    renderProjects(notify, [shopProject]);
+    renderProjects(notify, [project]);
     const openButton = screen.getByRole('button', { name: 'Open' });
     expect(openButton).toHaveAttribute('title', 'Open');
     expect(openButton.textContent).toBe('');
     fireEvent.click(openButton);
 
-    await vi.waitFor(() => expect(mocks.openInBrowser).toHaveBeenCalledWith('https://my-shop.test'));
-    expect(notify).toHaveBeenCalledWith('my-shop.test opened in browser');
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('my-shop.test opened in browser'));
+    expect(window.open).toHaveBeenCalledWith(url, '_blank', 'noopener');
   });
 });
 

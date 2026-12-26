@@ -17,9 +17,9 @@ import {
 import type { OsPanelMenuDocument } from '../menu';
 import {
   discoverOsPanel,
-  openInBrowser,
   openProjectConsole,
   openProjectFolder,
+  openProjectInBrowser,
   refreshService,
   restartOsPanel,
   startOsPanel,
@@ -273,8 +273,7 @@ export function DesktopTray() {
         await command('tray_window_action', { action: 'project_settings', domain: project.domain });
         return;
       }
-      if (action.action === 'browser')
-        await openInBrowser(`${project.ssl ? 'https' : 'http'}://${project.domain}`);
+      if (action.action === 'browser') await openProjectInBrowser(project);
       if (action.action === 'folder') await openProjectFolder(project.path);
       if (action.action === 'console') await openProjectConsole(project.domain);
       await command('tray_window_action', { action: 'hide' });

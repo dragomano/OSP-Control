@@ -30,12 +30,12 @@ import {
   listEditors,
   listProjectEditors,
   type OsPanelProject,
-  openInBrowser,
   openInEditor,
   openProjectActivityFile,
   openProjectConsole,
   openProjectEditor,
   openProjectFolder,
+  openProjectInBrowser,
 } from '../../ospanel';
 import { displayProjectDomain } from '../../projectDomain';
 import { mergeProjectEditors, type ProjectEditor } from '../../projectEditors';
@@ -384,7 +384,7 @@ function ProjectsContent({
 
   const openProject = async (project: OsPanelProject) => {
     try {
-      await openInBrowser(`${project.ssl ? 'https' : 'http'}://${project.domain}`);
+      await openProjectInBrowser(project);
       notify(t('projects.toastOpened', { domain: displayProjectDomain(project.domain) }));
     } catch (error) {
       notify(errorText(t, error, 'projects.toastOpenFailed'));

@@ -109,6 +109,23 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('opens the configured workspace URL with the inherited scheme and port', async () => {
+  mocks.readProjectWorkspace.mockResolvedValue({
+    baseDir: project.path,
+    content: '[shop.test]\nbase_url = {host_scheme}://{host}{scheme_port}/admin\n',
+    files: [],
+  });
+  mocks.getGlobalProjectEngines.mockResolvedValue({
+    webDefaults: { tls_enabled: 'off', http_port: '8080' },
+  });
+  setup();
+
+  const open = screen.getByRole('button', { name: t('common.open') });
+  await waitFor(() => expect(open).toBeEnabled());
+  fireEvent.click(open);
+  expect(mocks.openInBrowser).toHaveBeenCalledWith('http://shop.test:8080/admin');
+});
+
 it('passes the chosen framework to the package initializer after a manager is selected', async () => {
   mocks.readProjectWorkspace.mockResolvedValue({
     baseDir: project.path,
