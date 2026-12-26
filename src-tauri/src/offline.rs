@@ -348,6 +348,12 @@ mod tests {
             let mut f = fs::File::create(full).unwrap();
             f.write_all(content.as_bytes()).unwrap();
         }
+
+        fn expected_project_path(&self, folder: &str) -> String {
+            // The temp directory can contain Windows short names, but scan results use canonical paths.
+            let path = fs::canonicalize(self.0.join("home").join(folder)).unwrap();
+            external_path(&path).to_string_lossy().into_owned()
+        }
     }
     impl Drop for Fixture {
         fn drop(&mut self) {
@@ -378,7 +384,7 @@ mod tests {
         assert_eq!(projects.len(), 2);
 
         let site = projects.iter().find(|p| p.domain == "site.test").unwrap();
-        assert_eq!(site.path, f.0.join("home").join("site.test").to_string_lossy());
+        assert_eq!(site.path, f.expected_project_path("site.test"));
         assert_eq!(site.php, "8.3");
         assert_eq!(site.r#type, "Apache");
         assert!(site.ssl);
@@ -406,7 +412,7 @@ mod tests {
         let [api, shop] = projects.as_slice() else { panic!("expected both configured domains") };
         assert_eq!(api.domain, "api.test");
         assert_eq!(shop.domain, "shop.test");
-        assert_eq!(api.path, f.0.join("home").join("shared").to_string_lossy());
+        assert_eq!(api.path, f.expected_project_path("shared"));
         assert_eq!(shop.path, api.path);
         assert_eq!(api.r#type, "Nginx");
         assert_eq!(api.php, "-");
