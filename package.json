@@ -30,8 +30,8 @@
     "@tauri-apps/api": "~2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",
     "highlight.js": "^11.13.0",
-    "lucide-react": "^1.94.0",
-    "marked": "^18.4.2",
+    "lucide-react": "^1.96.0",
+    "marked": "^18.4.4",
     "preact": "^11.3.0",
     "punycode": "^2.3.1",
     "react": "catalog:",
@@ -39,7 +39,7 @@
     "react-select": "^5.10.2"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.11",
+    "@biomejs/biome": "^2.6.12",
     "@fortawesome/fontawesome-free-ospanel": "npm:@fortawesome/fontawesome-free@6.5.2",
     "@preact/preset-vite": "^2.10.6",
     "@tailwindcss/vite": "^4.3.5",
@@ -49,13 +49,13 @@
     "@types/node": "^26.6.12",
     "@types/react": "catalog:",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "@vitest/coverage-v8": "5.1.2",
     "daisyui": "^5.8.3",
     "jsdom": "^31.3.0",
     "tailwindcss": "^4.3.5",
     "typescript": "catalog:",
-    "vite": "^8.4.4",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   }
 }

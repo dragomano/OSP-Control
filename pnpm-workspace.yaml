@@ -6,7 +6,7 @@ catalog:
   "@types/react": ^19.3.4
   react: ^19.3.1
   react-dom: ^19.3.1
-  typescript: ^7.0.2
+  typescript: ^7.1.2
 
 allowBuilds:
   # Fonts and metadata are shipped ready to use; skip the attribution-only postinstall.
