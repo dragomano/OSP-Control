@@ -10,7 +10,8 @@ use crate::panel_api::{
     DocumentationLinks, ModuleActions, ModuleConnection, Project, Service, classify_module,
     module_connection, module_port, profile_port,
 };
-use crate::paths::normalize_project_domain;
+use crate::paths::{external_path, normalize_project_domain};
+use crate::project_workspace::{child, sections_if_present};
 
 /// A service reconstructed from disk, including the listener port used by the overview.
 #[derive(Clone)]
@@ -277,9 +278,11 @@ pub(crate) fn panel_tls_default(root: &Path) -> bool {
     }
 }
 
-/// Projects from `home/<domain>` directories, mirroring the `/getprojects` shape.
+/// Projects from the domain sections of each home directory's project.ini.
 pub(crate) fn scan_projects(root: &Path) -> Vec<Project> {
-    let home = root.join("home");
+    let Ok(home) = child(root, "home") else {
+        return Vec::new();
+    };
     let Ok(entries) = fs::read_dir(&home) else {
         return Vec::new();
     };
@@ -287,49 +290,46 @@ pub(crate) fn scan_projects(root: &Path) -> Vec<Project> {
     let default_tls = panel_tls_default(root);
     let mut out = Vec::new();
     for entry in entries.flatten() {
-        if !entry.path().is_dir() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
-        let domain = entry.file_name().to_string_lossy().into_owned();
-        if domain.starts_with(crate::backups::RESTORE_STAGE_PREFIX) {
+        let folder = entry.file_name();
+        let Some(folder) = folder.to_str() else { continue };
+        if folder.starts_with(crate::backups::RESTORE_STAGE_PREFIX) {
             continue;
         }
-        let domain = normalize_project_domain(&domain).unwrap_or(domain);
-
-        let values = fs::read_to_string(entry.path().join(".osp").join("project.ini"))
-            .ok()
-            .map(|content| project_section(&content, &domain))
-            .unwrap_or_default();
-
-        let base_dir = values.get("base_dir").filter(|value| !value.is_empty());
-        let path = match base_dir {
-            Some(dir) => dir.clone(),
-            None => home.join(&domain).to_string_lossy().into_owned(),
+        let Ok(dir) = child(&home, folder) else { continue };
+        let sections = match sections_if_present(&dir) {
+            Ok(Some(sections)) => sections,
+            Ok(None) => {
+                let domain = normalize_project_domain(folder).unwrap_or_else(|_| folder.to_owned());
+                BTreeMap::from([(domain, BTreeMap::new())])
+            }
+            Err(_) => continue,
         };
-
-        let php_engine = values.get("php_engine").cloned().unwrap_or_default();
-        let php = if php_engine.is_empty() {
-            "-".into()
-        } else {
-            php_engine.strip_prefix("PHP-").unwrap_or(&php_engine).to_string()
-        };
-
-        let http_engine = values.get("http_engine").cloned().unwrap_or_default();
-        let r#type = if http_engine.is_empty() { "-".into() } else { http_engine };
-
-        let tls_state = match values.get("tls_enabled").map(String::as_str) {
-            Some("on") => "on",
-            Some("off") => "off",
-            _ => "auto",
-        };
-        out.push(Project {
-            domain,
-            path,
-            php,
-            r#type,
-            ssl: effective_tls(tls_state, default_tls),
-            tls: tls_state.to_string(),
-        });
+        let dir = external_path(&dir);
+        let folder_path = dir.to_string_lossy();
+        for (domain, values) in sections {
+            let path = values
+                .get("base_dir")
+                .filter(|value| !value.is_empty())
+                .map_or(folder_path.as_ref(), String::as_str);
+            let php = values.get("php_engine").filter(|value| !value.is_empty()).map_or("-", String::as_str);
+            let http = values.get("http_engine").filter(|value| !value.is_empty()).map_or("-", String::as_str);
+            let tls = match values.get("tls_enabled").map(String::as_str) {
+                Some("on") => "on",
+                Some("off") => "off",
+                _ => "auto",
+            };
+            out.push(Project {
+                domain,
+                path: path.into(),
+                php: php.strip_prefix("PHP-").unwrap_or(php).into(),
+                r#type: http.into(),
+                ssl: effective_tls(tls, default_tls),
+                tls: tls.into(),
+            });
+        }
     }
 
     out.sort_by_key(|p| p.domain.to_lowercase());
@@ -398,6 +398,32 @@ mod tests {
         // A missing project.ini means "auto" — the panel's documented default is on.
         assert!(static_site.ssl);
         assert_eq!(static_site.tls, "auto");
+    }
+
+    #[test]
+    fn projects_in_a_shared_directory_keep_their_domains_and_settings() {
+        let f = Fixture::new();
+        f.file(
+            "home/shared/.osp/project.ini",
+            "[Shop.Test]\nhttp_engine = Apache\nphp_engine = PHP-8.3\ntls_enabled = on\n\
+             [api.test] ; API project\nhttp_engine = Nginx\ntls_enabled = off\n",
+        );
+        f.file("home/empty.test/.osp/project.ini", "; No domains configured\n");
+
+        let projects = scan_projects(&f.0);
+        let [api, shop] = projects.as_slice() else { panic!("expected both configured domains") };
+        assert_eq!(api.domain, "api.test");
+        assert_eq!(shop.domain, "shop.test");
+        assert_eq!(api.path, f.0.join("home").join("shared").to_string_lossy());
+        assert_eq!(shop.path, api.path);
+        assert_eq!(api.r#type, "Nginx");
+        assert_eq!(api.php, "-");
+        assert_eq!(api.tls, "off");
+        assert!(!api.ssl);
+        assert_eq!(shop.r#type, "Apache");
+        assert_eq!(shop.php, "8.3");
+        assert_eq!(shop.tls, "on");
+        assert!(shop.ssl);
     }
 
     #[test]
