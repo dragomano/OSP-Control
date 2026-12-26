@@ -292,6 +292,8 @@ pub(crate) struct InstallConfig {
     pub project_variants: Option<ComposerProjectVariants>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_build_script: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pnpm_allowed_builds: Vec<String>,
     #[serde(default)]
     pub scripts: bool,
     #[serde(default)]
@@ -610,6 +612,20 @@ pub(crate) fn valid_id(id: &str) -> bool {
         && id.as_bytes()[0].is_ascii_alphanumeric()
         && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
+
+fn npm_package_name(name: &str) -> bool {
+    let valid_part = |part: &str| {
+        part.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+            && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.".contains(&b))
+    };
+    name.len() <= 214
+        && match name.strip_prefix('@') {
+            Some(scoped) => scoped.split_once('/').is_some_and(|(scope, package)| {
+                valid_part(scope) && valid_part(package)
+            }),
+            None => valid_part(name),
+        }
+}
 pub(crate) fn relative(path: &str) -> bool {
     !path.is_empty()
         && path.len() <= 240
@@ -717,6 +733,9 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
             })
             && (install.create_project.is_empty() || composer_create_project(&install.create_project))
             && install.node_build_script.as_deref().is_none_or(valid_id)
+            && (install.pnpm_allowed_builds.is_empty() || install.node_build_script.is_some())
+            && install.pnpm_allowed_builds.len() <= 64
+            && install.pnpm_allowed_builds.iter().all(|name| npm_package_name(name))
             && install.project_variants.as_ref().is_none_or(|variants| {
                 let mut selections = BTreeSet::new();
                 has_composer

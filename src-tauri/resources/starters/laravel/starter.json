@@ -209,6 +209,7 @@
     },
     "createProject": "laravel/laravel",
     "nodeBuildScript": "build",
+    "pnpmAllowedBuilds": ["esbuild"],
     "projectVariants": {
       "label": {
         "en": "Laravel starter kit",

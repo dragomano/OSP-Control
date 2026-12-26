@@ -1088,6 +1088,28 @@ fn configure_scaffold(
     Ok(())
 }
 
+fn configure_pnpm_builds(
+    application: &Path,
+    install: &InstallConfig,
+    manager: PackageManager,
+) -> Result<(), CommandError> {
+    if manager != PackageManager::Pnpm || install.pnpm_allowed_builds.is_empty() {
+        return Ok(());
+    }
+    let workspace = child(application, "pnpm-workspace.yaml")?;
+    let mut output = match fs::OpenOptions::new().write(true).create_new(true).open(workspace) {
+        Ok(output) => output,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut yaml = String::from("allowBuilds:\n");
+    for package in install.pnpm_allowed_builds.iter().collect::<std::collections::BTreeSet<_>>() {
+        yaml.push_str(&format!("  {package:?}: true\n"));
+    }
+    output.write_all(yaml.as_bytes())?;
+    Ok(())
+}
+
 fn install_node_scaffold(
     root: &Path,
     domain: &str,
@@ -1103,7 +1125,8 @@ fn install_node_scaffold(
     let settings = sections_at(&dir)?;
     let package_dir = manifest_directory(root, &dir, settings.get(&domain), "package.json");
     let manager = node_package_manager::project_manager(&dir, package_dir.as_deref().unwrap_or(&dir))?;
-    let script = install_of(doc)?.node_build_script.as_deref().ok_or_else(project_starters::invalid)?;
+    let install = install_of(doc)?;
+    let script = install.node_build_script.as_deref().ok_or_else(project_starters::invalid)?;
     composer_installer::progress(progress, "preparing", String::new());
     composer_installer::install_application(
         &doc.manifest.id,
@@ -1132,6 +1155,7 @@ fn install_node_scaffold(
         },
         |application, engine| {
             let manager = node_package_manager::project_manager(&dir, application)?;
+            configure_pnpm_builds(application, install, manager)?;
             let runner = Runner::resolve(root, engine, manager)?;
             let mut command = runner.command(application, false, &[])?;
             if template.packages.is_empty() {
@@ -1196,7 +1220,7 @@ pub(crate) async fn install_project_starter(
             if engine.is_empty() || engine == "auto" {
                 None
             } else {
-                Some((script, crate::node_package_manager::Runner::resolve(&root, &engine, manager)?))
+                Some((script, manager, Runner::resolve(&root, &engine, manager)?))
             }
         } else {
             None
@@ -1258,9 +1282,10 @@ pub(crate) async fn install_project_starter(
             },
             |published, php| {
                 let application = application_root(published, &doc)?;
-                if let Some((script, runner)) = frontend
+                if let Some((script, manager, runner)) = frontend
                     && let Some(package) = crate::project_tasks::node_package(&application)
                 {
+                    configure_pnpm_builds(&application, install, manager)?;
                     let module = child(&child(&root, "modules")?, php)?;
                     let ini = external_path(&child(&module, "php.ini")?);
                     let paths = std::slice::from_ref(&module);
@@ -2289,6 +2314,30 @@ mod tests {
             render_config(template, &escaped, &[]).unwrap(),
             "if ($enabled) { run('{a_b123}', {$var}); }"
         );
+    }
+
+    #[test]
+    fn pnpm_build_permissions_are_package_owned_and_preserve_existing_workspace() {
+        let f = Fixture::new("laravel", "en");
+        let mut doc =
+            project_starters::defaults().unwrap().into_iter().find(|doc| doc.manifest.id == "laravel").unwrap();
+        doc.manifest.id = "example-framework".into();
+        doc.manifest.install.as_mut().unwrap().pnpm_allowed_builds =
+            vec!["example-native".into(), "@example/browser".into()];
+        project_starters::validate(&doc).unwrap();
+        let install = install_of(&doc).unwrap();
+        let workspace = f.project.join("pnpm-workspace.yaml");
+        configure_pnpm_builds(&f.project, install, PackageManager::Npm).unwrap();
+        assert!(!workspace.exists());
+        configure_pnpm_builds(&f.project, install, PackageManager::Pnpm).unwrap();
+        assert_eq!(
+            fs::read_to_string(&workspace).unwrap(),
+            "allowBuilds:\n  \"@example/browser\": true\n  \"example-native\": true\n"
+        );
+        let existing = "allowBuilds:\n  example-native: false\n";
+        fs::write(&workspace, existing).unwrap();
+        configure_pnpm_builds(&f.project, install, PackageManager::Pnpm).unwrap();
+        assert_eq!(fs::read_to_string(&workspace).unwrap(), existing);
     }
 
     #[test]

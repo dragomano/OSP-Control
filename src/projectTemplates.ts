@@ -157,6 +157,7 @@ export type StarterInstall = {
   projectVariants?: ComposerProjectVariants;
   nodeScaffold?: NodeScaffold;
   nodeBuildScript?: string;
+  pnpmAllowedBuilds?: string[];
   archive?: {
     release?: { url: string; path: string[] };
     url: string;

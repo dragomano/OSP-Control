@@ -284,6 +284,9 @@ describe('ProjectStartersWorkspace', () => {
     fireEvent.change(checksums, { target: { value: `${previous}\n8.6=${hash}` } });
     fireEvent.click(screen.getByRole('tab', { name: 'Install options' }));
     fireEvent.change(screen.getByLabelText('Frontend build script'), { target: { value: 'build-assets' } });
+    fireEvent.change(screen.getByLabelText('Packages allowed to run build scripts in pnpm (one per line)'), {
+      target: { value: 'example-native\n@example/browser' },
+    });
     fireEvent.click(screen.getByRole('tab', { name: 'Application setup' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Run a script from the starter package' }));
     fireEvent.change(screen.getByLabelText('Setup command, one argument per line'), {
@@ -300,6 +303,7 @@ describe('ProjectStartersWorkspace', () => {
       archive: { sha256ByPhpVersion: { '8.6': hash } },
       payload: { composerName: 'example/forum' },
       nodeBuildScript: 'build-assets',
+      pnpmAllowedBuilds: ['example-native', '@example/browser'],
       setup: {
         packageScript: true,
         command: ['example.php', '{file}'],

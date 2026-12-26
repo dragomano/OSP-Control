@@ -1622,6 +1622,7 @@
   "starter.phasesHint": "Радкі стану падчас работы інсталятара; невыкарыстоўваныя фазы застаюцца пустымі.",
   "starter.phpMinVersion": "Мінімальная версія PHP (асноўная.дадатковая)",
   "starter.phpVersions": "Сумяшчальныя версіі PHP (па адной на радок)",
+  "starter.pnpmAllowedBuilds": "Пакеты, якім дазволена запускаць скрыпты зборкі ў pnpm (па адным у радку)",
   "starter.projectVariant": "Варыянт праекта",
   "starter.projectVariantLabel": "Подпіс поля выбару",
   "starter.projectVariants": "Стартавыя камплекты",

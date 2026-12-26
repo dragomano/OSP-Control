@@ -815,13 +815,24 @@ export function ProjectStartersWorkspace({
                 {engineKind === 'composer' && <p>{t('starter.projectVariantsHint')}</p>}
               </SectionHeader>
               {installField('starter.nodeBuildScript', install.nodeBuildScript ?? '', (value) =>
-                changeInstall({ nodeBuildScript: value.trim() || undefined }),
+                changeInstall({
+                  nodeBuildScript: value.trim() || undefined,
+                  pnpmAllowedBuilds: value.trim() ? install.pnpmAllowedBuilds : undefined,
+                }),
               )}
               {nodeBuildScriptInvalid && (
                 <NoticeText role="alert" className="workspace-error">
                   {t('starter.nodeBuildScriptInvalid')}
                 </NoticeText>
               )}
+              {install.nodeBuildScript &&
+                collectionArea(
+                  'starter.pnpmAllowedBuilds',
+                  install.pnpmAllowedBuilds ?? [],
+                  (names) => names.join('\n'),
+                  (value) => [...new Set(parseList(value))],
+                  (pnpmAllowedBuilds) => changeInstall({ pnpmAllowedBuilds }),
+                )}
               {install.nodeScaffold &&
                 objectEditor(
                   'nodeScaffold',

@@ -1617,6 +1617,7 @@
   "starter.phasesHint": "Líneas de estado mientras se ejecuta el instalador; las fases no usadas quedan en blanco.",
   "starter.phpMinVersion": "Versión mínima de PHP (mayor.menor)",
   "starter.phpVersions": "Versiones compatibles de PHP (una por línea)",
+  "starter.pnpmAllowedBuilds": "Paquetes autorizados a ejecutar scripts de compilación en pnpm (uno por línea)",
   "starter.projectVariant": "Variante del proyecto",
   "starter.projectVariantLabel": "Etiqueta del selector",
   "starter.projectVariants": "Kits de inicio",

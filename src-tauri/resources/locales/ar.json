@@ -1632,6 +1632,7 @@
   "starter.phasesHint": "سطور الحالة التي تظهر أثناء التثبيت. تبقى المراحل غير المستخدمة فارغة.",
   "starter.phpMinVersion": "الحد الأدنى لإصدار PHP (رئيسي.فرعي)",
   "starter.phpVersions": "إصدارات PHP المتوافقة (إصدار لكل سطر)",
+  "starter.pnpmAllowedBuilds": "الحزم المسموح لها بتشغيل برامج البناء في pnpm (حزمة لكل سطر)",
   "starter.projectVariant": "خيار المشروع",
   "starter.projectVariantLabel": "تسمية حقل الاختيار",
   "starter.projectVariants": "حزم البداية",
