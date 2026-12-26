@@ -11,7 +11,7 @@ use crate::panel_api::{
     module_connection, module_port, profile_port,
 };
 use crate::paths::{external_path, normalize_project_domain};
-use crate::project_workspace::{child, sections_if_present};
+use crate::project_workspace::{child, home_project_dir, sections_at, sections_if_present};
 
 /// A service reconstructed from disk, including the listener port used by the overview.
 #[derive(Clone)]
@@ -222,31 +222,27 @@ pub(crate) fn ini_sections(content: &str) -> Vec<(String, BTreeMap<String, Strin
     sections
 }
 
-/// Values of the section named after the domain; with no such section, the only one.
-fn project_section(content: &str, domain: &str) -> BTreeMap<String, String> {
-    let sections = ini_sections(content);
-    sections
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case(domain))
-        .or_else(|| sections.first().filter(|_| sections.len() == 1))
-        .map(|(_, values)| values.clone())
-        .unwrap_or_default()
-}
-
-/// The raw per-project TLS state from `.osp/project.ini`: "on" | "off" | "auto".
-/// Read from disk rather than the panel API, which reports the *effective* state
-/// (the `auto` value resolved against the global default) and reads as enabled for
-/// every project, hiding which projects actually configure TLS.
-pub(crate) fn project_tls_state(root: &Path, domain: &str) -> &'static str {
-    let Some(content) =
-        fs::read_to_string(root.join("home").join(domain).join(".osp").join("project.ini")).ok()
-    else {
-        return "auto";
-    };
-    match project_section(&content, domain).get("tls_enabled").map(String::as_str) {
+fn tls_state(value: Option<&String>) -> &'static str {
+    match value.map(String::as_str) {
         Some("on") => "on",
         Some("off") => "off",
         _ => "auto",
+    }
+}
+
+/// Recover the raw TLS setting from disk because the panel API reports an effective flag.
+pub(crate) fn apply_project_tls(root: &Path, projects: &mut [Project]) {
+    let default_tls = panel_tls_default(root);
+    for project in projects {
+        let sections = home_project_dir(root, &project.path).and_then(|dir| sections_at(&dir));
+        let value = sections
+            .as_ref()
+            .ok()
+            .and_then(|sections| sections.get(&project.domain))
+            .and_then(|values| values.get("tls_enabled"));
+        let tls = tls_state(value);
+        project.tls = tls.into();
+        project.ssl = effective_tls(tls, default_tls);
     }
 }
 
@@ -316,11 +312,7 @@ pub(crate) fn scan_projects(root: &Path) -> Vec<Project> {
                 .map_or(folder_path.as_ref(), String::as_str);
             let php = values.get("php_engine").filter(|value| !value.is_empty()).map_or("-", String::as_str);
             let http = values.get("http_engine").filter(|value| !value.is_empty()).map_or("-", String::as_str);
-            let tls = match values.get("tls_enabled").map(String::as_str) {
-                Some("on") => "on",
-                Some("off") => "off",
-                _ => "auto",
-            };
+            let tls = tls_state(values.get("tls_enabled"));
             out.push(Project {
                 domain,
                 path: path.into(),
@@ -405,8 +397,8 @@ mod tests {
         let f = Fixture::new();
         f.file(
             "home/shared/.osp/project.ini",
-            "[Shop.Test]\nhttp_engine = Apache\nphp_engine = PHP-8.3\ntls_enabled = on\n\
-             [api.test] ; API project\nhttp_engine = Nginx\ntls_enabled = off\n",
+            "[Shop.Test]\nhttp_engine = Apache\nphp_engine = PHP-8.3\ntls_enabled = on ; local certificate\n\
+             [api.test] ; API project\nhttp_engine = Nginx\ntls_enabled = off # local HTTP\n",
         );
         f.file("home/empty.test/.osp/project.ini", "; No domains configured\n");
 
@@ -424,6 +416,47 @@ mod tests {
         assert_eq!(shop.php, "8.3");
         assert_eq!(shop.tls, "on");
         assert!(shop.ssl);
+    }
+
+    #[test]
+    fn api_projects_read_tls_from_their_own_section_in_the_reported_directory() {
+        let f = Fixture::new();
+        f.file(
+            "home/shared/.osp/project.ini",
+            "[shop.test]\ntls_enabled = on ; local certificate\n\
+             [API.Test] # API project\ntls_enabled = off # local HTTP\n\
+             [static.test]\ntls_enabled = auto # inherit\n",
+        );
+        f.file("home/api.test/.osp/project.ini", "[api.test]\ntls_enabled = on\n");
+        let base_dir = f.0.join("home/shared");
+        let children: Vec<_> = ["api.test", "shop.test", "static.test"]
+            .into_iter()
+            .map(|domain| {
+                serde_json::json!({"key": domain, "value": {"_children": [
+                    {"key": "base_dir", "value": {"_value": base_dir}},
+                    {"key": "tls_enabled", "value": {"_value": true}}
+                ]}})
+            })
+            .collect();
+        let mut projects =
+            crate::panel_api::projects_from_json(&serde_json::json!({"_children": children}), &f.0);
+
+        for default_tls in [true, false] {
+            f.file(
+                "system/program.dat",
+                &serde_json::json!({"_children": [
+                    {"key": "projects", "value": {"_children": [
+                        {"key": "tls_enabled", "value": {"_value": default_tls}}
+                    ]}}
+                ]})
+                .to_string(),
+            );
+            apply_project_tls(&f.0, &mut projects);
+            let [api, shop, static_site] = projects.as_slice() else { panic!("expected three projects") };
+            assert_eq!((api.tls.as_str(), api.ssl), ("off", false));
+            assert_eq!((shop.tls.as_str(), shop.ssl), ("on", true));
+            assert_eq!((static_site.tls.as_str(), static_site.ssl), ("auto", default_tls));
+        }
     }
 
     #[test]

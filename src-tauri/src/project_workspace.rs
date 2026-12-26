@@ -160,6 +160,21 @@ pub(crate) fn parse(content: &str) -> Result<Sections, CommandError> {
 
 pub(crate) fn base(root: &Path, domain: &str, base_dir: &str) -> Result<PathBuf, CommandError> {
     let domain = name(domain)?;
+    let dir = home_project_dir(root, base_dir)?;
+    if let Some(sections) = sections_if_present(&dir)? {
+        if !sections.contains_key(&domain) {
+            return Err(invalid());
+        }
+    } else {
+        let folder = dir.file_name().and_then(|s| s.to_str()).ok_or_else(invalid)?;
+        if name(folder)? != domain {
+            return Err(invalid());
+        }
+    }
+    Ok(dir)
+}
+
+pub(crate) fn home_project_dir(root: &Path, base_dir: &str) -> Result<PathBuf, CommandError> {
     let home = child(root, "home")?;
     let expected = fs::canonicalize(base_dir)?;
     // Projects may share a folder, but configuration is always owned by one direct home child.
@@ -170,13 +185,6 @@ pub(crate) fn base(root: &Path, domain: &str, base_dir: &str) -> Result<PathBuf,
     let dir = child(&home, folder)?;
     if dir != expected || !dir.is_dir() {
         return Err(CommandError::new("err.accessDenied"));
-    }
-    if let Some(sections) = sections_if_present(&dir)? {
-        if !sections.contains_key(&domain) {
-            return Err(invalid());
-        }
-    } else if name(folder)? != domain {
-        return Err(invalid());
     }
     Ok(dir)
 }
