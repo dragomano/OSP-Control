@@ -595,6 +595,31 @@ describe('App (browser mode: adapter serves mocks)', () => {
   });
 
   describe('App flows (browser mode)', () => {
+    it('updates both project counters after creating an empty project without restarting the panel', async () => {
+      const { projects } = await ospanel.discoverOsPanel();
+      if (!projects) throw new Error('Expected projects in the demo snapshot');
+      const initialCount = projects.length;
+      render(<App />);
+
+      const navigation = within(screen.getByRole('navigation'));
+      const projectsLink = navigation.getByRole('button', { name: 'Проекты' });
+      expect(await within(projectsLink).findByText(String(initialCount))).toBeVisible();
+      const initialCard = screen.getByRole('button', { name: 'Проекты', description: /^\d/ });
+      expect(within(initialCard).getByText(String(initialCount))).toBeVisible();
+
+      fireEvent.click(projectsLink);
+      fireEvent.click(await screen.findByRole('button', { name: /Новый проект/ }));
+      fireEvent.change(await screen.findByLabelText('Имя домена'), { target: { value: 'example.test' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Создать проект' }));
+      expect(await projectRow('example.test')).toBeVisible();
+
+      fireEvent.click(navigation.getByRole('button', { name: 'Обзор' }));
+      const updatedCount = String(initialCount + 1);
+      expect(within(projectsLink).getByText(updatedCount)).toBeVisible();
+      const projectsCard = screen.getByRole('button', { name: 'Проекты', description: /^\d/ });
+      expect(within(projectsCard).getByText(updatedCount)).toBeVisible();
+    });
+
     it('reports a failed panel discovery with a toast', async () => {
       ospanelMocks.discoverOsPanel.mockRejectedValueOnce(new Error('down'));
       render(<App />);

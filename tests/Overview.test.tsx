@@ -294,16 +294,17 @@ describe('Overview navigation', () => {
 });
 
 describe('Overview metrics', () => {
-  it('shows dashes and the unavailable trend without metrics', () => {
+  it('shows the project count when RAM and port metrics are unavailable', () => {
     renderOverview({ metrics: null });
-    expect(screen.getAllByText('—')).toHaveLength(3);
+    const projectsCard = screen.getByRole('button', { name: 'Projects' });
+    expect(within(projectsCard).getByText('0')).toBeInTheDocument();
+    expect(screen.getAllByText('—')).toHaveLength(2);
     expect(screen.getByText('No data')).toBeInTheDocument();
   });
 
   it('shows metric values, trends and port problems', () => {
     renderOverview({ metrics: { ...metrics, portsTotal: 6, portProblems: 2 } });
     expect(screen.getByText('2/2')).toBeInTheDocument();
-    expect(screen.getByText('3')).toBeInTheDocument();
     expect(screen.getByText('1,280 MB')).toBeInTheDocument();
     expect(screen.getByText('4/6')).toBeInTheDocument();
     expect(screen.getByText('All systems nominal')).toBeInTheDocument();

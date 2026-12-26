@@ -296,7 +296,7 @@ export function Overview({
         <Metric
           icon={Globe2}
           label={t('nav.projects')}
-          value={metrics ? String(metrics.projectsTotal) : '—'}
+          value={String(projects.length)}
           trend={t('overview.metricsProjectsTrend')}
           tone="blue"
           onClick={() => onNavigate('projects')}
