@@ -1064,11 +1064,89 @@ fn scaffold_template<'a>(
     .ok_or_else(|| error("err.installProjectVariant"))
 }
 
+fn custom_scaffold_preset(value: &str) -> Option<String> {
+    if value.len() > 256 {
+        return None;
+    }
+    if project_starters::valid_id(value) {
+        return Some(value.into());
+    }
+    let value = value.strip_prefix("https://github.com/").unwrap_or(value);
+    let (repository, reference) =
+        value.split_once('#').map_or((value, None), |(repo, name)| (repo, Some(name)));
+    let (owner, repository) = repository.split_once('/')?;
+    let repository = repository.strip_suffix(".git").unwrap_or(repository);
+    let valid_part = |part: &str, extra: &[u8]| {
+        part.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+            && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || extra.contains(&byte))
+            && !part.contains("..")
+            && !part.ends_with('.')
+    };
+    if !valid_part(owner, b"-")
+        || !valid_part(repository, b"-_.")
+        || reference.is_some_and(|name| !name.split('/').all(|part| valid_part(part, b"-_.")))
+    {
+        return None;
+    }
+    Some(match reference {
+        Some(name) => format!("{owner}/{repository}#{name}"),
+        None => format!("{owner}/{repository}"),
+    })
+}
+
+fn scaffold_preset<'a>(
+    scaffold: &'a NodeScaffold,
+    selection: Option<&str>,
+) -> Result<(Option<&'a NodeScaffoldTemplate>, String), CommandError> {
+    if let Some(value) = selection.and_then(|selection| selection.strip_prefix("custom:")) {
+        let preset = scaffold
+            .custom_template
+            .as_ref()
+            .and_then(|_| custom_scaffold_preset(value))
+            .ok_or_else(|| error("err.installProjectVariant"))?;
+        return Ok((None, preset));
+    }
+    let template = scaffold_template(scaffold, selection)?;
+    Ok((Some(template), template.preset.clone()))
+}
+
+fn scaffold_options_command(
+    scaffold: &NodeScaffold,
+    selected: &[String],
+) -> Result<Option<String>, CommandError> {
+    if selected.is_empty() {
+        return Ok(None);
+    }
+    let options = scaffold.options.as_ref().ok_or_else(|| error("err.installProjectVariant"))?;
+    if selected.len() > options.items.len() {
+        return Err(error("err.installProjectVariant"));
+    }
+    let items: Vec<_> = options
+        .items
+        .iter()
+        .filter(|item| selected.contains(&item.id))
+        .map(|item| item.id.as_str())
+        .collect();
+    if items.len() != selected.len() {
+        return Err(error("err.installProjectVariant"));
+    }
+    Ok(Some(
+        options
+            .command
+            .iter()
+            .map(String::as_str)
+            .chain(items)
+            .chain(options.flags.iter().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(" "),
+    ))
+}
+
 fn configure_scaffold(
     application: &Path,
     doc: &Document,
     domain: &str,
-    template: &NodeScaffoldTemplate,
+    template: Option<&NodeScaffoldTemplate>,
 ) -> Result<(), CommandError> {
     let path = child(application, "package.json")?;
     let mut package = crate::project_tasks::node_package(application)
@@ -1077,7 +1155,7 @@ fn configure_scaffold(
     package.insert("name".into(), domain.into());
     let json = serde_json::to_string_pretty(&package).map_err(|_| error("err.installPayload"))?;
     fs::write(path, format!("{json}\n"))?;
-    for (destination, asset) in &template.files {
+    for (destination, asset) in template.into_iter().flat_map(|template| &template.files) {
         let (parent, name) = destination.rsplit_once('/').unwrap_or(("", destination));
         let mut dir = application.to_path_buf();
         for component in parent.split('/').filter(|part| !part.is_empty()) {
@@ -1110,6 +1188,44 @@ fn configure_pnpm_builds(
     Ok(())
 }
 
+fn run_scaffold_options(
+    application: &Path,
+    runner: &Runner,
+    command: String,
+    progress: &Channel<Progress>,
+) -> Result<(), CommandError> {
+    const SCRIPT: &str = "osp-starter-options";
+    let path = child(application, "package.json")?;
+    let read_package = || {
+        crate::project_tasks::node_package(application)
+            .ok_or_else(|| CommandError::new("err.installPayloadFile").with("path", "package.json"))
+    };
+    let write_package = |package: &serde_json::Value| -> Result<(), CommandError> {
+        let json = serde_json::to_string_pretty(package).map_err(|_| error("err.installPayload"))?;
+        Ok(fs::write(&path, format!("{json}\n"))?)
+    };
+    let mut package = read_package()?;
+    let scripts = package["scripts"].as_object_mut().ok_or_else(|| error("err.installPayload"))?;
+    let original = scripts.insert(SCRIPT.into(), command.into());
+    write_package(&package)?;
+    // Run through the project manager to resolve local binaries, including Yarn Plug'n'Play.
+    composer_installer::run_phase(
+        &CODES,
+        &mut runner.script_command(application, false, &[], SCRIPT)?,
+        progress,
+        "installing",
+    )?;
+    // Read the manifest again because the command may have added dependencies or scripts.
+    let mut package = read_package()?;
+    let scripts = package["scripts"].as_object_mut().ok_or_else(|| error("err.installPayload"))?;
+    if let Some(original) = original {
+        scripts.insert(SCRIPT.into(), original);
+    } else {
+        scripts.remove(SCRIPT);
+    }
+    write_package(&package)
+}
+
 fn install_node_scaffold(
     root: &Path,
     domain: &str,
@@ -1117,9 +1233,11 @@ fn install_node_scaffold(
     doc: &Document,
     scaffold: &NodeScaffold,
     selection: Option<&str>,
+    options: &[String],
     progress: &Channel<Progress>,
 ) -> Result<Installed, CommandError> {
-    let template = scaffold_template(scaffold, selection)?;
+    let (template, preset) = scaffold_preset(scaffold, selection)?;
+    let options_command = scaffold_options_command(scaffold, options)?;
     let domain = crate::paths::normalize_project_domain(domain)?;
     let dir = base(root, &domain, base_dir)?;
     let settings = sections_at(&dir)?;
@@ -1138,7 +1256,12 @@ fn install_node_scaffold(
         |stage| payload(stage, doc),
         |stage, engine| {
             let runner = Runner::resolve(root, engine, manager)?;
-            let args = manager.scaffold_args(&scaffold.initializer, "application", &template.preset);
+            let args = manager.scaffold_args(
+                &scaffold.initializer,
+                "application",
+                &preset,
+                scaffold.initializer_flags.as_deref(),
+            );
             let mut command = runner.command(stage, false, &[])?;
             if manager == PackageManager::Yarn && runner.yarn_classic(stage)? {
                 // Yarn Classic executes the initializer from its global bin directory.
@@ -1158,12 +1281,16 @@ fn install_node_scaffold(
             configure_pnpm_builds(application, install, manager)?;
             let runner = Runner::resolve(root, engine, manager)?;
             let mut command = runner.command(application, false, &[])?;
-            if template.packages.is_empty() {
+            let packages = template.map(|template| template.packages.as_slice()).unwrap_or_default();
+            if packages.is_empty() {
                 command.args(runner.install_args());
             } else {
-                command.args(manager.add_args(&template.packages));
+                command.args(manager.add_args(packages));
             }
             composer_installer::run_phase(&CODES, &mut command, progress, "frontend")?;
+            if let Some(command) = options_command {
+                run_scaffold_options(application, &runner, command, progress)?;
+            }
             composer_installer::run_phase(
                 &CODES,
                 &mut runner.script_command(application, false, &[], script)?,
@@ -1192,6 +1319,7 @@ pub(crate) async fn install_project_starter(
     setup_inputs: Option<starter_setup::Inputs>,
     variant: Option<String>,
     language: Option<String>,
+    scaffold_options: Option<Vec<String>>,
 ) -> Result<Installed, CommandError> {
     let cache_root = app.path().app_cache_dir().ok();
     let language = language.filter(|code| crate::paths::is_valid_lang(code));
@@ -1208,6 +1336,7 @@ pub(crate) async fn install_project_starter(
                 &doc,
                 scaffold,
                 variant.as_deref(),
+                scaffold_options.as_deref().unwrap_or_default(),
                 &on_progress,
             );
         }
@@ -1370,6 +1499,73 @@ mod tests {
     }
 
     #[test]
+    fn resolves_only_declared_node_options_for_a_synthetic_starter() {
+        let mut doc = project_starters::load("astro").unwrap();
+        doc.manifest.id = "example-static-site".into();
+        project_starters::validate(&doc).unwrap();
+        let scaffold = install_of(&doc).unwrap().node_scaffold.as_ref().unwrap();
+        let (_, preset) = scaffold_preset(scaffold, Some("blog")).unwrap();
+        assert_eq!(preset, "blog");
+        let (template, preset) = scaffold_preset(
+            scaffold,
+            Some("custom:https://github.com/example-org/example-theme.git#release/next"),
+        )
+        .unwrap();
+        assert!(template.is_none());
+        assert_eq!(preset, "example-org/example-theme#release/next");
+        for invalid in [
+            "custom:",
+            "custom:--template",
+            "custom:https://example.test/owner/theme",
+            "custom:owner/theme#./branch",
+            "custom:owner/theme/../",
+            "custom:owner/theme&echo",
+        ] {
+            assert!(scaffold_preset(scaffold, Some(invalid)).is_err(), "{invalid}");
+        }
+        let selected = ["mdx".into(), "react".into()];
+        assert_eq!(
+            scaffold_options_command(scaffold, &selected).unwrap().as_deref(),
+            Some("astro add react mdx --yes")
+        );
+        assert_eq!(scaffold_options_command(scaffold, &[]).unwrap(), None);
+        assert!(scaffold_options_command(scaffold, &["--force".into()]).is_err());
+        assert!(scaffold_options_command(scaffold, &["react".into(), "react".into()]).is_err());
+        let args = PackageManager::Npm.scaffold_args(
+            &scaffold.initializer,
+            "application",
+            &scaffold.templates[0].preset,
+            scaffold.initializer_flags.as_deref(),
+        );
+        assert_eq!(
+            args,
+            [
+                "create",
+                "--yes",
+                "astro@latest",
+                "application",
+                "--",
+                "--template",
+                "minimal",
+                "--yes",
+                "--no-install",
+                "--no-git",
+                "--no-ai",
+            ]
+        );
+        let node = doc.manifest.node_tools.as_ref().unwrap();
+        for engine in ["Node-22.23.3", "Node-22.23", "Node-23.1.0", "Node-25.0.0"] {
+            assert!(node.version(engine).is_none(), "{engine}");
+        }
+        for engine in ["Node-22.23.4", "Node-24.0.0"] {
+            assert!(node.version(engine).is_some(), "{engine}");
+        }
+        let mut no_custom = scaffold.clone();
+        no_custom.custom_template = None;
+        assert!(scaffold_preset(&no_custom, Some("custom:example-org/example-theme")).is_err());
+    }
+
+    #[test]
     fn publishes_the_selected_node_template_for_a_synthetic_starter() {
         let mut doc = project_starters::load("vite").unwrap();
         doc.manifest.id = "example-ui".into();
@@ -1405,7 +1601,7 @@ mod tests {
             },
             || {},
             |application, _, _| {
-                configure_scaffold(application, doc, "ui.test", alpine)?;
+                configure_scaffold(application, doc, "ui.test", Some(alpine))?;
                 Ok(false)
             },
             |application, _| {

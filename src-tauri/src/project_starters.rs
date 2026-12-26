@@ -180,6 +180,10 @@ pub(crate) struct NodeAction {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct NodeTools {
     pub min_version: (u32, u32),
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_patch: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub even_majors_only: bool,
     pub dependency: String,
     pub config_files: Vec<String>,
     pub port_label: Text,
@@ -193,12 +197,19 @@ impl NodeTools {
         let mut parts = version.split('.');
         let major = parts.next()?.parse::<u32>().ok()?;
         let minor = parts.next()?.parse::<u32>().ok()?;
-        ((major, minor) >= self.min_version).then_some(version)
+        let patch = parts.next().and_then(|part| part.parse::<u32>().ok());
+        let compatible = (!self.even_majors_only || major % 2 == 0)
+            && ((major, minor) > self.min_version
+                || ((major, minor) == self.min_version
+                    && self.min_patch.is_none_or(|minimum| patch.is_some_and(|patch| patch >= minimum))));
+        compatible.then_some(version)
     }
 
     pub(crate) fn runtime_required(&self) -> CommandError {
         let (major, minor) = self.min_version;
-        CommandError::new("err.projectTemplateModule").with("module", format!("Node.js {major}.{minor}+"))
+        let patch = self.min_patch.map(|patch| format!(".{patch}")).unwrap_or_default();
+        CommandError::new("err.projectTemplateModule")
+            .with("module", format!("Node.js {major}.{minor}{patch}+"))
     }
 }
 
@@ -242,6 +253,35 @@ pub(crate) struct NodeScaffold {
     pub output_dir: String,
     pub label: Text,
     pub templates: Vec<NodeScaffoldTemplate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initializer_flags: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_template: Option<NodeScaffoldCustomTemplate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<NodeScaffoldOptions>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct NodeScaffoldCustomTemplate {
+    pub label: Text,
+    pub hint: Text,
+    pub invalid: Text,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NodeScaffoldOptions {
+    pub label: Text,
+    pub command: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flags: Vec<String>,
+    pub items: Vec<NodeScaffoldOption>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct NodeScaffoldOption {
+    pub id: String,
+    pub label: Text,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -626,6 +666,10 @@ fn npm_package_name(name: &str) -> bool {
             None => valid_part(name),
         }
 }
+
+fn node_cli_flag(value: &str) -> bool {
+    value.strip_prefix("--").is_some_and(valid_id)
+}
 pub(crate) fn relative(path: &str) -> bool {
     !path.is_empty()
         && path.len() <= 240
@@ -778,6 +822,25 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
                     && valid_id(&scaffold.output_dir)
                     && m.directories.contains(&scaffold.output_dir)
                     && text_valid(&scaffold.label)
+                    && scaffold.initializer_flags.as_ref().is_none_or(|flags| {
+                        flags.len() <= 16 && flags.iter().all(|flag| node_cli_flag(flag))
+                    })
+                    && scaffold.custom_template.as_ref().is_none_or(|custom| {
+                        [&custom.label, &custom.hint, &custom.invalid].into_iter().all(text_valid)
+                    })
+                    && scaffold.options.as_ref().is_none_or(|options| {
+                        let mut ids = BTreeSet::new();
+                        text_valid(&options.label)
+                            && (1..=16).contains(&options.command.len())
+                            && valid_id(&options.command[0])
+                            && options.command[1..].iter().all(|arg| valid_id(arg) || node_cli_flag(arg))
+                            && options.flags.len() <= 16
+                            && options.flags.iter().all(|flag| node_cli_flag(flag))
+                            && (1..=32).contains(&options.items.len())
+                            && options.items.iter().all(|item| {
+                                npm_package_name(&item.id) && ids.insert(&item.id) && text_valid(&item.label)
+                            })
+                    })
                     && (1..=64).contains(&scaffold.templates.len())
                     && scaffold.templates.iter().all(|item| {
                         valid_id(&item.id)
@@ -960,7 +1023,6 @@ pub(crate) fn validate(doc: &Document) -> Result<(), CommandError> {
         !m.node
             || m.node_tools_disabled
             || !valid_id(&tools.dependency)
-            || tools.config_files.is_empty()
             || tools.config_files.len() > MAX_FILES
             || tools.config_files.iter().any(|path| !relative(path))
             || !text_valid(&tools.port_label)

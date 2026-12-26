@@ -147,7 +147,13 @@ impl PackageManager {
         CommandError::new("err.nodePackageManagerUnavailable").with("manager", self.name())
     }
 
-    pub(crate) fn scaffold_args(self, initializer: &str, directory: &str, preset: &str) -> Vec<String> {
+    pub(crate) fn scaffold_args(
+        self,
+        initializer: &str,
+        directory: &str,
+        preset: &str,
+        flags: Option<&[String]>,
+    ) -> Vec<String> {
         let mut args = match self {
             Self::Npm => vec![
                 "create".into(),
@@ -165,7 +171,12 @@ impl PackageManager {
             ],
             _ => vec!["create".into(), initializer.into(), directory.into()],
         };
-        args.extend(["--template", preset, "--no-interactive", "--no-immediate"].map(str::to_owned));
+        args.extend(["--template", preset].map(str::to_owned));
+        if let Some(flags) = flags {
+            args.extend_from_slice(flags);
+        } else {
+            args.extend(["--no-interactive", "--no-immediate"].map(str::to_owned));
+        }
         args
     }
 

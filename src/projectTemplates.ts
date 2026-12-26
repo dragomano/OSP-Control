@@ -72,6 +72,8 @@ export type StarterManifest = {
   nodeToolsDisabled?: boolean;
   nodeTools?: {
     minVersion: [number, number];
+    minPatch?: number;
+    evenMajorsOnly?: boolean;
     dependency: string;
     configFiles: string[];
     portLabel: StarterText;
@@ -109,7 +111,34 @@ export type NodeScaffold = {
   outputDir: string;
   label: StarterText;
   templates: NodeScaffoldTemplate[];
+  initializerFlags?: string[];
+  customTemplate?: { label: StarterText; hint: StarterText; invalid: StarterText };
+  options?: {
+    label: StarterText;
+    command: string[];
+    flags?: string[];
+    items: { id: string; label: StarterText }[];
+  };
 };
+
+export function customScaffoldPreset(value: string): string | undefined {
+  if (value.length > 256) return;
+  if (/^[a-z0-9][a-z0-9_-]{0,47}$/.test(value)) return value;
+  const repositoryPath = value.replace(/^https:\/\/github\.com\//, '');
+  const match = /^([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9_.-]*)(?:#([a-z0-9][a-z0-9_./-]*))?$/i.exec(
+    repositoryPath,
+  );
+  if (!match) return;
+  const [, owner, repo, ref] = match;
+  const repository = repo.replace(/\.git$/, '');
+  if (
+    [repository, ...(ref?.split('/') ?? [])].some(
+      (part) => !/^[a-z0-9]/i.test(part) || part.includes('..') || part.endsWith('.'),
+    )
+  )
+    return;
+  return `${owner}/${repository}${ref ? `#${ref}` : ''}`;
+}
 export const composerProjectSelection = ({ package: name, version }: ComposerProjectVariant) =>
   version ? `${name}:${version}` : name;
 
@@ -373,11 +402,18 @@ export function compatibleStarterPhpEngines(template: ProjectTemplate, engines: 
 }
 
 export function compatibleStarterNodeEngines(template: ProjectTemplate, engines: string[]): string[] {
-  const minimum = template.starter?.manifest.nodeTools?.minVersion;
-  if (!minimum) return engines;
+  const tools = template.starter?.manifest.nodeTools;
+  if (!tools) return engines;
+  const [minMajor, minMinor] = tools.minVersion;
   return engines.filter((engine) => {
-    const [, major, minor] = /^Node-(\d+)\.(\d+)(?:\.|$)/.exec(engine) ?? [];
-    return Number(major) > minimum[0] || (Number(major) === minimum[0] && Number(minor) >= minimum[1]);
+    const [, major, minor, patch] = /^Node-(\d+)\.(\d+)(?:\.(\d+))?(?:\.|$)/.exec(engine) ?? [];
+    if (tools.evenMajorsOnly && Number(major) % 2 !== 0) return false;
+    return (
+      Number(major) > minMajor ||
+      (Number(major) === minMajor &&
+        (Number(minor) > minMinor ||
+          (Number(minor) === minMinor && (tools.minPatch === undefined || Number(patch) >= tools.minPatch))))
+    );
   });
 }
 

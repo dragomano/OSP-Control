@@ -392,10 +392,11 @@ mod tests {
                 "go",
                 "vitepress",
                 "vite",
+                "astro",
             ] {
                 let template = template(id).unwrap();
                 let files = template
-                    .files("example.test", "Nginx", "PHP-8.3", "Node-24", 4321, 9123, language, None)
+                    .files("example.test", "Nginx", "PHP-8.3", "Node-24.0.0", 4321, 9123, language, None)
                     .unwrap();
                 let home = Home::new();
                 let created = template.create(&home.0, "example.test", &files).unwrap();

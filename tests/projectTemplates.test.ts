@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   BUILTIN_STARTERS,
+  compatibleStarterNodeEngines,
   compatibleStarterPhpEngines,
   DEFAULT_STARTERS,
   PROJECT_TEMPLATES,
@@ -26,6 +27,15 @@ describe('project template catalog', () => {
     const installed = ['PHP-8.2', 'PHP-8.3', 'PHP-8.5', 'PHP-8.6'];
     expect(compatibleStarterPhpEngines(projectTemplate('flarum'), installed)).toEqual(['PHP-8.3', 'PHP-8.5']);
     expect(compatibleStarterPhpEngines(projectTemplate('smf'), installed)).toEqual(installed);
+  });
+
+  it('offers supported Node.js releases for Astro and keeps the existing Vite minimum', () => {
+    const installed = ['Node-22.12.0', 'Node-22.23.3', 'Node-22.23.4', 'Node-23.1.0', 'Node-24.0.0'];
+    expect(compatibleStarterNodeEngines(projectTemplate('astro'), installed)).toEqual([
+      'Node-22.23.4',
+      'Node-24.0.0',
+    ]);
+    expect(compatibleStarterNodeEngines(projectTemplate('vite'), installed)).toEqual(installed);
   });
 
   it('offers PHP modules at or above the Joomla minimum', () => {
@@ -67,6 +77,7 @@ describe('project template catalog', () => {
       'bitrix',
       'vitepress',
       'vite',
+      'astro',
     ]);
     for (const template of PROJECT_TEMPLATES) {
       const paths = [...template.directories, ...template.files.map((file) => file.path)];

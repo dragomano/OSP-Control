@@ -36,6 +36,27 @@
   display: grid;
   gap: 6px;
 }
+.application-setup .application-setup-template-input {
+  width: 100%;
+}
+.application-setup-options {
+  min-width: 0;
+  max-width: 45rem;
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+}
+.application-setup-option-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 8px 14px;
+  margin-top: 6px;
+}
+.application-setup-option-list > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .application-setup-package {
   display: block;
   margin-top: 8px;

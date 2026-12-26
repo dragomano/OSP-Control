@@ -839,6 +839,10 @@ export function ProjectStartersWorkspace({
                   t('starter.nodeScaffoldOptions'),
                   install.nodeScaffold,
                   (value) => {
+                    const options = value.options as
+                      | Partial<NonNullable<NodeScaffold['options']>>
+                      | null
+                      | undefined;
                     if (
                       typeof value.initializer !== 'string' ||
                       typeof value.outputDir !== 'string' ||
@@ -846,7 +850,25 @@ export function ProjectStartersWorkspace({
                       !value.templates.length ||
                       !value.templates.every(
                         (item) => item && typeof item.id === 'string' && typeof item.preset === 'string',
-                      )
+                      ) ||
+                      (value.initializerFlags !== undefined &&
+                        (!Array.isArray(value.initializerFlags) ||
+                          !value.initializerFlags.every((flag) => typeof flag === 'string'))) ||
+                      (value.customTemplate !== undefined &&
+                        (!value.customTemplate ||
+                          typeof value.customTemplate !== 'object' ||
+                          !('label' in value.customTemplate) ||
+                          !('hint' in value.customTemplate) ||
+                          !('invalid' in value.customTemplate))) ||
+                      (options !== undefined &&
+                        (!options ||
+                          !Array.isArray(options.command) ||
+                          !options.command.every((arg) => typeof arg === 'string') ||
+                          (options.flags !== undefined &&
+                            (!Array.isArray(options.flags) ||
+                              !options.flags.every((flag) => typeof flag === 'string'))) ||
+                          !Array.isArray(options.items) ||
+                          !options.items.every((item) => item && typeof item.id === 'string')))
                     )
                       throw new Error();
                     changeInstall({ nodeScaffold: value as unknown as NodeScaffold });

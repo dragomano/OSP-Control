@@ -13,7 +13,7 @@ import {
 } from '../../ospanel';
 import { modulesNeedingStart } from '../../projectModuleStatus';
 import type { StarterInstall } from '../../projectTemplates';
-import { composerProjectSelection, starterText } from '../../projectTemplates';
+import { composerProjectSelection, customScaffoldPreset, starterText } from '../../projectTemplates';
 import type { WorkspaceDatabase } from '../../projectWorkspace';
 import { useWindowIdleBlock } from '../../windowIdle';
 import { Button, ErrorNotice, Field, Input, OperationProgress, PathText, SectionPanel, Select } from '../ui';
@@ -61,6 +61,8 @@ export function ApplicationSetup({
   const [result, setResult] = useState<StarterInstalled | null>(null);
   const [moduleStatuses, setModuleStatuses] = useState<ProjectModuleStatuses | null>(null);
   const [selection, selectVariant] = useState('');
+  const [customPreset, setCustomPreset] = useState('');
+  const [checkedOptions, setCheckedOptions] = useState<string[]>([]);
   const [hasInputs, setHasInputs] = useState(false);
   const pending = useRef(false);
   const { domain, path } = project;
@@ -88,6 +90,14 @@ export function ApplicationSetup({
   type InstallTextKey = 'title' | 'pending' | 'button' | 'hint' | 'unsaved' | 'done' | 'backup';
   const text = (key: InstallTextKey) => starterText(install?.[key], lang);
   const scaffold = install?.nodeScaffold;
+  const customTemplate = scaffold?.customTemplate;
+  const usesCustomTemplate = !!customTemplate && selection === 'custom:';
+  const templateInput = customPreset.trim();
+  const invalidTemplate = usesCustomTemplate && !customScaffoldPreset(templateInput);
+  const scaffoldOptions = scaffold?.options;
+  const selectedOptions = scaffoldOptions?.items
+    .filter(({ id }) => checkedOptions.includes(id))
+    .map(({ id }) => id);
   const scaffoldTemplate = scaffold?.templates.find(({ id }) => id === selection) ?? scaffold?.templates[0];
   const variants = install?.projectVariants;
   const hasVariants = !!variants?.items.length;
@@ -100,10 +110,14 @@ export function ApplicationSetup({
     ? t('nodeManager.defaultManager', { manager: defaultManager })
     : t(scaffold ? 'nodeManager.choose' : 'nodeManager.skipBuild');
   const selected = variants?.items.find((item) => composerProjectSelection(item) === selection);
-  const variant = scaffoldTemplate?.id ?? (selected ? composerProjectSelection(selected) : undefined);
+  const variant = usesCustomTemplate
+    ? `custom:${templateInput}`
+    : (scaffoldTemplate?.id ?? (selected ? composerProjectSelection(selected) : undefined));
   // Setup fields are uncontrolled and may include passwords. Keep their values in the live form.
   useWindowIdleBlock(
-    status === 'pending' && !result && (hasInputs || variant !== scaffold?.templates[0]?.id),
+    status === 'pending' &&
+      !result &&
+      (hasInputs || !!selectedOptions?.length || variant !== scaffold?.templates[0]?.id),
   );
   const hint = selected?.hint;
   const variantHint =
@@ -120,7 +134,7 @@ export function ApplicationSetup({
         : starterText(install?.phases[key], lang) || t(`starter.phase.${key}`);
   if (status !== 'pending' && !running && !result) return null;
   const start = async (setupInputs?: StarterSetupInputs) => {
-    if (disabled || pending.current || !moduleStatuses || awaitingManager) return;
+    if (disabled || pending.current || !moduleStatuses || awaitingManager || invalidTemplate) return;
     pending.current = true;
     setRunning(true);
     onBusyChange(true);
@@ -128,11 +142,13 @@ export function ApplicationSetup({
     setOutput('');
     setProgress({ phase: modulesToStart.length ? 'startingModules' : 'preparing', output: '' });
     try {
-      const options: [StarterSetupInputs?, string?, string?] = setupInputs
+      const options: [StarterSetupInputs?, string?, string?, string[]?] = setupInputs
         ? [setupInputs, variant, lang]
-        : variant
-          ? [undefined, variant]
-          : [];
+        : selectedOptions?.length
+          ? [undefined, variant, undefined, selectedOptions]
+          : variant
+            ? [undefined, variant]
+            : [];
       const installed = await installProjectStarter(
         project,
         starterId,
@@ -170,7 +186,7 @@ export function ApplicationSetup({
             type={database ? 'submit' : 'button'}
             form={database ? formId : undefined}
             className="primary-button"
-            disabled={disabled || running || !moduleStatuses || awaitingManager}
+            disabled={disabled || running || !moduleStatuses || awaitingManager || invalidTemplate}
             onClick={database ? undefined : () => void start()}
           >
             <Download size={15} />
@@ -193,12 +209,12 @@ export function ApplicationSetup({
       )}
       {!result && (scaffold || hasVariants || showPackageManager) && (
         <div className="application-setup-variant">
-          {scaffold && (
+          {scaffold && (scaffold.templates.length > 1 || customTemplate) && (
             <Field>
               <span>{starterText(scaffold.label, lang)}</span>
               <Select
                 name="projectVariant"
-                value={scaffoldTemplate?.id ?? ''}
+                value={usesCustomTemplate ? 'custom:' : (scaffoldTemplate?.id ?? '')}
                 disabled={disabled || running}
                 onChange={(event) => selectVariant(event.target.value)}
               >
@@ -207,6 +223,7 @@ export function ApplicationSetup({
                     {starterText(label, lang)}
                   </option>
                 ))}
+                {customTemplate && <option value="custom:">{starterText(customTemplate.label, lang)}</option>}
               </Select>
             </Field>
           )}
@@ -242,6 +259,54 @@ export function ApplicationSetup({
             </Field>
           )}
         </div>
+      )}
+      {!result && usesCustomTemplate && (
+        <div className="application-setup-variant">
+          <Field>
+            <span>{starterText(customTemplate.label, lang)}</span>
+            <Input
+              className="application-setup-template-input"
+              type="text"
+              maxLength={256}
+              spellCheck={false}
+              autoComplete="off"
+              value={customPreset}
+              disabled={disabled || running}
+              aria-label={starterText(customTemplate.label, lang)}
+              aria-invalid={!!templateInput && invalidTemplate}
+              aria-describedby={`${formId}-template`}
+              onChange={(event) => setCustomPreset(event.target.value)}
+            />
+            <span className="application-setup-hint" id={`${formId}-template`}>
+              {starterText(
+                templateInput && invalidTemplate ? customTemplate.invalid : customTemplate.hint,
+                lang,
+              )}
+            </span>
+          </Field>
+        </div>
+      )}
+      {!result && scaffoldOptions && (
+        <fieldset className="application-setup-options" disabled={disabled || running}>
+          <legend>{starterText(scaffoldOptions.label, lang)}</legend>
+          <div className="application-setup-option-list">
+            {scaffoldOptions.items.map(({ id, label }) => (
+              <Field key={id}>
+                <Input
+                  type="checkbox"
+                  checked={checkedOptions.includes(id)}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    setCheckedOptions((current) =>
+                      checked ? [...current, id] : current.filter((value) => value !== id),
+                    );
+                  }}
+                />
+                <span>{starterText(label, lang)}</span>
+              </Field>
+            ))}
+          </div>
+        </fieldset>
       )}
       {selected && variant && !result && <code className="application-setup-package">{variant}</code>}
       {scaffold && packageManagers && packageManagers.length === 0 && !packageManager && (

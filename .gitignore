@@ -4,6 +4,9 @@ dist/
 !/src-tauri/resources/starters/vite/files/dist/
 /src-tauri/resources/starters/vite/files/dist/*
 !/src-tauri/resources/starters/vite/files/dist/index.html
+!/src-tauri/resources/starters/astro/files/dist/
+/src-tauri/resources/starters/astro/files/dist/*
+!/src-tauri/resources/starters/astro/files/dist/index.html
 dist-demo/
 coverage/
 src-tauri/target/

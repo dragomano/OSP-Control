@@ -155,6 +155,15 @@ export function StarterNodeEditor({
       {field('nodeMinMinor', String(value.minVersion[1]), (text) =>
         change({ ...value, minVersion: [value.minVersion[0], Number(text)] }),
       )}
+      {field('nodeMinPatch', value.minPatch?.toString() ?? '', (text) =>
+        change({ ...value, minPatch: text.trim() ? Number(text) : undefined }),
+      )}
+      <StarterOptionSwitch
+        label={t('starter.nodeEvenMajorsOnly')}
+        checked={value.evenMajorsOnly ?? false}
+        disabled={disabled}
+        onChange={(checked) => change({ ...value, evenMajorsOnly: checked || undefined })}
+      />
       {field('nodeDependency', value.dependency, (dependency) => change({ ...value, dependency }))}
       <DraftTextarea
         label={t('starter.nodeConfigFiles')}

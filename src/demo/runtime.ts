@@ -8,6 +8,7 @@ import { demoLanguages, demoTitle, initialDemoLanguage } from './localization';
 import projectTagColors from './projectTagColors.defaults.json';
 
 const demoProjectTags: Record<string, (keyof typeof projectTagColors)[]> = {
+  'astro.test': ['Landing page', 'Development'],
   'bitrix.test': ['Store', 'Client'],
   'cakephp.test': ['Development'],
   'codeigniter.test': ['Development'],

@@ -187,6 +187,88 @@ describe('Node scaffold package manager', () => {
     expect(screen.getByRole('button', { name: 'Set up example' })).toBeDisabled();
     expect(saveProjectNodePackageManager).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [[], []],
+    [
+      ['React', 'MDX', 'Vue'],
+      ['react', 'mdx'],
+    ],
+  ])('installs the selected options for a starter with a synthetic ID (%j)', async (labels, expected) => {
+    const astro = installConfig('astro');
+    vi.mocked(installProjectStarter).mockResolvedValue({
+      backupPath: 'C:/OSPanel/backups/starters/site.test',
+    });
+    const { onInstalled } = setup(false, 'example-site', undefined, astro, ['npm']);
+    const integrations = screen.getByRole('group', { name: 'Integrations' });
+    expect(integrations).toBeVisible();
+    for (const label of labels) fireEvent.click(screen.getByRole('checkbox', { name: label }));
+    if (labels.includes('Vue')) fireEvent.click(screen.getByRole('checkbox', { name: 'Vue' }));
+    await clickInstall('Install Astro');
+    await waitFor(() => expect(onInstalled).toHaveBeenCalled());
+    expect(installProjectStarter).toHaveBeenCalledWith(
+      project,
+      'example-site',
+      expect.any(Function),
+      [],
+      undefined,
+      'minimal',
+      ...(expected.length ? [undefined, expected] : []),
+    );
+  });
+
+  it('passes a GitHub theme and integration choices in the same install request', async () => {
+    vi.mocked(installProjectStarter).mockResolvedValue({
+      backupPath: 'C:/OSPanel/backups/starters/site.test',
+    });
+    const { onInstalled } = setup(false, 'example-site', undefined, installConfig('astro'), ['npm']);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Theme or starter template' }), {
+      target: { value: 'custom:' },
+    });
+    const input = screen.getByRole('textbox', { name: 'Custom template' });
+    fireEvent.change(input, { target: { value: 'https://example.test/owner/theme' } });
+    expect(screen.getByRole('button', { name: 'Install Astro' })).toBeDisabled();
+    const template = 'https://github.com/example-owner/example-theme#feature/blog';
+    fireEvent.change(input, { target: { value: template } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'React' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'MDX' }));
+    await clickInstall('Install Astro');
+    await waitFor(() => expect(onInstalled).toHaveBeenCalled());
+    expect(installProjectStarter).toHaveBeenCalledWith(
+      project,
+      'example-site',
+      expect.any(Function),
+      [],
+      undefined,
+      `custom:${template}`,
+      undefined,
+      ['react', 'mdx'],
+    );
+  });
+
+  it('installs the bundled Starlight preset with additional integrations', async () => {
+    vi.mocked(installProjectStarter).mockResolvedValue({
+      backupPath: 'C:/OSPanel/backups/starters/site.test',
+    });
+    const { onInstalled } = setup(false, 'astro', undefined, installConfig('astro'), ['npm']);
+    const templates = screen.getByRole('combobox', { name: 'Theme or starter template' });
+    expect(screen.getByRole('option', { name: 'Starlight' })).toHaveValue('starlight');
+    fireEvent.change(templates, { target: { value: 'starlight' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'React' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Partytown' }));
+    await clickInstall('Install Astro');
+    await waitFor(() => expect(onInstalled).toHaveBeenCalled());
+    expect(installProjectStarter).toHaveBeenCalledWith(
+      project,
+      'astro',
+      expect.any(Function),
+      [],
+      undefined,
+      'starlight',
+      undefined,
+      ['react', 'partytown'],
+    );
+  });
 });
 
 describe('Laravel setup', () => {

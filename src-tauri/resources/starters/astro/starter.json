@@ -1,0 +1,366 @@
+{
+  "schemaVersion": 1,
+  "id": "astro",
+  "order": 90,
+  "name": {
+    "en": "Astro project",
+    "ar": "مشروع Astro",
+    "ru": "Проект Astro",
+    "uk": "Проєкт Astro",
+    "be": "Праект Astro",
+    "es": "Proyecto Astro"
+  },
+  "description": {
+    "en": "A static Astro site with optional integrations.",
+    "ar": "موقع Astro ثابت مع تكاملات اختيارية.",
+    "ru": "Статический сайт на Astro с выбором интеграций.",
+    "uk": "Статичний сайт на Astro з вибором інтеграцій.",
+    "be": "Статычны сайт на Astro з выбарам інтэграцый.",
+    "es": "Un sitio estático con Astro e integraciones opcionales."
+  },
+  "nextStep": {
+    "en": "Choose integrations and install Astro from the project overview.",
+    "ar": "اختر التكاملات وثبّت Astro من نظرة المشروع العامة.",
+    "ru": "Выберите интеграции и установите Astro в обзоре проекта.",
+    "uk": "Виберіть інтеграції та встановіть Astro в огляді проєкту.",
+    "be": "Выберыце інтэграцыі і ўсталюйце Astro ў аглядзе праекта.",
+    "es": "Elige las integraciones e instala Astro en la vista general del proyecto."
+  },
+  "createdMessage": {
+    "en": "The Astro scaffold for {domain} is ready. Choose integrations in the project overview.",
+    "ar": "الهيكل الأولي لـ Astro للنطاق {domain} جاهز. اختر التكاملات في نظرة المشروع العامة.",
+    "ru": "Заготовка Astro для {domain} готова. Выберите интеграции в обзоре проекта.",
+    "uk": "Заготовка Astro для {domain} готова. Виберіть інтеграції в огляді проєкту.",
+    "be": "Загатоўка Astro для {domain} гатовая. Выберыце інтэграцыі ў аглядзе праекта.",
+    "es": "La estructura inicial de Astro para {domain} está lista. Elige las integraciones en la vista general del proyecto."
+  },
+  "httpPreference": "any",
+  "php": false,
+  "node": true,
+  "readmePath": "README.md",
+  "database": {
+    "enabled": false,
+    "engines": [],
+    "defaultEngine": "none"
+  },
+  "projectRoot": "{base_dir}",
+  "webRoot": "{base_dir}\\dist",
+  "settings": {
+    "backend_enabled": "off"
+  },
+  "directories": [
+    "dist"
+  ],
+  "messages": {
+    "START_TITLE_HTML": {
+      "en": "Astro project",
+      "ar": "مشروع Astro",
+      "ru": "Проект Astro",
+      "uk": "Проєкт Astro",
+      "be": "Праект Astro",
+      "es": "Proyecto Astro"
+    },
+    "START_HINT_HTML": {
+      "en": "Choose integrations and install Astro from the project overview.",
+      "ar": "اختر التكاملات وثبّت Astro من نظرة المشروع العامة.",
+      "ru": "Выберите интеграции и установите Astro в обзоре проекта.",
+      "uk": "Виберіть інтеграції та встановіть Astro в огляді проєкту.",
+      "be": "Выберыце інтэграцыі і ўсталюйце Astro ў аглядзе праекта.",
+      "es": "Elige las integraciones e instala Astro en la vista general del proyecto."
+    },
+    "DEV_SERVER": {
+      "en": "Dev server",
+      "ar": "خادم التطوير",
+      "ru": "Запустить сервер разработки",
+      "uk": "Сервер розробки",
+      "be": "Сервер распрацоўкі",
+      "es": "Servidor de desarrollo"
+    },
+    "BUILD": {
+      "en": "Build",
+      "ar": "بناء",
+      "ru": "Собрать проект",
+      "uk": "Збірка",
+      "be": "Зборка",
+      "es": "Compilar"
+    }
+  },
+  "nodeTools": {
+    "minVersion": [
+      22,
+      23
+    ],
+    "dependency": "astro",
+    "configFiles": [],
+    "portLabel": "",
+    "runtimeHint": {
+      "en": "Select an even-numbered Node.js release, 22.23.4 or newer.",
+      "ar": "اختر إصدار Node.js برقم رئيسي زوجي، ابتداءً من 22.23.4.",
+      "ru": "Выберите Node.js с чётной основной версией, начиная с 22.23.4.",
+      "uk": "Виберіть Node.js із парною основною версією, починаючи з 22.23.4.",
+      "be": "Выберыце Node.js з цотнай асноўнай версіяй, пачынаючы з 22.23.4.",
+      "es": "Selecciona una versión principal par de Node.js a partir de la 22.23.4."
+    },
+    "actions": [
+      {
+        "id": "dev",
+        "labelKey": "DEV_SERVER",
+        "script": "dev",
+        "console": true
+      },
+      {
+        "id": "build",
+        "labelKey": "BUILD",
+        "script": "build",
+        "outputDir": "dist"
+      }
+    ],
+    "minPatch": 4,
+    "evenMajorsOnly": true
+  },
+  "install": {
+    "title": {
+      "en": "Astro project",
+      "ar": "مشروع Astro",
+      "ru": "Проект Astro",
+      "uk": "Проєкт Astro",
+      "be": "Праект Astro",
+      "es": "Proyecto Astro"
+    },
+    "pending": {
+      "en": "Choose integrations for your Astro project.",
+      "ar": "اختر التكاملات لمشروع Astro.",
+      "ru": "Выберите интеграции для проекта Astro.",
+      "uk": "Виберіть інтеграції для проєкту Astro.",
+      "be": "Выберыце інтэграцыі для праекта Astro.",
+      "es": "Elige las integraciones para tu proyecto Astro."
+    },
+    "button": {
+      "en": "Install Astro",
+      "ar": "تثبيت Astro",
+      "ru": "Установить Astro",
+      "uk": "Встановити Astro",
+      "be": "Усталяваць Astro",
+      "es": "Instalar Astro"
+    },
+    "hint": {
+      "en": "The selected package manager installs the dependencies, configures the selected integrations, and builds the site into dist/.",
+      "ar": "يثبّت مدير الحزم المحدّد الاعتماديات ويضبط التكاملات المحدّدة ويبني الموقع في dist/.",
+      "ru": "Выбранный менеджер пакетов установит зависимости, настроит отмеченные интеграции и соберёт сайт в dist/.",
+      "uk": "Вибраний менеджер пакунків встановить залежності, налаштує позначені інтеграції та збере сайт у dist/.",
+      "be": "Выбраны менеджар пакетаў усталюе залежнасці, наладзіць пазначаныя інтэграцыі і збярэ сайт у dist/.",
+      "es": "El gestor de paquetes elegido instala las dependencias, configura las integraciones seleccionadas y compila el sitio en dist/."
+    },
+    "unsaved": {
+      "en": "Save your project settings before installing.",
+      "ar": "احفظ إعدادات المشروع قبل التثبيت.",
+      "ru": "Сохраните настройки проекта перед установкой.",
+      "uk": "Збережіть налаштування проєкту перед встановленням.",
+      "be": "Захавайце налады праекта перад усталяваннем.",
+      "es": "Guarda la configuración del proyecto antes de instalar."
+    },
+    "done": {
+      "en": "Astro is ready. Open the project site.",
+      "ar": "Astro جاهز. افتح موقع المشروع.",
+      "ru": "Astro готов. Откройте сайт проекта.",
+      "uk": "Astro готовий. Відкрийте сайт проєкту.",
+      "be": "Astro гатовы. Адкрыйце сайт праекта.",
+      "es": "Astro está listo. Abre el sitio del proyecto."
+    },
+    "backup": {
+      "en": "Scaffold backup: {path}",
+      "ar": "النسخة الاحتياطية للهيكل الأولي: {path}",
+      "ru": "Резервная копия заготовки: {path}",
+      "uk": "Резервна копія заготовки: {path}",
+      "be": "Рэзервовая копія загатоўкі: {path}",
+      "es": "Copia de seguridad de la estructura inicial: {path}"
+    },
+    "phases": {
+      "preparing": {
+        "en": "Checking the project and Node.js…",
+        "ar": "جارٍ التحقق من المشروع وNode.js…",
+        "ru": "Проверка проекта и Node.js…",
+        "uk": "Перевірка проєкту та Node.js…",
+        "be": "Праверка праекта і Node.js…",
+        "es": "Comprobando el proyecto y Node.js…"
+      },
+      "installing": {
+        "en": "Setting up Astro…",
+        "ar": "جارٍ إعداد Astro…",
+        "ru": "Установка Astro…",
+        "uk": "Встановлення Astro…",
+        "be": "Усталяванне Astro…",
+        "es": "Configurando Astro…"
+      },
+      "publishing": {
+        "en": "Moving the build to the project folder…",
+        "ar": "جارٍ نقل ناتج البناء إلى مجلد المشروع…",
+        "ru": "Перенос сборки в папку проекта…",
+        "uk": "Перенесення збірки до теки проєкту…",
+        "be": "Перанос зборкі ў папку праекта…",
+        "es": "Moviendo la compilación a la carpeta del proyecto…"
+      }
+    },
+    "nodeScaffold": {
+      "initializer": "astro",
+      "outputDir": "dist",
+      "label": {
+        "en": "Theme or starter template",
+        "ar": "السمة أو قالب البداية",
+        "ru": "Тема или стартовый шаблон",
+        "uk": "Тема або стартовий шаблон",
+        "be": "Тэма або стартавы шаблон",
+        "es": "Tema o plantilla inicial"
+      },
+      "templates": [
+        {
+          "id": "minimal",
+          "label": {
+            "en": "Minimal site",
+            "ar": "موقع بسيط",
+            "ru": "Минимальный сайт",
+            "uk": "Мінімальний сайт",
+            "be": "Мінімальны сайт",
+            "es": "Sitio mínimo"
+          },
+          "preset": "minimal"
+        },
+        {
+          "id": "basics",
+          "label": {
+            "en": "Starter site",
+            "ar": "موقع للبدء",
+            "ru": "Стартовый сайт",
+            "uk": "Стартовий сайт",
+            "be": "Стартавы сайт",
+            "es": "Sitio inicial"
+          },
+          "preset": "basics"
+        },
+        {
+          "id": "blog",
+          "label": {
+            "en": "Blog",
+            "ar": "مدونة",
+            "ru": "Блог",
+            "uk": "Блог",
+            "be": "Блог",
+            "es": "Blog"
+          },
+          "preset": "blog"
+        },
+        {
+          "id": "starlight",
+          "label": "Starlight",
+          "preset": "starlight"
+        }
+      ],
+      "customTemplate": {
+        "label": {
+          "en": "Custom template",
+          "ar": "قالب مخصص",
+          "ru": "Другой шаблон",
+          "uk": "Інший шаблон",
+          "be": "Іншы шаблон",
+          "es": "Plantilla personalizada"
+        },
+        "hint": {
+          "en": "Enter an official example name, a GitHub repository URL, or owner/repository#branch.",
+          "ar": "أدخل اسم مثال رسمي أو رابط مستودع GitHub أو owner/repository#branch.",
+          "ru": "Укажите имя официального примера, ссылку на репозиторий GitHub или owner/repository#branch.",
+          "uk": "Укажіть назву офіційного прикладу, посилання на репозиторій GitHub або owner/repository#branch.",
+          "be": "Укажыце назву афіцыйнага прыкладу, спасылку на рэпазіторый GitHub або owner/repository#branch.",
+          "es": "Introduce el nombre de un ejemplo oficial, la URL de un repositorio de GitHub u owner/repository#branch."
+        },
+        "invalid": {
+          "en": "Enter an example name or a GitHub repository such as owner/repository.",
+          "ar": "أدخل اسم مثال أو مستودع GitHub بصيغة مثل owner/repository.",
+          "ru": "Введите имя примера или укажите репозиторий GitHub в формате owner/repository.",
+          "uk": "Введіть назву прикладу або вкажіть репозиторій GitHub у форматі owner/repository.",
+          "be": "Увядзіце назву прыкладу або пазначце рэпазіторый GitHub у фармаце owner/repository.",
+          "es": "Introduce el nombre de un ejemplo o un repositorio de GitHub con el formato owner/repository."
+        }
+      },
+      "initializerFlags": [
+        "--yes",
+        "--no-install",
+        "--no-git",
+        "--no-ai"
+      ],
+      "options": {
+        "label": {
+          "en": "Integrations",
+          "ar": "التكاملات",
+          "ru": "Интеграции",
+          "uk": "Інтеграції",
+          "be": "Інтэграцыі",
+          "es": "Integraciones"
+        },
+        "command": [
+          "astro",
+          "add"
+        ],
+        "flags": [
+          "--yes"
+        ],
+        "items": [
+          {
+            "id": "react",
+            "label": "React"
+          },
+          {
+            "id": "vue",
+            "label": "Vue"
+          },
+          {
+            "id": "svelte",
+            "label": "Svelte"
+          },
+          {
+            "id": "preact",
+            "label": "Preact"
+          },
+          {
+            "id": "solid-js",
+            "label": "Solid.js"
+          },
+          {
+            "id": "alpinejs",
+            "label": "Alpine.js"
+          },
+          {
+            "id": "mdx",
+            "label": "MDX"
+          },
+          {
+            "id": "markdoc",
+            "label": "Markdoc"
+          },
+          {
+            "id": "partytown",
+            "label": "Partytown"
+          },
+          {
+            "id": "sitemap",
+            "label": "Sitemap"
+          },
+          {
+            "id": "tailwind",
+            "label": "Tailwind CSS"
+          }
+        ]
+      }
+    },
+    "nodeBuildScript": "build",
+    "payload": {
+      "files": [
+        "package.json"
+      ]
+    }
+  },
+  "applicationFiles": [
+    "astro.config.mjs",
+    "astro.config.js",
+    "astro.config.ts"
+  ]
+}

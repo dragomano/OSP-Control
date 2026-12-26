@@ -12,6 +12,7 @@ import { normalizeProjectDomain } from './projectDomain';
 import { matchesProjectSearch, type ProjectTags, tagsForProject } from './projectTags';
 import {
   BUILTIN_STARTERS,
+  customScaffoldPreset,
   type ExampleTool,
   type ProjectTemplateId,
   projectTemplate,
@@ -1889,6 +1890,17 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
   const example = demoExampleInstallers.get(project.path);
   const tool = example?.tool;
   const toolInstalled = tool ? demoExampleTools.has(tool.executable) : false;
+  const installers = Object.fromEntries<'installed' | 'pending' | null>(
+    packages
+      .filter((doc) => doc.manifest.install)
+      .map(({ manifest: { id } }) => {
+        const marker = demoProjectFiles.get(`${prefix}${id}.json`);
+        return [
+          id,
+          marker === undefined ? null : marker.includes('"status":"installed"') ? 'installed' : 'pending',
+        ];
+      }),
+  );
   return {
     baseDir: project.path,
     content,
@@ -1905,21 +1917,12 @@ export async function readProjectWorkspace(project: OsPanelProject): Promise<Pro
     hasPackageJson: packageJson !== undefined,
     nodeScripts,
     hasComposerJson: demoProjectFiles.has(`${prefix}composer.json`),
-    nodeStarterId: packages.find(({ manifest }) =>
-      manifest.nodeTools?.configFiles.every((file) => demoProjectFiles.has(`${prefix}${file}`)),
+    nodeStarterId: packages.find(
+      ({ manifest }) =>
+        (!manifest.install?.nodeScaffold || installers[manifest.id] === 'installed') &&
+        manifest.nodeTools?.configFiles.every((file) => demoProjectFiles.has(`${prefix}${file}`)),
     )?.manifest.id,
-    installers: Object.fromEntries(
-      packages
-        .filter((doc) => doc.manifest.install)
-        .map((doc) => [
-          doc.manifest.id,
-          demoProjectFiles.has(`${prefix}${doc.manifest.id}.json`)
-            ? demoProjectFiles.get(`${prefix}${doc.manifest.id}.json`)?.includes('"status":"installed"')
-              ? 'installed'
-              : 'pending'
-            : null,
-        ]),
-    ),
+    installers,
     applicationFiles,
     files: [
       'project.ini',
@@ -2389,6 +2392,7 @@ export async function installProjectStarter(
   setupInputs?: StarterSetupInputs,
   variant?: string,
   language?: string,
+  scaffoldOptions?: string[],
 ): Promise<StarterInstalled> {
   if (!isTauri()) {
     if (import.meta.env.VITE_UI_WORKSHOP !== '1') throw new Error('err.desktopOnly');
@@ -2400,14 +2404,22 @@ export async function installProjectStarter(
     const key = `${prefix}${starterId}.json`;
     const marker = demoProjectFiles.get(key);
     if (!marker?.includes('"status":"pending"')) throw new Error('err.installNotPrepared');
+    const custom = variant?.startsWith('custom:') ? variant.slice('custom:'.length) : undefined;
     const template = variant ? scaffold.templates.find(({ id }) => id === variant) : scaffold.templates[0];
-    if (!template) throw new Error('err.installProjectVariant');
+    if (custom !== undefined ? !scaffold.customTemplate || !customScaffoldPreset(custom) : !template)
+      throw new Error('err.installProjectVariant');
+    const options = scaffoldOptions ?? [];
+    if (
+      new Set(options).size !== options.length ||
+      options.some((id) => !scaffold.options?.items.some((item) => item.id === id))
+    )
+      throw new Error('err.installProjectVariant');
     const scripts = Object.fromEntries(
       doc.manifest.nodeTools?.actions.map(({ script }) => [script, '']) ?? [],
     );
     demoProjectFiles.set(`${prefix}package.json`, JSON.stringify({ name: project.domain, scripts }));
     for (const file of doc.manifest.nodeTools?.configFiles ?? []) demoProjectFiles.set(prefix + file, '');
-    for (const [file, asset] of Object.entries(template.files ?? {}))
+    for (const [file, asset] of Object.entries(template?.files ?? {}))
       demoProjectFiles.set(prefix + file, doc.assets[asset] ?? '');
     demoProjectFiles.set(key, marker.replace('"status":"pending"', '"status":"installed"'));
     onProgress({ phase: 'publishing', output: '' });
@@ -2424,6 +2436,7 @@ export async function installProjectStarter(
     ...(setupInputs ? { setupInputs } : {}),
     ...(variant ? { variant } : {}),
     ...(language ? { language } : {}),
+    ...(scaffoldOptions?.length ? { scaffoldOptions } : {}),
   });
 }
 
