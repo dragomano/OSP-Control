@@ -595,6 +595,55 @@ describe('App (browser mode: adapter serves mocks)', () => {
   });
 
   describe('App flows (browser mode)', () => {
+    it('rechecks open ports after stopping Apache without a manual sync', async () => {
+      const before = await ospanel.fetchOverviewMetrics();
+      const openPorts = before.openPorts.filter(({ module }) => module !== 'Apache');
+      const after = { ...before, openPorts, portsOpen: openPorts.length, portsTotal: before.portsTotal - 1 };
+      let finishCheck!: (value: typeof after) => void;
+      const pendingCheck = new Promise<typeof after>((resolve) => {
+        finishCheck = resolve;
+      });
+      const fetchMetrics = vi
+        .spyOn(ospanel, 'fetchOverviewMetrics')
+        .mockResolvedValueOnce(before)
+        .mockReturnValueOnce(pendingCheck);
+
+      try {
+        render(<App />);
+        const navigation = within(screen.getByRole('navigation'));
+        const initialPortsCard = screen.getByRole('button', { name: 'Порты открыты' });
+        expect(
+          await within(initialPortsCard).findByText(`${before.portsOpen}/${before.portsTotal}`),
+        ).toBeVisible();
+        fireEvent.click(initialPortsCard);
+        expect(
+          within(screen.getByRole('region', { name: 'Проверка TCP-портов' })).getByText('Apache'),
+        ).toBeVisible();
+
+        fireEvent.click(navigation.getByRole('button', { name: 'Модули' }));
+        const row = (await screen.findByRole('heading', { name: 'Apache' })).closest<HTMLElement>(
+          '.service-row',
+        );
+        if (!row) throw new Error('Expected an Apache module row');
+        fireEvent.click(within(row).getByRole('button', { name: 'Остановить' }));
+        await screen.findByText('Apache: остановлен');
+
+        fireEvent.click(navigation.getByRole('button', { name: 'Обзор' }));
+        const portsCard = screen.getByRole('button', { name: 'Порты открыты' });
+        expect(within(portsCard).getByText('Проверка…')).toBeVisible();
+        fireEvent.click(portsCard);
+        const portDetails = within(screen.getByRole('region', { name: 'Проверка TCP-портов' }));
+        expect(portDetails.queryByText('Apache')).not.toBeInTheDocument();
+
+        await act(async () => finishCheck(after));
+        expect(within(portsCard).getByText(`${after.portsOpen}/${after.portsTotal}`)).toBeVisible();
+        expect(portDetails.queryByText('Apache')).not.toBeInTheDocument();
+        expect(portDetails.getByText(openPorts[0].module)).toBeVisible();
+      } finally {
+        fetchMetrics.mockRestore();
+      }
+    });
+
     it('updates both project counters after creating an empty project without restarting the panel', async () => {
       const { projects } = await ospanel.discoverOsPanel();
       if (!projects) throw new Error('Expected projects in the demo snapshot');

@@ -128,6 +128,7 @@ export function Overview({
   revision,
   userName,
   metrics,
+  portsChecking = false,
   ramHistory,
   activityLines,
   onNavigate,
@@ -144,6 +145,7 @@ export function Overview({
   revision: string | null;
   userName: string;
   metrics: OverviewMetrics | null;
+  portsChecking?: boolean;
   ramHistory: RamHistory | null;
   activityLines: string[] | null;
   onNavigate: (page: Page, tab?: SettingsTab) => void;
@@ -203,9 +205,17 @@ export function Overview({
   const ramSample = ramSamples?.[ramSamples.length - 1];
   const ramBytes = ramSample ? ramSample.modules.bytes : metrics?.ramBytes || null;
   const ports =
-    panelOnline && metrics && metrics.portsOpen + metrics.portProblems === metrics.portsTotal
+    panelOnline &&
+    !portsChecking &&
+    metrics &&
+    metrics.portsOpen + metrics.portProblems === metrics.portsTotal
       ? metrics
       : null;
+  const portsUnavailable = !panelOnline
+    ? t('overview.chartPortsOffline')
+    : portsChecking
+      ? t('common.checking')
+      : t('overview.chartDataUnavailable');
   const unavailablePorts = ports?.unavailablePorts ?? [];
   const portGroups = [
     ...(unavailablePorts.length
@@ -322,13 +332,11 @@ export function Overview({
           label={t('overview.metricsPorts')}
           value={ports && ports.portsTotal > 0 ? `${ports.portsOpen}/${ports.portsTotal}` : '—'}
           trend={
-            !panelOnline
-              ? t('overview.chartPortsOffline')
-              : !ports
-                ? t('overview.chartDataUnavailable')
-                : ports.portProblems > 0
-                  ? t('overview.metricsPortsProblems', { n: ports.portProblems })
-                  : t('overview.metricsPortsTrend')
+            !ports
+              ? portsUnavailable
+              : ports.portProblems > 0
+                ? t('overview.metricsPortsProblems', { n: ports.portProblems })
+                : t('overview.metricsPortsTrend')
           }
           tone={ports && ports.portProblems > 0 ? 'orange' : 'green'}
           controls={portDetailsId}
@@ -376,7 +384,7 @@ export function Overview({
             </section>
           ))
         ) : (
-          <p>{t(panelOnline ? 'overview.chartDataUnavailable' : 'overview.chartPortsOffline')}</p>
+          <p>{portsUnavailable}</p>
         )}
       </SectionPanel>
       <OverviewModulesChart services={services} />

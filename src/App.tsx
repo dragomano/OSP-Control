@@ -395,6 +395,7 @@ function App({
   const sidebarNarrow = sidebarCollapsed || narrowWindow;
   const [userName, setUserName] = useState('');
   const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
+  const [portsChecking, setPortsChecking] = useState(false);
   const ramHistory = useModuleRamHistory(snapshot?.path ?? null, page === 'overview');
   const [activityLines, setActivityLines] = useState<string[] | null>(null);
   const [logSources, setLogSources] = useState<LogSource[]>([]);
@@ -420,6 +421,7 @@ function App({
   // tls_enabled until a restart, so the chosen state is kept here until the API catches up.
   const localSslRef = useRef(new Map(restoredView?.projectEdits.ssl));
   const snapshotRequestRef = useRef(0);
+  const metricsRequestRef = useRef(0);
   const activityRequestRef = useRef(0);
   const logRequestRef = useRef(0);
   const inFlightServicesRef = useRef(new Set<string>());
@@ -511,11 +513,20 @@ function App({
     }
   }, []);
 
+  const loadOverviewMetrics = useCallback(async (recheckingPorts = false) => {
+    const request = ++metricsRequestRef.current;
+    if (recheckingPorts) setPortsChecking(true);
+    const next = await fetchOverviewMetrics().catch(() => null);
+    if (request !== metricsRequestRef.current) return;
+    setMetrics(next);
+    setPortsChecking(false);
+  }, []);
+
   const loadSnapshot = useCallback(async (): Promise<boolean> => {
     const request = ++snapshotRequestRef.current;
+    const metricsRequest = metricsRequestRef.current;
     try {
       const next = await discoverOsPanel();
-      const nextMetrics = await fetchOverviewMetrics().catch(() => null);
       if (request !== snapshotRequestRef.current) return false;
       const invalidPath =
         next.source === 'tauri' && !next.detected ? settingsStorage.getItem('ospanel.path') : null;
@@ -532,16 +543,17 @@ function App({
           ssl: localSslRef.current,
         });
       setSnapshot(next);
-      setServices(nextServices);
+      // A completed module action can make this discovery result stale while it is loading.
+      if (metricsRequest === metricsRequestRef.current) setServices(nextServices);
       if (mergedProjects) setProjects(mergedProjects);
-      setMetrics(nextMetrics);
       void loadActivity();
-      return !invalidPath;
+      await loadOverviewMetrics();
+      return request === snapshotRequestRef.current && !invalidPath;
     } catch {
       if (request === snapshotRequestRef.current) notify(t('common.snapshotFailed'));
       return false;
     }
-  }, [loadActivity, notify, t]);
+  }, [loadActivity, loadOverviewMetrics, notify, t]);
 
   useEffect(() => {
     if (page !== 'services' || !isDesktopApp()) return;
@@ -1109,6 +1121,7 @@ function App({
       setServices((current) =>
         current.map((item) => (item.name === updated.name ? { ...updated, icon: item.icon } : item)),
       );
+      void loadOverviewMetrics(true);
 
       if (announce) notify(t(SERVICE_TOAST_KEYS[action], { name: service.name }));
 
@@ -1952,6 +1965,7 @@ function App({
                     revision={snapshot?.checkedAt ?? null}
                     userName={userNameDisplay}
                     metrics={metrics}
+                    portsChecking={portsChecking}
                     ramHistory={ramHistory}
                     activityLines={activityLines}
                     onNavigate={navigateTo}
